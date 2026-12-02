@@ -1,43 +1,77 @@
 /**
- * ink — the strokes of the handwritten notebooks, and how they are drawn.
+ * ink — the strokes of the handwritten notebooks: styles, shape, erasing.
  * --------------------------------------------------------------------------
  * A stroke is plain data, so it can be stored as is:
- *   { id, tool: 'pen' | 'highlighter', color, size, pen, points: [[x, y, pressure], …] }
+ *   { id, tool: 'pen' | 'highlighter', style?, color, size, pen,
+ *     points: [[x, y, pressure], …] }
  * in page units (pages are 1000 units wide, see notebookStore). `pen` records
  * whether a real stylus pressure was available; without it the width comes
- * from the speed of the line (inkOutline).
+ * from the speed of the line. `style` picks a pen (PEN_STYLES); strokes saved
+ * before styles existed are fountain pens, which is how they were drawn.
  *
- * Highlighter strokes are drawn first and translucent, so pen ink always sits
- * on top of them, as on paper.
+ * Strokes are drawn as SVG paths (NotebookPage), so they stay sharp at any
+ * zoom. Highlighter strokes sit under the ink, translucent.
  */
 
-import { outlinePolygon, svgPathFromOutline } from './inkOutline';
+import { outlinePolygon, centerline, svgPathFromOutline, svgPathFromPolyline } from './inkOutline';
+import { newId } from './notebookStore';
 
-export const PEN_COLORS = ['#1F2328', '#1F4FA3', '#C0392B', '#1E7A4C', '#7B3FA0'];
-export const HIGHLIGHT_COLORS = ['#FFD84D', '#7CF29C', '#7CC8FF', '#FF9ED2'];
-export const PEN_SIZES = [2, 3.5, 6];
-export const HIGHLIGHT_SIZES = [16, 24, 34];
-export const ERASER_RADIUS = 14;
-const HIGHLIGHT_ALPHA = 0.38;
+/**
+ * How each pen draws. `outline` pens are filled shapes whose width follows
+ * the pressure; `line` pens are constant-width SVG strokes.
+ */
+export const PEN_STYLES = {
+  fountain:  { mode: 'outline', thinning: 0.6, streamline: 0.35 },
+  ballpoint: { mode: 'outline', thinning: 0.18, streamline: 0.3 },
+  brush:     { mode: 'outline', thinning: 0.85, streamline: 0.4, taperStart: 30, taperEnd: 55 },
+  marker:    { mode: 'line', streamline: 0.3 },
+  pencil:    { mode: 'outline', thinning: 0.3, streamline: 0.3, opacity: 0.78 },
+};
+export const PEN_STYLE_IDS = Object.keys(PEN_STYLES);
+const HIGHLIGHTER = { mode: 'line', streamline: 0.45, opacity: 0.4 };
+const SHAPE = { mode: 'line', streamline: 0, sharp: true };
 
-const optionsFor = stroke => (stroke.tool === 'highlighter'
-  ? { size: stroke.size, thinning: 0, simulatePressure: false }
-  : { size: stroke.size, thinning: 0.6, simulatePressure: !stroke.pen });
+export const SIZE_RANGE = {
+  pen: [0.6, 24],
+  highlighter: [6, 60],
+  eraser: [4, 80],
+  text: [10, 120],   // font size of text boxes
+};
 
-/** The fillable shape of a stroke. */
-export const strokePath = stroke => new Path2D(svgPathFromOutline(outlinePolygon(stroke.points, optionsFor(stroke))));
-
-// Finished strokes never change, so their shape and bounds are computed once.
-const pathCache = new WeakMap();
-const boundsCache = new WeakMap();
-
-function cachedPath(stroke) {
-  let p = pathCache.get(stroke);
-  if (!p) { p = strokePath(stroke); pathCache.set(stroke, p); }
-  return p;
+export function styleOf(stroke) {
+  if (stroke.tool === 'highlighter') return HIGHLIGHTER;
+  if (stroke.tool === 'shape') return SHAPE;
+  return PEN_STYLES[stroke.style] || PEN_STYLES.fountain;
 }
 
-function strokeBounds(stroke) {
+/**
+ * What to draw for a stroke: { d, line, opacity } — `line` strokes are SVG
+ * strokes of width `stroke.size`, the others are filled. `live` leaves the end
+ * of a stroke still being written untapered.
+ */
+export function strokeGeometry(stroke, live = false) {
+  const st = styleOf(stroke);
+  if (st.mode === 'line') {
+    return { d: svgPathFromPolyline(centerline(stroke.points, st.streamline), st.sharp), line: true, opacity: st.opacity ?? 1 };
+  }
+  const poly = outlinePolygon(stroke.points, {
+    size: stroke.size, thinning: st.thinning, simulatePressure: !stroke.pen, streamline: st.streamline,
+    taperStart: st.taperStart, taperEnd: st.taperEnd, last: !live,
+  });
+  return { d: svgPathFromOutline(poly), line: false, opacity: st.opacity ?? 1 };
+}
+
+// Finished strokes never change, so their shape and bounds are computed once.
+const geometryCache = new WeakMap();
+const boundsCache = new WeakMap();
+
+export function cachedGeometry(stroke) {
+  let g = geometryCache.get(stroke);
+  if (!g) { g = strokeGeometry(stroke); geometryCache.set(stroke, g); }
+  return g;
+}
+
+export function strokeBounds(stroke) {
   let b = boundsCache.get(stroke);
   if (!b) {
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
@@ -52,44 +86,68 @@ function strokeBounds(stroke) {
   return b;
 }
 
-function paint(ctx, stroke, path) {
-  ctx.globalAlpha = stroke.tool === 'highlighter' ? HIGHLIGHT_ALPHA : 1;
-  ctx.fillStyle = stroke.color;
-  ctx.fill(path);
-}
-
-/** Draws finished strokes; `unitsToPx` maps page units to canvas pixels. */
-export function drawStrokes(ctx, strokes, unitsToPx) {
-  ctx.save();
-  ctx.setTransform(unitsToPx, 0, 0, unitsToPx, 0, 0);
-  for (const s of strokes) if (s.tool === 'highlighter') paint(ctx, s, cachedPath(s));
-  for (const s of strokes) if (s.tool !== 'highlighter') paint(ctx, s, cachedPath(s));
-  ctx.restore();
-}
-
-/** Draws the stroke being written (its points still change: nothing cached). */
-export function drawLiveStroke(ctx, stroke, unitsToPx) {
-  ctx.save();
-  ctx.setTransform(unitsToPx, 0, 0, unitsToPx, 0, 0);
-  paint(ctx, stroke, strokePath(stroke));
-  ctx.restore();
-}
+// ── Erasing ─────────────────────────────────────────────────────────────────
 
 /** Distance from (px, py) to the segment a–b. */
-function segmentDistance(px, py, [ax, ay], [bx, by]) {
+export function segmentDistance(px, py, [ax, ay], [bx, by]) {
   const dx = bx - ax, dy = by - ay;
   const len2 = dx * dx + dy * dy;
   const t = len2 ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / len2)) : 0;
   return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
 }
 
-/** Whether an eraser of radius `r` at (x, y) touches the stroke. */
-export function hitsStroke(stroke, x, y, r) {
+/** Whether the stroke's box comes within `r` of the segment a–b (a cheap first test). */
+function nearBox(stroke, a, b, r) {
   const [x0, y0, x1, y1] = strokeBounds(stroke);
-  if (x < x0 - r || x > x1 + r || y < y0 - r || y > y1 + r) return false;
-  const reach = r + stroke.size / 2;
-  const pts = stroke.points;
-  if (pts.length === 1) return Math.hypot(x - pts[0][0], y - pts[0][1]) <= reach;
-  for (let i = 1; i < pts.length; i++) if (segmentDistance(x, y, pts[i - 1], pts[i]) <= reach) return true;
-  return false;
+  return Math.max(a[0], b[0]) >= x0 - r && Math.min(a[0], b[0]) <= x1 + r
+    && Math.max(a[1], b[1]) >= y0 - r && Math.min(a[1], b[1]) <= y1 + r;
+}
+
+/** Inserts points so that no two neighbours are further apart than `step`. */
+function densify(points, step) {
+  const out = [points[0]];
+  for (let i = 1; i < points.length; i++) {
+    const [ax, ay, ap = 0.5] = points[i - 1];
+    const [bx, by, bp = 0.5] = points[i];
+    const n = Math.ceil(Math.hypot(bx - ax, by - ay) / step);
+    for (let k = 1; k < n; k++) {
+      const t = k / n;
+      out.push([ax + (bx - ax) * t, ay + (by - ay) * t, ap + (bp - ap) * t]);
+    }
+    out.push(points[i]);
+  }
+  return out;
+}
+
+/**
+ * Erases what an eraser of radius `r` covers while moving from a to b.
+ *   precise: cuts strokes where they are erased (the pieces left become
+ *            strokes of their own); otherwise whole strokes go.
+ * Returns the new list, or the same array when nothing was touched.
+ */
+export function eraseAlong(strokes, a, b, r, precise) {
+  let changed = false;
+  const out = [];
+  for (const s of strokes) {
+    if (!nearBox(s, a, b, r)) { out.push(s); continue; }
+    const reach = r + s.size / 2;
+    const covered = ([x, y]) => segmentDistance(x, y, a, b) <= reach;
+    if (!precise) {
+      const pts = s.points.length > 1 ? densify(s.points, Math.max(1, r / 2)) : s.points;
+      if (pts.some(covered)) changed = true; else out.push(s);
+      continue;
+    }
+    const pts = s.points.length > 1 ? densify(s.points, Math.max(0.8, Math.min(4, r / 3))) : s.points;
+    if (!pts.some(covered)) { out.push(s); continue; }
+    changed = true;
+    // Keep the runs of points the eraser did not reach.
+    let run = [];
+    const flush = () => {
+      if (run.length >= 2) out.push({ ...s, id: newId(), points: run });
+      run = [];
+    };
+    for (const p of pts) { if (covered(p)) flush(); else run.push(p); }
+    flush();
+  }
+  return changed ? out : strokes;
 }

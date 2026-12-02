@@ -9,8 +9,9 @@
  * same device never see each other's notes. Three stores:
  *   notebooks : { id, title, kind: 'paper'|'pdf', paper: 'blank'|'lined'|'grid',
  *                 pages: [{ id, w, h, pdfPage? }], createdAt, updatedAt }
- *   ink       : key `${notebookId}:${pageId}` → { strokes: Stroke[] }
+ *   ink       : key `${notebookId}:${pageId}` → { strokes: Stroke[], items: Item[] }
  *   pdfs      : key notebookId → ArrayBuffer (the imported file)
+ *   assets    : key `${notebookId}:${assetId}` → Blob (an image placed on a page)
  *
  * Page coordinates are resolution independent: every page is 1000 units wide,
  * its height follows its proportions (A4 for paper, the PDF page otherwise).
@@ -19,7 +20,7 @@
  * modes); the page shows that instead of failing silently.
  */
 
-const VERSION = 1;
+const VERSION = 2; // 2: the assets store (images)
 export const PAGE_W = 1000;
 export const A4_H = Math.round(PAGE_W * Math.SQRT2); // 1414
 
@@ -35,6 +36,7 @@ function open(uid) {
         if (!db.objectStoreNames.contains('notebooks')) db.createObjectStore('notebooks', { keyPath: 'id' });
         if (!db.objectStoreNames.contains('ink')) db.createObjectStore('ink');
         if (!db.objectStoreNames.contains('pdfs')) db.createObjectStore('pdfs');
+        if (!db.objectStoreNames.contains('assets')) db.createObjectStore('assets');
       };
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error || new Error('indexeddb-open-failed'));
@@ -113,22 +115,38 @@ export async function createPdfNotebook(uid, { title, bytes, sizes }) {
 /** Deletes a notebook, its ink and its PDF. */
 export async function deleteNotebook(uid, id) {
   const nb = await getNotebook(uid, id);
-  return tx(uid, ['notebooks', 'ink', 'pdfs'], 'readwrite', s => {
+  return tx(uid, ['notebooks', 'ink', 'pdfs', 'assets'], 'readwrite', s => {
     s.notebooks.delete(id);
     s.pdfs.delete(id);
+    s.assets.delete(IDBKeyRange.bound(`${id}:`, `${id}:\uffff`));
     for (const p of nb?.pages || []) s.ink.delete(`${id}:${p.id}`);
   });
+}
+
+/** Stores an image for a notebook; resolves to its asset id. */
+export async function saveAsset(uid, notebookId, blob) {
+  const assetId = newId();
+  await tx(uid, ['assets'], 'readwrite', s => req(s.assets.put(blob, `${notebookId}:${assetId}`)));
+  return assetId;
+}
+
+export function loadAsset(uid, notebookId, assetId) {
+  return tx(uid, ['assets'], 'readonly', s => req(s.assets.get(`${notebookId}:${assetId}`)));
 }
 
 export function loadPdfBytes(uid, id) {
   return tx(uid, ['pdfs'], 'readonly', s => req(s.pdfs.get(id)));
 }
 
-export async function loadInk(uid, notebookId, pageId) {
+/**
+ * What is written on a page: { strokes, items } (items: text and images).
+ * Pages saved before items existed hold only strokes; they read the same.
+ */
+export async function loadPageContent(uid, notebookId, pageId) {
   const rec = await tx(uid, ['ink'], 'readonly', s => req(s.ink.get(`${notebookId}:${pageId}`)));
-  return rec?.strokes || [];
+  return { strokes: rec?.strokes || [], items: rec?.items || [] };
 }
 
-export function saveInk(uid, notebookId, pageId, strokes) {
-  return tx(uid, ['ink'], 'readwrite', s => req(s.ink.put({ strokes }, `${notebookId}:${pageId}`)));
+export function savePageContent(uid, notebookId, pageId, { strokes, items }) {
+  return tx(uid, ['ink'], 'readwrite', s => req(s.ink.put({ strokes, items }, `${notebookId}:${pageId}`)));
 }

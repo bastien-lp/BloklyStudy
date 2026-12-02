@@ -1,0 +1,81 @@
+/**
+ * notebookSettings — the notebook tools as the user left them.
+ * --------------------------------------------------------------------------
+ * Pen style, shape, colour and size of each tool, the eraser mode, the last colours
+ * used (one tap away in the toolbar) and the user's own colours, picked from
+ * the full spectrum with the system colour picker. Remembered in this browser
+ * only (localStorage) — preferences, not notes.
+ */
+
+import { PEN_STYLE_IDS, SIZE_RANGE } from './ink';
+import { SHAPE_TYPES } from './shapes';
+
+const KEY = 'blokly-notebook-settings';
+const RECENT_MAX = 5;
+const CUSTOM_MAX = 12;
+
+export const COLOR_PRESETS = {
+  pen: ['#1F2328', '#5B6470', '#1F4FA3', '#2E86DE', '#16A2A2', '#1E7A4C', '#6AB04C',
+    '#F0B429', '#E67E22', '#C0392B', '#E84393', '#7B3FA0', '#8D5A3B', '#FFFFFF'],
+  highlighter: ['#FFD84D', '#FFB347', '#7CF29C', '#7CC8FF', '#FF9ED2', '#C3A6FF', '#B0F2E6', '#FF8A80'],
+};
+
+const DEFAULTS = {
+  penStyle: 'fountain',
+  shapeType: 'rect',
+  color: { pen: COLOR_PRESETS.pen[0], highlighter: COLOR_PRESETS.highlighter[0] },
+  size: { pen: 3.5, highlighter: 24, eraser: 14, text: 22 },
+  eraserPrecise: true,
+  recent: { pen: COLOR_PRESETS.pen.slice(0, RECENT_MAX), highlighter: COLOR_PRESETS.highlighter.slice(0, RECENT_MAX) },
+  custom: [],
+};
+
+const isColor = c => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c);
+const colors = (list, fallback) => (Array.isArray(list) ? list.filter(isColor) : fallback);
+const inRange = (v, [lo, hi], fallback) => (Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : fallback);
+
+/** The saved settings, checked field by field (anything odd falls back to the default). */
+export function loadSettings() {
+  let s = {};
+  try { s = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch { /* unavailable or corrupt */ }
+  return {
+    penStyle: PEN_STYLE_IDS.includes(s.penStyle) ? s.penStyle : DEFAULTS.penStyle,
+    shapeType: SHAPE_TYPES.includes(s.shapeType) ? s.shapeType : DEFAULTS.shapeType,
+    color: {
+      pen: isColor(s.color?.pen) ? s.color.pen : DEFAULTS.color.pen,
+      highlighter: isColor(s.color?.highlighter) ? s.color.highlighter : DEFAULTS.color.highlighter,
+    },
+    size: {
+      pen: inRange(s.size?.pen, SIZE_RANGE.pen, DEFAULTS.size.pen),
+      highlighter: inRange(s.size?.highlighter, SIZE_RANGE.highlighter, DEFAULTS.size.highlighter),
+      eraser: inRange(s.size?.eraser, SIZE_RANGE.eraser, DEFAULTS.size.eraser),
+      text: inRange(s.size?.text, SIZE_RANGE.text, DEFAULTS.size.text),
+    },
+    eraserPrecise: typeof s.eraserPrecise === 'boolean' ? s.eraserPrecise : DEFAULTS.eraserPrecise,
+    recent: {
+      pen: colors(s.recent?.pen, DEFAULTS.recent.pen).slice(0, RECENT_MAX),
+      highlighter: colors(s.recent?.highlighter, DEFAULTS.recent.highlighter).slice(0, RECENT_MAX),
+    },
+    custom: colors(s.custom, []).slice(0, CUSTOM_MAX),
+  };
+}
+
+export function saveSettings(settings) {
+  try { localStorage.setItem(KEY, JSON.stringify(settings)); } catch { /* private mode: this visit only */ }
+}
+
+const upFront = (list, c, max) => [c, ...list.filter(x => x.toLowerCase() !== c.toLowerCase())].slice(0, max);
+
+/** Selects a colour for a tool, and keeps it among that tool's recent colours. */
+export function pickColor(settings, tool, color) {
+  return {
+    ...settings,
+    color: { ...settings.color, [tool]: color },
+    recent: { ...settings.recent, [tool]: upFront(settings.recent[tool], color, RECENT_MAX) },
+  };
+}
+
+/** Adds a colour from the system picker to the user's own colours. */
+export function addCustomColor(settings, color) {
+  return { ...settings, custom: upFront(settings.custom, color, CUSTOM_MAX) };
+}

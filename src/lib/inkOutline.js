@@ -1,116 +1,101 @@
 /**
  * inkOutline — the shape of a handwritten line.
  * --------------------------------------------------------------------------
- * Turns the points a pen went through into the outline of a filled shape
- * whose width follows the pressure — or, without a stylus, the speed (a quick
- * flick is thinner, like real ink). The ONE place that decides what a line
- * looks like: swapping the algorithm (e.g. for the perfect-freehand library)
- * changes nothing else in the notebooks.
+ * Two ways to draw a line:
+ *   - outlinePolygon(): the outline of a filled shape whose width follows the
+ *     pressure — or, without a stylus, the speed (a quick flick is thinner,
+ *     like real ink) — with optional tapered ends. For pens and brushes.
+ *     Computed by perfect-freehand (MIT, no dependencies), the reference for
+ *     pressure-sensitive digital ink.
+ *   - centerline(): the smoothed path of a constant-width line, drawn as an
+ *     SVG stroke. For highlighters, felt-tips and shapes: no outline to
+ *     recompute, so a wide line cannot wobble while it is being drawn.
+ * Both return data for an SVG path (svgPathFromOutline / svgPathFromPolyline).
  *
- * Points are [x, y, pressure] in page units; the result is a closed polygon
- * [[x, y], …] meant for svgPathFromOutline().
+ * The ONE place that decides what a line looks like: changing the algorithm
+ * changes nothing else.
+ *
+ * Points are [x, y, pressure] in page units.
  */
 
-const STREAMLINE = 0.42; // how far each point trails the pointer (0 = raw, 1 = frozen): smooths the jitter
-const MIN_STEP = 0.35;   // page units: closer points add nothing but noise
-const CAP_STEPS = 8;     // points in each round end cap
+import { getStroke } from 'perfect-freehand';
 
-/** The stroke's points, smoothed, with a pressure for each. */
-function smoothPoints(points, size, simulatePressure) {
+const MIN_STEP = 0.35; // page units: closer points add nothing but noise
+const SMOOTHING = 0.5; // how soft the outline's edges are (perfect-freehand)
+
+/**
+ * The smoothed centre line of a constant-width stroke, as [[x, y], …]: each
+ * point trails the pointer by `streamline` (0 = raw), and the line still ends
+ * exactly where the pen is (or lifted).
+ */
+export function centerline(points, streamline = 0.35) {
   const out = [];
-  const follow = 1 - STREAMLINE;
-  let pressure = 0.5;
-  for (const [x, y, raw = 0.5] of points) {
-    if (!out.length) {
-      out.push({ x, y, p: simulatePressure ? 0.5 : raw });
-      continue;
-    }
-    const last = out[out.length - 1];
-    const nx = last.x + (x - last.x) * follow;
-    const ny = last.y + (y - last.y) * follow;
-    const step = Math.hypot(nx - last.x, ny - last.y);
-    if (step < MIN_STEP) continue;
-    if (simulatePressure) {
-      // Fast = thin: the step length against the line's size sets the target.
-      const target = 1 - Math.min(1, step / (size * 1.6));
-      pressure += (target - pressure) * 0.25;
-    } else {
-      pressure = raw;
-    }
-    out.push({ x: nx, y: ny, p: pressure });
+  const follow = 1 - streamline;
+  for (const [x, y] of points) {
+    if (!out.length) { out.push([x, y]); continue; }
+    const [lx, ly] = out[out.length - 1];
+    const nx = lx + (x - lx) * follow;
+    const ny = ly + (y - ly) * follow;
+    if (Math.hypot(nx - lx, ny - ly) >= MIN_STEP) out.push([nx, ny]);
   }
-  // End exactly where the pen lifted, not where the smoothing lagged behind.
-  const [lx, ly, lp = pressure] = points[points.length - 1] || [];
+  const [ex, ey] = points[points.length - 1] || [];
   const tail = out[out.length - 1];
-  if (tail && points.length > 1 && Math.hypot(lx - tail.x, ly - tail.y) >= MIN_STEP) {
-    out.push({ x: lx, y: ly, p: simulatePressure ? pressure : lp });
-  }
+  if (tail && points.length > 1 && Math.hypot(ex - tail[0], ey - tail[1]) >= MIN_STEP) out.push([ex, ey]);
   return out;
-}
-
-/** Points of a half circle around (cx, cy), from angle `from`, turning by -π. */
-function halfCircle(cx, cy, r, from) {
-  const pts = [];
-  for (let k = 1; k < CAP_STEPS; k++) {
-    const a = from - (Math.PI * k) / CAP_STEPS;
-    pts.push([cx + r * Math.cos(a), cy + r * Math.sin(a)]);
-  }
-  return pts;
 }
 
 /**
  * @param {number[][]} points   [x, y, pressure]
- * @param {object} opts
- *   size              line width at medium pressure, in page units
+ * @param {object} o
+ *   size              line width (diameter) at medium pressure, in page units
  *   thinning          how much pressure changes the width (0 = constant)
  *   simulatePressure  derive the width from the speed (mouse, finger)
+ *   streamline        how much the line trails the pointer, 0..1 (smooths the jitter)
+ *   taperStart/End    length (page units) over which each end thins to a point
+ *   last              the stroke is finished (while it is drawn, its end stays open)
  */
-export function outlinePolygon(points, { size, thinning = 0.6, simulatePressure = false }) {
+export function outlinePolygon(points, { size, thinning = 0.6, simulatePressure = false, streamline = 0.35,
+  taperStart = 0, taperEnd = 0, last = true }) {
   if (!points?.length) return [];
-  const pts = smoothPoints(points, size, simulatePressure);
-  const radius = p => Math.max(0.3, size * (0.5 - thinning * (0.5 - Math.min(1, Math.max(0, p)))));
-
-  if (pts.length === 1) {
-    const { x, y, p } = pts[0];
-    const r = radius(p);
-    return [...halfCircle(x, y, r, Math.PI / 2), [x, y - r], ...halfCircle(x, y, r, -Math.PI / 2), [x, y + r]];
-  }
-
-  const left = [];
-  const right = [];
-  let dir = [1, 0];
-  for (let i = 0; i < pts.length; i++) {
-    const a = pts[Math.max(0, i - 1)];
-    const b = pts[Math.min(pts.length - 1, i + 1)];
-    const len = Math.hypot(b.x - a.x, b.y - a.y);
-    if (len > 0) dir = [(b.x - a.x) / len, (b.y - a.y) / len];
-    const r = radius(pts[i].p);
-    left.push([pts[i].x - dir[1] * r, pts[i].y + dir[0] * r]);
-    right.push([pts[i].x + dir[1] * r, pts[i].y - dir[0] * r]);
-  }
-
-  const first = pts[0];
-  const last = pts[pts.length - 1];
-  const startDir = Math.atan2(pts[1].y - first.y, pts[1].x - first.x);
-  const endDir = Math.atan2(last.y - pts[pts.length - 2].y, last.x - pts[pts.length - 2].x);
-  const endCap = halfCircle(last.x, last.y, radius(last.p), endDir + Math.PI / 2);
-  const startCap = halfCircle(first.x, first.y, radius(first.p), startDir - Math.PI / 2);
-
-  return [...left, ...endCap, ...right.reverse(), ...startCap];
+  return getStroke(points, {
+    size, thinning, streamline, simulatePressure, smoothing: SMOOTHING, last,
+    start: { taper: taperStart, cap: true },
+    end: { taper: taperEnd, cap: true },
+  });
 }
+
+const f = v => v.toFixed(2);
+const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
 
 /** A closed polygon as a smooth SVG path (quadratic curves through the midpoints). */
 export function svgPathFromOutline(poly) {
   const n = poly.length;
   if (n < 3) return '';
-  const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-  const f = v => v.toFixed(2);
   const start = mid(poly[n - 1], poly[0]);
   let d = `M${f(start[0])},${f(start[1])}`;
   for (let i = 0; i < n; i++) {
-    const p = poly[i];
-    const m = mid(p, poly[(i + 1) % n]);
-    d += ` Q${f(p[0])},${f(p[1])} ${f(m[0])},${f(m[1])}`;
+    const m = mid(poly[i], poly[(i + 1) % n]);
+    d += ` Q${f(poly[i][0])},${f(poly[i][1])} ${f(m[0])},${f(m[1])}`;
   }
   return `${d} Z`;
+}
+
+/**
+ * An open polyline as a smooth SVG path. `sharp` keeps the corners (shapes):
+ * straight segments instead of curves through the midpoints.
+ */
+export function svgPathFromPolyline(pts, sharp = false) {
+  const n = pts.length;
+  if (!n) return '';
+  if (n === 1) return `M${f(pts[0][0])},${f(pts[0][1])} l0.01,0`; // a dot: a zero-length line still gets its round caps
+  let d = `M${f(pts[0][0])},${f(pts[0][1])}`;
+  if (sharp || n === 2) {
+    for (let i = 1; i < n; i++) d += ` L${f(pts[i][0])},${f(pts[i][1])}`;
+    return d;
+  }
+  for (let i = 1; i < n - 1; i++) {
+    const m = mid(pts[i], pts[i + 1]);
+    d += ` Q${f(pts[i][0])},${f(pts[i][1])} ${f(m[0])},${f(m[1])}`;
+  }
+  return `${d} L${f(pts[n - 1][0])},${f(pts[n - 1][1])}`;
 }

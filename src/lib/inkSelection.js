@@ -1,0 +1,109 @@
+/**
+ * inkSelection — choosing page content with the lasso, and changing it.
+ * --------------------------------------------------------------------------
+ * Works on a page's content { strokes, items } (strokes: ink.js; items: text
+ * and images, notebookItems.js). A stroke is selected when most of its points
+ * lie inside the lasso loop; an item when its centre does.
+ *
+ * While a selection is dragged, scaled or rotated, the editor only changes an
+ * SVG / CSS transform (an affine matrix, see affine.js); when the gesture
+ * ends, bake() writes it into the content.
+ */
+
+import { strokeBounds } from './ink';
+import { itemBounds, itemCenter, bakeItems } from './notebookItems';
+import { apply, scaleOf } from './affine';
+import { newId } from './notebookStore';
+
+/** Ray-casting point-in-polygon test. */
+function inside([x, y], poly) {
+  let hit = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, yi] = poly[i];
+    const [xj, yj] = poly[j];
+    if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) hit = !hit;
+  }
+  return hit;
+}
+
+/** Ids of the strokes mostly inside the lasso loop `poly`, and of the items centred in it. */
+export function lassoSelect({ strokes, items }, poly) {
+  if (poly.length < 3) return [];
+  const ids = strokes.filter(s => {
+    const n = s.points.length;
+    const step = Math.max(1, Math.floor(n / 40)); // a sample is enough for long strokes
+    let tested = 0, inCount = 0;
+    for (let i = 0; i < n; i += step) { tested++; if (inside(s.points[i], poly)) inCount++; }
+    return inCount / tested > 0.5;
+  }).map(s => s.id);
+  for (const it of items) if (inside(itemCenter(it), poly)) ids.push(it.id);
+  return ids;
+}
+
+/** Box [x0, y0, x1, y1] around the selected content (ink width included), or null. */
+export function selectionBounds({ strokes, items }, ids) {
+  const set = new Set(ids);
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  const grow = ([a, b, c, d]) => { x0 = Math.min(x0, a); y0 = Math.min(y0, b); x1 = Math.max(x1, c); y1 = Math.max(y1, d); };
+  for (const s of strokes) if (set.has(s.id)) grow(strokeBounds(s));
+  for (const it of items) if (set.has(it.id)) grow(itemBounds(it));
+  return x0 === Infinity ? null : [x0, y0, x1, y1];
+}
+
+/** Handle sizes on screen (px), whatever the zoom. */
+export const HANDLE_PX = 9;
+const ROTATE_PX = 34;
+
+/**
+ * Where the handles of a selection box are, in page units — the rotation one
+ * above the box, the scale one on its bottom-right corner. `unitsPerPx`
+ * converts screen pixels at the current zoom.
+ */
+export function handlePositions([x0, y0, x1, y1], unitsPerPx) {
+  return { rotate: [(x0 + x1) / 2, y0 - ROTATE_PX * unitsPerPx], scale: [x1, y1] };
+}
+
+/** A point moved to (x, y), keeping its pressure when it has one (shapes have none). */
+const moved = (pt, [x, y]) => (pt.length > 2 ? [x, y, pt[2]] : [x, y]);
+
+/** The content with the selection transformed by `m` (stroke widths and text sizes scaled along). */
+export function bake(content, ids, m) {
+  const set = new Set(ids);
+  const k = scaleOf(m);
+  return {
+    ...content,
+    strokes: content.strokes.map(s => (set.has(s.id)
+      ? { ...s, size: s.size * k, points: s.points.map(pt => moved(pt, apply(m, pt))) }
+      : s)),
+    items: bakeItems(content.items, ids, m),
+  };
+}
+
+/** The content with copies of the selection, shifted by `offset`; returns { content, ids }. */
+export function duplicate(content, ids, offset) {
+  const set = new Set(ids);
+  const strokes = content.strokes.filter(s => set.has(s.id))
+    .map(s => ({ ...s, id: newId(), points: s.points.map(pt => moved(pt, [pt[0] + offset, pt[1] + offset])) }));
+  const items = content.items.filter(it => set.has(it.id))
+    .map(it => ({ ...it, id: newId(), x: it.x + offset, y: it.y + offset }));
+  return {
+    content: { ...content, strokes: [...content.strokes, ...strokes], items: [...content.items, ...items] },
+    ids: [...strokes, ...items].map(x => x.id),
+  };
+}
+
+/** The content without the selection. */
+export function remove(content, ids) {
+  const set = new Set(ids);
+  return { ...content, strokes: content.strokes.filter(s => !set.has(s.id)), items: content.items.filter(it => !set.has(it.id)) };
+}
+
+/** The content with the selected strokes and texts recoloured (images keep theirs). */
+export function recolor(content, ids, color) {
+  const set = new Set(ids);
+  return {
+    ...content,
+    strokes: content.strokes.map(s => (set.has(s.id) ? { ...s, color } : s)),
+    items: content.items.map(it => (set.has(it.id) && it.type === 'text' ? { ...it, color } : it)),
+  };
+}
