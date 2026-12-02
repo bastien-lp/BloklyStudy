@@ -4,7 +4,8 @@
  *   - a strip along the right edge: dragging it (finger, pen or mouse, in
  *     any mode — it is outside the writing area) runs through the notebook,
  *     with the page number shown next to the thumb;
- *   - the page counter at the bottom ("3 / 12"), which opens the pages panel.
+ *   - the page counter in the bottom right corner ("3 / 12"), which opens the
+ *     pages panel.
  * The thumb follows the scroll position directly (no React render per frame).
  *
  * Props: { scrollRef, count, current (index), onOpenPages, hidden }
@@ -102,7 +103,7 @@ export default function NotebookScroller({ scrollRef, count, current, onOpenPage
         </span>
       </div>
       <button onClick={onOpenPages} aria-label={`${label} — ${t('notebooks.pagesPanel')}`} title={t('notebooks.pagesPanel')}
-        style={{ position: 'absolute', bottom: 14, left: '50%', transform: 'translateX(-50%)', zIndex: 6,
+        style={{ position: 'absolute', bottom: 14, right: 38, zIndex: 6,
           display: 'inline-flex', alignItems: 'center', gap: 7, padding: '7px 14px', borderRadius: 999, cursor: 'pointer',
           border: '1px solid var(--border)', background: 'var(--bg-modal)', color: 'var(--text-secondary)',
           fontSize: '.76rem', fontWeight: 700, fontVariantNumeric: 'tabular-nums', boxShadow: '0 8px 24px -12px rgba(0,0,0,.6)' }}>

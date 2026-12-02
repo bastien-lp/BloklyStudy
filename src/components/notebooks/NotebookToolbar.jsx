@@ -1,9 +1,9 @@
 /**
  * NotebookToolbar — the notebook editor's main bar.
  * --------------------------------------------------------------------------
- * Tools, insert an image, the drawing instruments menu, undo / redo; then the
- * save status, "stylus only", the writing gestures settings, reading mode,
- * the pages panel, export, zoom and adding a page. In reading mode only what
+ * Tools, insert an image, the drawing instruments menu, the calculators,
+ * undo / redo; then the save status, "stylus only", the writing gestures
+ * settings, reading mode, the pages panel, export, zoom and adding a page. In reading mode only what
  * reading needs stays. What each tool can change is in the options bar below
  * (NotebookToolOptions). All state lives in the editor; this only shows it
  * and reports changes.
@@ -13,7 +13,7 @@
 
 import {
   Undo2, Redo2, ZoomIn, ZoomOut, Plus, PenLine, Check, AlertTriangle, TriangleRight, ImagePlus, Ruler,
-  DraftingCompass, BookOpen, Files, Share2, Settings2, FileText, FileImage, Archive,
+  DraftingCompass, BookOpen, Files, Share2, Settings2, FileText, FileImage, Archive, Calculator,
 } from 'lucide-react';
 import { useTranslation } from '../../i18n';
 import { PopoverButton, Divider, Switch } from './NotebookControls';
@@ -43,6 +43,7 @@ export default function NotebookToolbar({
   tool, onTool, settings, onSettings, history, onUndo, onRedo, saveState,
   penOnly, onTogglePenOnly, zoom, onZoomIn, onZoomOut, onZoomReset, onAddPage, canAddPage, onPickImage,
   instrumentType, onInstrument, reading, onToggleReading, pagesOpen, onTogglePages, onExport, exportBusy,
+  calcOpen, onToggleCalc,
 }) {
   const { t } = useTranslation();
   const GeometryIcon = INSTRUMENT_UI.find(i => i.id === instrumentType)?.Icon || Ruler;
@@ -73,6 +74,13 @@ export default function NotebookToolbar({
         <ZoomIn size={18} strokeWidth={2} />
       </button>
     </>
+  );
+
+  const calcButton = (
+    <button onClick={onToggleCalc} aria-pressed={calcOpen} aria-label={t('notebooks.calculator')} title={t('notebooks.calculator')}
+      style={iconBtn(calcOpen)}>
+      <Calculator size={18} strokeWidth={2} />
+    </button>
   );
 
   const pagesAndExport = (
@@ -112,6 +120,7 @@ export default function NotebookToolbar({
             <BookOpen size={16} strokeWidth={2} /> {t('notebooks.readingExit')}
           </button>
           <div style={{ flex: 1 }} />
+          {calcButton}
           {pagesAndExport}
           <Divider />
           {zoomControls}
@@ -147,6 +156,7 @@ export default function NotebookToolbar({
             </div>
           )}
         </PopoverButton>
+        {calcButton}
         <Divider />
         <button onClick={onUndo} disabled={!history.undo} aria-label={t('a11y.undo')} title={t('a11y.undo')}
           style={{ ...iconBtn(false), opacity: history.undo ? 1 : 0.35 }}>
@@ -170,8 +180,6 @@ export default function NotebookToolbar({
                 label={t('notebooks.scribbleErase')} hint={t('notebooks.scribbleEraseHint')} />
               <Switch checked={settings.holdToShape} onChange={set('holdToShape')}
                 label={t('notebooks.holdToShape')} hint={t('notebooks.holdToShapeHint')} />
-              <Switch checked={settings.quickBar} onChange={set('quickBar')}
-                label={t('notebooks.quickBarSetting')} hint={t('notebooks.quickBarHint')} />
               <p style={{ margin: '6px 6px 2px', fontSize: '.7rem', color: 'var(--text-muted)', lineHeight: 1.45 }}>
                 {t('notebooks.fingerTapsHint')}
               </p>

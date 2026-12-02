@@ -87,14 +87,17 @@ export function selectionBounds({ strokes, items }, ids) {
 /** Handle sizes on screen (px), whatever the zoom. */
 export const HANDLE_PX = 9;
 const ROTATE_PX = 34;
+/** How far out the scale handle moves when a shape's own points have handles (one may be on the corner). */
+export const SCALE_OUTSET_PX = 20;
 
 /**
  * Where the handles of a selection box are, in page units — the rotation one
- * above the box, the scale one on its bottom-right corner. `unitsPerPx`
- * converts screen pixels at the current zoom.
+ * above the box, the scale one on its bottom-right corner (`outsetPx` further
+ * out). `unitsPerPx` converts screen pixels at the current zoom.
  */
-export function handlePositions([x0, y0, x1, y1], unitsPerPx) {
-  return { rotate: [(x0 + x1) / 2, y0 - ROTATE_PX * unitsPerPx], scale: [x1, y1] };
+export function handlePositions([x0, y0, x1, y1], unitsPerPx, outsetPx = 0) {
+  const out = outsetPx * unitsPerPx;
+  return { rotate: [(x0 + x1) / 2, y0 - ROTATE_PX * unitsPerPx], scale: [x1 + out, y1 + out] };
 }
 
 /** A point moved to (x, y), keeping its pressure when it has one (shapes have none). */

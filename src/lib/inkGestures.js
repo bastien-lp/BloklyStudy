@@ -25,9 +25,14 @@ function bounds(pts) {
 
 // ── Scribble ────────────────────────────────────────────────────────────────
 
+const SCRIBBLE_PASSES = 4;    // two full round trips: there, back, there, back
+const SCRIBBLE_REACH = 0.5;   // each of them across at least half the scribble
+
 /**
- * Whether a stroke is a scribble: compact, much longer than its box is
- * wide, going back and forth at least four times along its main direction.
+ * Whether a stroke is a scribble: much longer than its box is wide, and
+ * going back and forth across it — at least two full round trips, each pass
+ * covering at least half its width. Handwriting (even joined-up, whose loops
+ * go back a little) never does that.
  */
 export function isScribble(pts) {
   if (pts.length < 12) return false;
@@ -35,17 +40,22 @@ export function isScribble(pts) {
   const w = x1 - x0, h = y1 - y0;
   const diag = Math.hypot(w, h);
   if (diag < 12 || pathLength(pts) < diag * 3) return false;
-  // Back-and-forth along the wider side, ignoring jitter under 8 % of the extent.
+  // The turning points along the wider side, ignoring jitter under 8 % of the extent.
   const axis = w >= h ? 0 : 1;
-  const hysteresis = Math.max(w, h) * 0.08;
-  let reversals = 0, direction = 0, extreme = pts[0][axis];
+  const extent = Math.max(w, h);
+  const hysteresis = extent * 0.08;
+  const turns = [pts[0][axis]];
+  let direction = 0, extreme = pts[0][axis];
   for (const p of pts) {
     const v = p[axis];
-    if (direction >= 0 && v < extreme - hysteresis) { if (direction > 0) reversals++; direction = -1; extreme = v; }
-    else if (direction <= 0 && v > extreme + hysteresis) { if (direction < 0) reversals++; direction = 1; extreme = v; }
+    if (direction >= 0 && v < extreme - hysteresis) { if (direction > 0) turns.push(extreme); direction = -1; extreme = v; }
+    else if (direction <= 0 && v > extreme + hysteresis) { if (direction < 0) turns.push(extreme); direction = 1; extreme = v; }
     else if ((direction > 0 && v > extreme) || (direction < 0 && v < extreme)) extreme = v;
   }
-  return reversals >= 4;
+  turns.push(extreme);
+  let passes = 0;
+  for (let i = 1; i < turns.length; i++) if (Math.abs(turns[i] - turns[i - 1]) >= extent * SCRIBBLE_REACH) passes++;
+  return passes >= SCRIBBLE_PASSES;
 }
 
 // ── Shape recognition ───────────────────────────────────────────────────────

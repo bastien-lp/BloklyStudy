@@ -6,10 +6,13 @@
  *     the art of a cover page (NotebookCover);
  *   - images;
  *   - highlighter strokes, translucent and multiplied with what is under them
- *     (so they tint printed text instead of veiling it);
+ *     (so they tint printed text instead of veiling it); the one being drawn
+ *     sits in a plain layer just above (a blended layer is recomposited on
+ *     every frame, which made the highlighter stutter on tablets);
  *   - ink strokes;
  *   - text boxes (HTML, so they stay sharp and can be edited in place);
- *   - the lasso loop and the selection box with its handles;
+ *   - the lasso loop and the selection box with its handles (and, for a lone
+ *     shape, the points it can be reshaped by: `vertices`);
  *   - the drawing instrument lying on the page (GeometryOverlay), and the
  *     measure shown next to a pen following it.
  * Strokes and images are SVG: sharp at every zoom, no canvas memory. Each
@@ -25,12 +28,12 @@
  * Canvases only exist while the page is near the viewport.
  *
  * Props: { page, paper, coverTitle, width, resWidth, content, pdf, active,
- *          scrollRootRef, selectedIds, assetUrl(assetId), editing, onTextInput,
- *          onTextDone, instrument, onLive(pageId, liveElements | null) }
+ *          scrollRootRef, selectedIds, vertices, assetUrl(assetId), editing,
+ *          onTextInput, onTextDone, instrument, onLive(pageId, liveElements | null) }
  */
 
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { selectionBounds, handlePositions, HANDLE_PX } from '../../lib/inkSelection';
+import { selectionBounds, handlePositions, HANDLE_PX, SCALE_OUTSET_PX } from '../../lib/inkSelection';
 import { textBoxStyle, TEXT_FONT } from '../../lib/notebookItems';
 import { PAPER_COLOR, paperPattern } from '../../lib/notebookPaper';
 import GeometryOverlay from './GeometryOverlay';
@@ -71,7 +74,7 @@ function TextEditor({ item, k, onInput, onDone }) {
 
 /** Memoised: drawing on one page never re-renders the others. */
 export default memo(function NotebookPage({
-  page, paper, coverTitle, width, resWidth, content, pdf, active, scrollRootRef, selectedIds, assetUrl,
+  page, paper, coverTitle, width, resWidth, content, pdf, active, scrollRootRef, selectedIds, vertices, assetUrl,
   editing, onTextInput, onTextDone, instrument, onLive,
 }) {
   const boxRef = useRef(null);
@@ -200,7 +203,7 @@ export default memo(function NotebookPage({
   const viewBox = `0 0 ${page.w} ${page.h}`;
   const kd = detail ? width / detail.width : 1; // the detail region follows a zoom in progress
   const unitsPerPx = 1 / k;
-  const handles = bounds && handlePositions(bounds, unitsPerPx);
+  const handles = bounds && handlePositions(bounds, unitsPerPx, vertices ? SCALE_OUTSET_PX : 0);
   const guide = { fill: 'none', stroke: 'var(--accent)', strokeWidth: 1.5, vectorEffect: 'non-scaling-stroke' };
   const knob = { fill: '#fff', stroke: 'var(--accent)', strokeWidth: 1.5, vectorEffect: 'non-scaling-stroke' };
   const svgLayer = extra => ({ ...fill, pointerEvents: 'none', ...extra });
@@ -226,8 +229,12 @@ export default memo(function NotebookPage({
           <svg viewBox={viewBox} preserveAspectRatio="none" aria-hidden="true" style={svgLayer({ mixBlendMode: 'multiply' })}>
             {highlights.map(s => <StrokePath key={s.id} stroke={s} />)}
             {selHl.length > 0 && <g ref={selHlRef}>{selHl.map(s => <StrokePath key={s.id} stroke={s} />)}</g>}
-            {active && <path ref={hlLiveRef} />}
           </svg>
+          {active && (
+            <svg viewBox={viewBox} preserveAspectRatio="none" aria-hidden="true" style={svgLayer()}>
+              <path ref={hlLiveRef} />
+            </svg>
+          )}
           <svg viewBox={viewBox} preserveAspectRatio="none" aria-hidden="true" style={svgLayer()}>
             {ink.map(s => <StrokePath key={s.id} stroke={s} />)}
             {selInk.length > 0 && <g ref={selInkRef}>{selInk.map(s => <StrokePath key={s.id} stroke={s} />)}</g>}
@@ -259,6 +266,10 @@ export default memo(function NotebookPage({
                 <circle cx={handles.rotate[0]} cy={handles.rotate[1]} r={HANDLE_PX * unitsPerPx} style={knob} />
                 <rect x={handles.scale[0] - HANDLE_PX * unitsPerPx} y={handles.scale[1] - HANDLE_PX * unitsPerPx}
                   width={2 * HANDLE_PX * unitsPerPx} height={2 * HANDLE_PX * unitsPerPx} rx={3 * unitsPerPx} style={knob} />
+                {vertices?.map(([x, y], i) => (
+                  <circle key={i} cx={x} cy={y} r={(HANDLE_PX - 1.5) * unitsPerPx}
+                    style={{ fill: 'var(--accent)', stroke: '#fff', strokeWidth: 2, vectorEffect: 'non-scaling-stroke' }} />
+                ))}
               </g>
             )}
             {instrument && <GeometryOverlay inst={instrument} k={k} />}

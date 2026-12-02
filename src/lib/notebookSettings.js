@@ -1,13 +1,14 @@
 /**
  * notebookSettings — the notebook tools as the user left them.
  * --------------------------------------------------------------------------
- * Pen style and stabilisation, shape (type, fill, dashes), colour and size of each tool, eraser
- * and selection modes, text formatting, the writing gestures (scribble to
- * erase, hold for a perfect shape), the quick bar, the last colours used (one
- * tap away in the toolbar) and the user's own colours, picked from the full
- * spectrum with the system colour picker. Remembered in this browser only
- * (localStorage) — preferences, not notes. Every field is checked on load, so
- * settings saved by an older version still load.
+ * Pen style, stabilisation and dashes, shape (type, fill, dashes), the dash
+ * spacing, colour and size of each tool, eraser and selection modes, text
+ * formatting, the writing gestures (scribble to erase, hold for a perfect
+ * shape), the colours of the toolbar (15 per tool, which the user can change
+ * or remove) and the user's own colours, picked from the full spectrum with
+ * the system colour picker. Remembered in this browser only (localStorage) —
+ * preferences, not notes. Every field is checked on load, so settings saved
+ * by an older version still load.
  */
 
 import { PEN_STYLE_IDS, SIZE_RANGE } from './ink';
@@ -15,6 +16,7 @@ import { SHAPE_TYPES } from './shapes';
 import { TEXT_FONTS } from './notebookItems';
 
 const KEY = 'blokly-notebook-settings';
+const PALETTE_VERSION = 2; // 2: the toolbar colours are the user's to arrange (no more topping up)
 export const RECENT_MAX = 15;
 const CUSTOM_MAX = 24;
 
@@ -28,6 +30,9 @@ export const COLOR_PRESETS = {
 /** Background colours a text box can be highlighted with. */
 export const TEXT_HIGHLIGHTS = ['#FFD84D', '#7CF29C', '#7CC8FF', '#FF9ED2', '#FFB347'];
 
+/** Dash and gap lengths, in multiples of the line's thickness (see ink.dashPattern). */
+export const DASH_RANGE = { dash: [0.5, 10], gap: [0.5, 10] };
+
 /** Stabilisation 0..1 → how far the line trails the pen (perfect-freehand's streamline). */
 export const streamlineOf = stabilization => 0.05 + 0.75 * stabilization;
 
@@ -36,6 +41,8 @@ const DEFAULTS = {
   shapeType: 'rect',
   shapeFill: false,           // new shapes filled with their colour (translucent)
   shapeDash: false,           // new shapes dashed
+  penDash: false,             // new pen strokes dashed
+  dashPattern: [3, 2],        // [dash, gap] of new dashed strokes, × thickness
   color: { pen: COLOR_PRESETS.pen[0], highlighter: COLOR_PRESETS.highlighter[0] },
   size: { pen: 3.5, highlighter: 24, eraser: 14, text: 22 },
   eraserPrecise: true,
@@ -43,7 +50,6 @@ const DEFAULTS = {
   stabilization: 0.4,         // 0 = raw, 1 = very smooth
   scribbleErase: true,
   holdToShape: true,
-  quickBar: true,
   text: { font: 'system', bold: false, italic: false, underline: false, align: 'left', highlight: null },
   custom: [],
 };
@@ -52,6 +58,16 @@ const isColor = c => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c);
 const colors = (list, fallback) => (Array.isArray(list) ? list.filter(isColor) : fallback);
 const inRange = (v, [lo, hi], fallback) => (Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : fallback);
 const bool = (v, fallback) => (typeof v === 'boolean' ? v : fallback);
+
+/**
+ * A tool's toolbar colours. Lists saved before the user could arrange them
+ * are topped up with the presets; since then they are kept exactly as left.
+ */
+function barColors(saved, tool) {
+  const list = saved.recent?.[tool];
+  if (saved.palette === PALETTE_VERSION && Array.isArray(list)) return colors(list, []).slice(0, RECENT_MAX);
+  return recentOf(list, tool);
+}
 
 /** A tool's recent colours, topped up with its presets to RECENT_MAX. */
 function recentOf(saved, tool) {
@@ -73,6 +89,10 @@ export function loadSettings() {
     shapeType: SHAPE_TYPES.includes(s.shapeType) ? s.shapeType : DEFAULTS.shapeType,
     shapeFill: bool(s.shapeFill, DEFAULTS.shapeFill),
     shapeDash: bool(s.shapeDash, DEFAULTS.shapeDash),
+    penDash: bool(s.penDash, DEFAULTS.penDash),
+    dashPattern: Array.isArray(s.dashPattern) && s.dashPattern.length === 2
+      ? [inRange(s.dashPattern[0], DASH_RANGE.dash, DEFAULTS.dashPattern[0]), inRange(s.dashPattern[1], DASH_RANGE.gap, DEFAULTS.dashPattern[1])]
+      : DEFAULTS.dashPattern,
     color: {
       pen: isColor(s.color?.pen) ? s.color.pen : DEFAULTS.color.pen,
       highlighter: isColor(s.color?.highlighter) ? s.color.highlighter : DEFAULTS.color.highlighter,
@@ -88,14 +108,17 @@ export function loadSettings() {
     stabilization: inRange(s.stabilization, [0, 1], DEFAULTS.stabilization),
     scribbleErase: bool(s.scribbleErase, DEFAULTS.scribbleErase),
     holdToShape: bool(s.holdToShape, DEFAULTS.holdToShape),
-    quickBar: bool(s.quickBar, DEFAULTS.quickBar),
     text: {
       font: TEXT_FONTS[t.font] ? t.font : DEFAULTS.text.font,
       bold: bool(t.bold, false), italic: bool(t.italic, false), underline: bool(t.underline, false),
       align: ['left', 'center', 'right'].includes(t.align) ? t.align : 'left',
       highlight: isColor(t.highlight) ? t.highlight : null,
     },
-    recent: { pen: recentOf(s.recent?.pen, 'pen'), highlighter: recentOf(s.recent?.highlighter, 'highlighter') },
+    palette: PALETTE_VERSION,
+    recent: {
+      pen: barColors(s, 'pen'),
+      highlighter: barColors(s, 'highlighter'),
+    },
     custom: colors(s.custom, []).slice(0, CUSTOM_MAX),
   };
 }
@@ -106,13 +129,46 @@ export function saveSettings(settings) {
 
 const upFront = (list, c, max) => [c, ...list.filter(x => x.toLowerCase() !== c.toLowerCase())].slice(0, max);
 
-/** Selects a colour for a tool, and keeps it among that tool's recent colours. */
+const same = (a, b) => a.toLowerCase() === b.toLowerCase();
+
+/**
+ * Selects a colour for a tool. A colour already in the toolbar stays where it
+ * is; a new one takes the first place (the last one makes room).
+ */
 export function pickColor(settings, tool, color) {
+  const bar = settings.recent[tool];
   return {
     ...settings,
     color: { ...settings.color, [tool]: color },
-    recent: { ...settings.recent, [tool]: upFront(settings.recent[tool], color, RECENT_MAX) },
+    recent: { ...settings.recent, [tool]: bar.some(c => same(c, color)) ? bar : upFront(bar, color, RECENT_MAX) },
   };
+}
+
+/** The colours of a list: a tool's toolbar ('bar') or the user's own ('custom'). */
+const listOf = (settings, tool, list) => (list === 'bar' ? settings.recent[tool] : settings.custom);
+const withList = (settings, tool, list, next) => (list === 'bar'
+  ? { ...settings, recent: { ...settings.recent, [tool]: next } }
+  : { ...settings, custom: next });
+
+/** Replaces the colour at `index` of a list; the tool's colour follows if it was that one. */
+export function replaceColor(settings, tool, list, index, color) {
+  const old = listOf(settings, tool, list)[index];
+  const next = listOf(settings, tool, list).map((c, i) => (i === index ? color : c));
+  const updated = withList(settings, tool, list, next);
+  return old && same(old, settings.color[tool]) ? { ...updated, color: { ...updated.color, [tool]: color } } : updated;
+}
+
+/** Removes the colour at `index` of a list. */
+export function removeColor(settings, tool, list, index) {
+  return withList(settings, tool, list, listOf(settings, tool, list).filter((_, i) => i !== index));
+}
+
+/** Adds a colour at the end of a list (when there is room and it is not there yet). */
+export function appendColor(settings, tool, list, color) {
+  const current = listOf(settings, tool, list);
+  const max = list === 'bar' ? RECENT_MAX : CUSTOM_MAX;
+  if (current.length >= max || current.some(c => same(c, color))) return settings;
+  return withList(settings, tool, list, [...current, color]);
 }
 
 /** Adds a colour from the system picker to the user's own colours. */

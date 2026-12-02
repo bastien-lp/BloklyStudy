@@ -13,7 +13,7 @@
  *     (a download, or the share sheet on touch devices).
  */
 
-import { cachedGeometry } from './ink';
+import { cachedGeometry, dashPattern } from './ink';
 import { itemCenter, textCss, TEXT_LINE } from './notebookItems';
 import { drawPaper, drawCover } from './notebookPaper';
 import { jpegPagesToPdf } from './pdfWriter';
@@ -67,7 +67,7 @@ function paintStroke(ctx, s) {
   ctx.lineWidth = s.size;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  ctx.setLineDash(s.dash ? [s.size * 3, s.size * 2.4] : []);
+  ctx.setLineDash(dashPattern(s) || []);
   ctx.stroke(path);
 }
 

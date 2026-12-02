@@ -3,8 +3,11 @@
  * --------------------------------------------------------------------------
  * A stroke is plain data, so it can be stored as is:
  *   { id, tool: 'pen' | 'highlighter' | 'shape', style?, color, size, pen,
- *     streamline?, points: [[x, y, pressure], …] }
- * plus, for shapes: { shape, fill?, dash? }
+ *     streamline?, dash?, points: [[x, y, pressure], …] }
+ * plus, for shapes: { shape, fill? }
+ * `dash` makes a pen or a shape dashed: [dash, gap] as they look, in
+ * multiples of the thickness (`true` on strokes from before the spacing could
+ * be chosen); a dashed pen is drawn at a constant width.
  * in page units (pages are 1000 units wide, see notebookStore). `pen` records
  * whether a real stylus pressure was available; without it the width comes
  * from the speed of the line. `style` picks a pen (PEN_STYLES); strokes saved
@@ -58,7 +61,7 @@ export function strokeGeometry(stroke, live = false) {
   const st = styleOf(stroke);
   // The stabilisation the stroke was written with (stored on it), else its style's.
   const streamline = stroke.streamline ?? st.streamline;
-  if (st.mode === 'line') {
+  if (st.mode === 'line' || stroke.dash) {
     const pts = st.sharp ? stroke.points : curveFill(stroke.points);
     return { d: svgPathFromPolyline(centerline(pts, st.sharp ? 0 : streamline), st.sharp), line: true, opacity: st.opacity ?? 1 };
   }
@@ -69,8 +72,25 @@ export function strokeGeometry(stroke, live = false) {
   return { d: svgPathFromOutline(poly), line: false, opacity: st.opacity ?? 1 };
 }
 
-/** The dash pattern of a dashed shape, scaled with its thickness. */
-export const dashOf = stroke => (stroke.dash ? `${(stroke.size * 3).toFixed(1)} ${(stroke.size * 2.4).toFixed(1)}` : undefined);
+/** Whether a stroke is drawn as a constant-width line (highlighter, felt-tip, shapes, dashes), not a filled outline. */
+export const isLineStroke = stroke => styleOf(stroke).mode === 'line' || Boolean(stroke.dash);
+
+const OLD_DASH = [3, 2.4]; // dashes before their spacing could be chosen (× thickness, as drawn)
+
+/**
+ * The SVG / canvas dash pattern of a dashed stroke, in page units, or null.
+ * Round line caps lengthen each dash and shorten each gap by one thickness:
+ * the pattern makes up for it, so [dash, gap] look the size they say — and a
+ * dash of 1 or less is a round dot.
+ */
+export function dashPattern(stroke) {
+  if (!stroke.dash) return null;
+  if (!Array.isArray(stroke.dash)) return OLD_DASH.map(v => v * stroke.size);
+  const [dash, gap] = stroke.dash;
+  return [Math.max(0.01, (dash - 1) * stroke.size), (gap + 1) * stroke.size];
+}
+
+export const dashOf = stroke => dashPattern(stroke)?.map(v => v.toFixed(2)).join(' ');
 
 // Finished strokes never change, so their shape and bounds are computed once.
 const geometryCache = new WeakMap();

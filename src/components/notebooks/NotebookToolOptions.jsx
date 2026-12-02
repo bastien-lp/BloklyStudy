@@ -2,13 +2,14 @@
  * NotebookToolOptions — the notebook editor's options bar.
  * --------------------------------------------------------------------------
  * What the current tool can change:
- *   pen          style, colour (15 recent + the full palette), thickness, smoothing
+ *   pen          style, colour (15 toolbar colours + the full palette), thickness,
+ *                dashes (on / off, dash length, spacing), smoothing
  *   highlighter  colour, thickness
  *   eraser       precise / whole strokes, size
  *   shape        type, fill, dashes, colour, thickness
  *   text         font, bold, italic, underline, alignment, highlight, colour, size
  *   lasso        free loop or rectangle; with a selection: colour, thickness,
- *                shape type / fill / dashes, text formatting, duplicate,
+ *                dashes, shape type / fill, text formatting, duplicate,
  *                delete, deselect.
  * The bar is marked `data-text-tools`: a text box being typed in stays open
  * while these controls change it (see NotebookPage's TextEditor), and its
@@ -24,11 +25,11 @@ import {
   SquareDashed, Spline, Ban,
 } from 'lucide-react';
 import { useTranslation } from '../../i18n';
-import { PEN_STYLE_IDS, SIZE_RANGE } from '../../lib/ink';
+import { PEN_STYLE_IDS, SIZE_RANGE, dashOf } from '../../lib/ink';
 import { SHAPE_TYPES } from '../../lib/shapes';
 import { TEXT_FONTS } from '../../lib/notebookItems';
-import { pickColor, TEXT_HIGHLIGHTS } from '../../lib/notebookSettings';
-import { Divider, Swatch, SizeSlider, ColorPicker, PopoverButton } from './NotebookControls';
+import { pickColor, TEXT_HIGHLIGHTS, DASH_RANGE } from '../../lib/notebookSettings';
+import { Divider, Swatch, SizeSlider, ColorPicker, PopoverButton, Switch } from './NotebookControls';
 import { iconBtn, menuItem, PEN_STYLE_UI, SHAPE_UI } from './notebookUi';
 
 const FONT_KEYS = {
@@ -43,6 +44,34 @@ function DashIcon({ size = 18, strokeWidth = 2 }) {
       strokeLinecap="round" aria-hidden="true">
       <path d="M3 12h3M10.5 12h3M18 12h3" />
     </svg>
+  );
+}
+
+/** Dashes on or off, the length of the dashes and the space between them, with a preview. */
+function DashControl({ on, pattern, onChange }) {
+  const { t } = useTranslation();
+  const [dash, gap] = pattern;
+  const slider = (label, value, [lo, hi], set) => (
+    <label style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: '.74rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
+      <span style={{ width: 120 }}>{label}</span>
+      <input type="range" min={lo} max={hi} step="0.5" value={value} aria-label={label}
+        onChange={e => set(Number(e.target.value))} style={{ width: 120, accentColor: 'var(--accent)' }} />
+    </label>
+  );
+  return (
+    <PopoverButton icon={DashIcon} label={t('notebooks.dashes')} active={on}>
+      {() => (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10, width: 270 }}>
+          <Switch checked={on} onChange={v => onChange({ on: v, pattern })} label={t('notebooks.dashes')} />
+          {slider(t('notebooks.dashLength'), dash, DASH_RANGE.dash, v => onChange({ on: true, pattern: [v, gap] }))}
+          {slider(t('notebooks.dashGap'), gap, DASH_RANGE.gap, v => onChange({ on: true, pattern: [dash, v] }))}
+          <svg width="250" height="22" aria-hidden="true" style={{ alignSelf: 'center' }}>
+            <line x1="12" y1="11" x2="238" y2="11" stroke="var(--text-primary)" strokeWidth="4" strokeLinecap="round"
+              strokeDasharray={on ? dashOf({ dash: pattern, size: 4 }) : undefined} />
+          </svg>
+        </div>
+      )}
+    </PopoverButton>
   );
 }
 
@@ -149,6 +178,8 @@ export default function NotebookToolOptions({ tool, settings, onSettings, pxPerU
                 return <Toggle key={id} on={settings.penStyle === id} onClick={() => set('penStyle', id)} label={t(key)} Icon={Icon} />;
               })}
             </Group>
+            <DashControl on={settings.penDash} pattern={settings.dashPattern}
+              onChange={({ on, pattern }) => onSettings(s => ({ ...s, penDash: on, dashPattern: pattern }))} />
             <Divider />
           </>
         )}
@@ -157,7 +188,8 @@ export default function NotebookToolOptions({ tool, settings, onSettings, pxPerU
           <>
             <ShapeTypes current={settings.shapeType} onPick={id => set('shapeType', id)} />
             <Toggle on={settings.shapeFill} onClick={() => set('shapeFill', !settings.shapeFill)} label={t('notebooks.shapeFill')} Icon={PaintBucket} />
-            <Toggle on={settings.shapeDash} onClick={() => set('shapeDash', !settings.shapeDash)} label={t('notebooks.shapeDash')} Icon={DashIcon} />
+            <DashControl on={settings.shapeDash} pattern={settings.dashPattern}
+              onChange={({ on, pattern }) => onSettings(s => ({ ...s, shapeDash: on, dashPattern: pattern }))} />
             <Divider />
           </>
         )}
@@ -193,14 +225,13 @@ export default function NotebookToolOptions({ tool, settings, onSettings, pxPerU
                   <SizeSlider range={SIZE_RANGE[selection.sizeTool]} value={selection.size} pxPerUnit={pxPerUnit} width={120}
                     color={selection.color || 'var(--text-muted)'} label={t('notebooks.size')} onChange={onSelection.size} />
                 )}
+                {selection.dash && <DashControl on={selection.dash.on} pattern={selection.dash.pattern} onChange={onSelection.dash} />}
                 {selection.shapes && (
                   <>
                     <Divider />
                     <ShapeTypes current={selection.shapes.shape} onPick={onSelection.shape} />
                     <Toggle on={Boolean(selection.shapes.fill)} label={t('notebooks.shapeFill')} Icon={PaintBucket}
                       onClick={() => onSelection.fill(selection.shapes.fill ? null : selection.color)} />
-                    <Toggle on={selection.shapes.dash} label={t('notebooks.shapeDash')} Icon={DashIcon}
-                      onClick={() => onSelection.dash(!selection.shapes.dash)} />
                   </>
                 )}
                 {selection.text && (

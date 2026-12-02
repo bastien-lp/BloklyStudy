@@ -68,7 +68,7 @@ export const SHAPE_UI = {
   rightTriangle: { Icon: TriangleRight, key: 'notebooks.shapeRightTriangle' },
 };
 
-/** The tools of the main bar, in order (also used by the quick bar). */
+/** The tools of the main bar, in order. */
 export function toolList(settings, t) {
   return [
     { id: 'pen', Icon: PEN_STYLE_UI[settings.penStyle].Icon, label: t('notebooks.toolPen') },
