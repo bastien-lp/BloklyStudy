@@ -5,7 +5,10 @@
  * week templates live in `users/{uid}/data/templates`. A block is either a
  * revision block (tied to a subject) or a custom block (label + color). Blocks
  * carry { day(0-6), hour, dur, status, weekOffset, dateStr, ... } and are
- * positioned on a time grid (PX_H px per hour). Supports drag from the subject
+ * positioned on a time grid (PX_H px per hour). A block is pinned to its
+ * calendar date (`dateStr`); `weekOffset` is relative to the week the block was
+ * written in, so it is only read for legacy blocks that have no `dateStr`
+ * (see isInWeek). Supports drag from the subject
  * sidebar, drag-move, resize, undo/redo, templates, print and a guided tour.
  * Imported .ics calendars (`users/{uid}/data/calendars`, fetched through the
  * calendar worker on each open) are overlaid read-only on the week and month views.
@@ -29,6 +32,7 @@ import { formatDuration } from '../lib/duration';
 import { inkOn } from '../lib/contrast';
 import { shortDayName, fullDayName } from '../lib/dayNames';
 import { pendingAutoBlocks } from '../lib/autoPlan';
+import { weekDateStrings } from '../lib/weeklyRecap';
 import AutoPlanModal from '../components/AutoPlanModal';
 import { useFeature } from '../lib/appConfig';
 import { reportSaveError } from '../lib/notify';
@@ -95,8 +99,25 @@ function snapHour(y, top, startH, pxH) {
   return Math.max(startH, Math.min(24 - SLOT_H, snapToSlot(raw)));
 }
 
+/**
+ * Whether a block belongs to the displayed week. The block's own date decides:
+ * `weekOffset` counts from the week it was written in, so reading it against
+ * today's week made last week's Monday block reappear on every Monday. It is
+ * only a fallback for legacy blocks written before `dateStr` existed.
+ * `weekDates` is the Set of the week's seven `dateStr` values (weekDateStrings).
+ */
+function isInWeek(b, weekDates, wkOff) {
+  return b.dateStr ? weekDates.has(b.dateStr) : b.weekOffset === wkOff;
+}
+
+/** Whether two blocks sit on the same calendar day (same fallback rule as isInWeek). */
+function isSameDay(a, b) {
+  if (a.dateStr && b.dateStr) return a.dateStr === b.dateStr;
+  return a.day === b.day && a.weekOffset === b.weekOffset;
+}
+
 function findFreeSlot(blocks, newBlock) {
-  const same = blocks.filter(b => b.day === newBlock.day && b.weekOffset === newBlock.weekOffset && b.id !== newBlock.id);
+  const same = blocks.filter(b => isSameDay(b, newBlock) && b.id !== newBlock.id);
   let h = newBlock.hour;
   let tries = 0;
   while (tries < 48) {
@@ -504,7 +525,7 @@ function CourseBlock({ block, subject, onDelete, onToggle, onEdit, onMoveToFree,
 }
 
 // ── Templates modal ──
-function TemplatesModal({ blocks, wkOff, onApply, onClose, user }) {
+function TemplatesModal({ weekBlocks, onApply, onClose, user }) {
   const { t, formatDate } = useTranslation();
   const [templates, setTemplates] = useState([]);
   const [tplName, setTplName]     = useState('');
@@ -520,8 +541,7 @@ function TemplatesModal({ blocks, wkOff, onApply, onClose, user }) {
   async function saveTemplate() {
     if (!tplName.trim()) return;
     setSaving(true);
-    const weekBlocks = blocks.filter(b => b.weekOffset === wkOff);
-    const tpl = { id: Date.now(), name: tplName.trim(), blocks: weekBlocks, createdAt: new Date().toISOString() };
+    const tpl ={ id: Date.now(), name: tplName.trim(), blocks: weekBlocks, createdAt: new Date().toISOString() };
     const updated = [...templates, tpl];
     setTemplates(updated);
     await setDoc(doc(db, 'users', user.uid, 'data', 'templates'), { savedTemplates: updated });
@@ -821,14 +841,9 @@ export default function PagePlanning({ user }) {
     new Date(weekStart.getFullYear(), weekStart.getMonth(), weekStart.getDate() + mobileDay)
   ), [visibleExternalEvents, weekStart, mobileDay]);
 
+  const weekDates = useMemo(() => new Set(weekDateStrings(weekStart)), [weekStart]);
   const currentWeekBlocks = useMemo(() =>
-    blocks.filter(b => b.weekOffset === wkOff ||
-      (b.dateStr && (() => {
-        const ws = weekStart;
-        for (let i = 0; i < 7; i++) { const d = new Date(ws); d.setDate(ws.getDate() + i); if (d.toISOString().slice(0, 10) === b.dateStr) return true; }
-        return false;
-      })())
-    ), [blocks, wkOff, weekStart]);
+    blocks.filter(b => isInWeek(b, weekDates, wkOff)), [blocks, weekDates, wkOff]);
 
   const dayLoads = useMemo(() => {
     const loads = Array(7).fill(0);
@@ -922,7 +937,7 @@ export default function PagePlanning({ user }) {
 
   function applyTemplate(tplBlocks) {
     pushUndo();
-    const existing = blocks.filter(b => b.weekOffset !== wkOff);
+    const existing = blocks.filter(b => !isInWeek(b, weekDates, wkOff));
     const newBlocks = tplBlocks.map(b => ({ ...b, id: nidRef.current++, weekOffset: wkOff,
       dateStr: (() => { const d = new Date(weekStart); d.setDate(weekStart.getDate() + (b.day || 0)); return d.toISOString().slice(0, 10); })(),
     }));
@@ -1415,7 +1430,7 @@ export default function PagePlanning({ user }) {
             onSave={updateBlock} onClose={() => setEditBlock(null)} />
         )}
         {showTemplates && (
-          <TemplatesModal blocks={blocks} weekStart={weekStart} wkOff={wkOff}
+          <TemplatesModal weekBlocks={currentWeekBlocks}
             subjects={subjects} user={user}
             onApply={applyTemplate} onClose={() => setShowTemplates(false)} />
         )}
