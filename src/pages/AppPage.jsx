@@ -23,7 +23,7 @@ import {
   CalendarDays, CheckSquare, TrendingUp, Star, FileText,
   Layers, RefreshCw, CalendarClock, BarChart2, Users,
   BookOpen, HandMetal, Power, Zap, Play,
-  LibraryBig, Palette, TreePine, Wrench,
+  LibraryBig, Palette, TreePine, Wrench, NotebookPen,
 } from 'lucide-react';
 import { useTranslation } from '../i18n';
 import { isDue } from '../data/repetition';
@@ -63,6 +63,7 @@ const PageProgress   = lazy(() => import('./PageProgress'));
 const PageJournal    = lazy(() => import('./PageJournal'));
 const PageProfile    = lazy(() => import('./PageProfile'));
 const PageReserve    = lazy(() => import('./PageReserve'));
+const PageNotebooks  = lazy(() => import('./PageNotebooks'));
 const ThemeEditor    = lazy(() => import('../themes/ThemeEditor'));
 const DevPanel       = lazy(() => import('../components/DevPanel'));
 
@@ -105,6 +106,7 @@ const PAGE_MAP = {
   study:      ({ user, prefs, onTuto }) => <PageStudy user={user} prefs={prefs} onTuto={onTuto} />,
   profile:    ({ user }) => <PageProfile user={user} />,
   reserve:    ({ user, prefs }) => <PageReserve user={user} prefs={prefs} />,
+  notebooks:  ({ user }) => <PageNotebooks user={user} />,
 };
 
 // Tab bar definition. `labelKey` resolves to a localized label.
@@ -122,10 +124,12 @@ const TABS = [
   { id: 'groups',     Icon: Users,         labelKey: 'app.tabGroups',     color: '#27AE60' },
   { id: 'journal',    Icon: BookOpen,      labelKey: 'app.tabJournal',    color: '#E67E22' },
   { id: 'whoarewe',   Icon: HandMetal,     labelKey: 'app.tabWhoarewe',   color: '#4A90D9' },
+  // In development: administrators only (see visibleTabs). Drop `adminOnly` to release it.
+  { id: 'notebooks',  Icon: NotebookPen,   labelKey: 'app.tabNotebooks',  color: '#E67E22', adminOnly: true },
 ];
 
 /** Tabs a link or a notification may open (`?tab=…`), so nothing else can be injected. */
-const OPENABLE_TABS = new Set([...TABS.map(tab => tab.id), 'study', 'profile']);
+const OPENABLE_TABS = new Set([...TABS.filter(tab => !tab.adminOnly).map(tab => tab.id), 'study', 'profile']);
 
 /** Tab requested by the URL (e.g. a tapped notification), if valid. */
 function tabFromUrl() {
@@ -701,7 +705,9 @@ export default function AppPage({ user, prefs, setPrefs, setUserXp, devUnlocked,
   }, [user]);
 
   const xpPct = (xp % 500) / 500 * 100;
-  const ActivePage = PAGE_MAP[activeTab] || PAGE_MAP.planning;
+  // A tab still in development never renders for a non-administrator.
+  const devOnly = TABS.find(tab => tab.id === activeTab)?.adminOnly && !admin;
+  const ActivePage = (!devOnly && PAGE_MAP[activeTab]) || PAGE_MAP.planning;
   // Groups badge: unread messages (groups + DMs) and pending friend requests,
   // which are answered from the Groups page.
   const unreadBadge = unreadTotal + unreadPrivate + friendRequests.length;

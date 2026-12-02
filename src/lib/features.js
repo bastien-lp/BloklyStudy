@@ -86,11 +86,16 @@ export function featureState(features, id, admin = false) {
   return { open: open || admin, closed: !open, preview: !open && admin };
 }
 
-/** The tabs left once the closed ones are taken out (administrators keep all). */
+/**
+ * The tabs left once the closed ones are taken out (administrators keep all).
+ * A tab marked `adminOnly` is a tool still in development: only administrators
+ * see it, whatever the flags say — unlike a flag, it is closed by default, so a
+ * network hiccup can never show it to a student. Drop the mark to release it.
+ */
 export function visibleTabs(tabs, features, admin = false) {
   if (admin) return tabs;
   const closedTabs = new Set(FEATURES.filter(f => f.tab && !isEnabled(features, f.id)).map(f => f.tab));
-  return tabs.filter(tab => !closedTabs.has(tab.id));
+  return tabs.filter(tab => !tab.adminOnly && !closedTabs.has(tab.id));
 }
 
 /** The flag that governs a tab, if any. */
