@@ -3,14 +3,15 @@
  * --------------------------------------------------------------------------
  * Works on a page's content { strokes, items } (strokes: ink.js; items: text
  * and images, notebookItems.js). A stroke is selected when most of its points
- * lie inside the lasso loop; an item when its centre does.
+ * lie inside the lasso loop (a free loop, or a rectangle: rectLoop); an item
+ * when its centre does. A tap selects the one thing under it (hitTest).
  *
  * While a selection is dragged, scaled or rotated, the editor only changes an
  * SVG / CSS transform (an affine matrix, see affine.js); when the gesture
  * ends, bake() writes it into the content.
  */
 
-import { strokeBounds } from './ink';
+import { strokeBounds, segmentDistance } from './ink';
 import { itemBounds, itemCenter, bakeItems } from './notebookItems';
 import { apply, scaleOf } from './affine';
 import { newId } from './notebookStore';
@@ -38,6 +39,39 @@ export function lassoSelect({ strokes, items }, poly) {
   }).map(s => s.id);
   for (const it of items) if (inside(itemCenter(it), poly)) ids.push(it.id);
   return ids;
+}
+
+/** The rectangle from corner a to corner b, as a lasso loop. */
+export const rectLoop = ([ax, ay], [bx, by]) => [[ax, ay], [bx, ay], [bx, by], [ax, by]];
+
+/**
+ * The id of the topmost content under (x, y) — a line within `reach` page
+ * units, a filled shape, a text box or an image — or null. Checked in the
+ * reverse of the drawing order: text, ink, highlights, images.
+ */
+export function hitTest({ strokes, items }, [x, y], reach) {
+  const inBox = ([x0, y0, x1, y1], pad = 0) => x >= x0 - pad && x <= x1 + pad && y >= y0 - pad && y <= y1 + pad;
+  const onStroke = s => {
+    if (!inBox(strokeBounds(s), reach)) return false;
+    const r = reach + s.size / 2;
+    const p = s.points;
+    if (p.length === 1) return Math.hypot(x - p[0][0], y - p[0][1]) <= r;
+    for (let i = 1; i < p.length; i++) if (segmentDistance(x, y, p[i - 1], p[i]) <= r) return true;
+    return Boolean(s.fill) && inside([x, y], p);
+  };
+  for (let i = items.length - 1; i >= 0; i--) {
+    if (items[i].type === 'text' && inBox(itemBounds(items[i]), reach / 2)) return items[i].id;
+  }
+  for (const highlighter of [false, true]) {
+    for (let i = strokes.length - 1; i >= 0; i--) {
+      const s = strokes[i];
+      if ((s.tool === 'highlighter') === highlighter && onStroke(s)) return s.id;
+    }
+  }
+  for (let i = items.length - 1; i >= 0; i--) {
+    if (items[i].type === 'image' && inBox(itemBounds(items[i]))) return items[i].id;
+  }
+  return null;
 }
 
 /** Box [x0, y0, x1, y1] around the selected content (ink width included), or null. */
@@ -96,6 +130,19 @@ export function duplicate(content, ids, offset) {
 export function remove(content, ids) {
   const set = new Set(ids);
   return { ...content, strokes: content.strokes.filter(s => !set.has(s.id)), items: content.items.filter(it => !set.has(it.id)) };
+}
+
+/**
+ * The content with `stroke(s)` applied to each selected stroke and `item(it)`
+ * to each selected item (each returns the changed copy).
+ */
+export function mapSelected(content, ids, { stroke = s => s, item = it => it }) {
+  const set = new Set(ids);
+  return {
+    ...content,
+    strokes: content.strokes.map(s => (set.has(s.id) ? stroke(s) : s)),
+    items: content.items.map(it => (set.has(it.id) ? item(it) : it)),
+  };
 }
 
 /** The content with the selected strokes and texts recoloured (images keep theirs). */

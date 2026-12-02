@@ -1,8 +1,10 @@
 /**
  * notebookItems — text boxes and images placed on notebook pages.
  * --------------------------------------------------------------------------
- *   text : { id, type: 'text', x, y, w, h, text, size, color }
- *          `size` is the font size; `h` is measured whenever the text is edited.
+ *   text : { id, type: 'text', x, y, w, h, text, size, color,
+ *            font?, bold?, italic?, underline?, align?, highlight? }
+ *          `size` is the font size; `h` is measured whenever the text is edited;
+ *          `font` is a TEXT_FONTS key, `highlight` a background colour.
  *   image: { id, type: 'image', assetId, x, y, w, h, rot }
  *          the picture itself is in notebookStore's assets; `rot` turns it
  *          (degrees, around its centre).
@@ -17,8 +19,62 @@ export const TEXT_LINE = 1.3;      // line height, × font size
 const TEXT_W = 420;                // a new text box's width
 const IMAGE_MAX_PX = 2000;         // longest side kept when an image is imported
 
-export function newTextItem(x, y, { size, color }) {
-  return { id: newId(), type: 'text', x, y, w: TEXT_W, h: size * TEXT_LINE, text: '', size, color };
+/**
+ * The fonts a text box can use. All but the system one are among the Google
+ * fonts the app already loads (themes/ThemeProvider), so nothing extra loads.
+ */
+export const TEXT_FONTS = {
+  system: TEXT_FONT,
+  inter: "'Inter', sans-serif",
+  serif: "'Cormorant Garamond', Georgia, serif",
+  mono: "'Space Mono', ui-monospace, monospace",
+  hand: "'Caveat', cursive",
+  round: "'Comfortaa', sans-serif",
+};
+
+/** A text box's format when a field is missing (boxes made before formatting existed). */
+export const TEXT_DEFAULTS = { font: 'system', bold: false, italic: false, underline: false, align: 'left', highlight: null };
+export const TEXT_FORMAT_KEYS = Object.keys(TEXT_DEFAULTS);
+
+/** A text box's format (font, bold, italic, underline, align, highlight), every field filled in. */
+export const textFormatOf = it => Object.fromEntries(TEXT_FORMAT_KEYS.map(k => [k, it[k] ?? TEXT_DEFAULTS[k]]));
+
+/** How a text box's text looks (CSS), shared by the page and the exports. */
+export function textCss(it) {
+  return {
+    fontFamily: TEXT_FONTS[it.font] || TEXT_FONT,
+    fontWeight: it.bold ? 700 : 400,
+    fontStyle: it.italic ? 'italic' : 'normal',
+    textDecoration: it.underline ? 'underline' : 'none',
+    textAlign: it.align || 'left',
+    background: it.highlight ? `${it.highlight}66` : 'transparent',
+  };
+}
+
+/** The CSS of a text box drawn at `k` px per page unit (pages, thumbnails, measuring). */
+export function textBoxStyle(it, k) {
+  return {
+    position: 'absolute', left: it.x * k, top: it.y * k, width: it.w * k, margin: 0, padding: 0,
+    fontSize: it.size * k, lineHeight: TEXT_LINE, color: it.color,
+    whiteSpace: 'pre-wrap', overflowWrap: 'break-word', borderRadius: 3 * k,
+    ...textCss(it),
+  };
+}
+
+/** A text box's height (page units) once laid out — after its size or font changed outside the editor. */
+export function measureTextHeight(it) {
+  const el = document.createElement('p');
+  Object.assign(el.style, textBoxStyle({ ...it, x: 0, y: 0 }, 1), { visibility: 'hidden', fontSize: `${it.size}px`, width: `${it.w}px` });
+  el.textContent = it.text || ' ';
+  document.body.appendChild(el);
+  const h = el.getBoundingClientRect().height;
+  el.remove();
+  return Math.max(h, it.size * TEXT_LINE);
+}
+
+/** A new text box; `format` carries the font, bold, italic, underline, align and highlight. */
+export function newTextItem(x, y, { size, color, ...format }) {
+  return { id: newId(), type: 'text', x, y, w: TEXT_W, h: size * TEXT_LINE, text: '', size, color, ...format };
 }
 
 export function newImageItem(assetId, { x, y, w, h }) {

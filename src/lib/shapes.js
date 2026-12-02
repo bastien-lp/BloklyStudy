@@ -4,7 +4,8 @@
  * A shape is stored as an ordinary stroke ({ tool: 'shape', shape, points }),
  * drawn with crisp corners at a constant width (ink.js). Being a stroke, it is
  * erased, recoloured, selected and moved like any line — nothing special to
- * maintain. `a` and `b` are the two corners dragged out by the user.
+ * maintain. `a` and `b` are the two corners dragged out by the user. A shape
+ * can be redrawn as another type in the same place (reshape).
  */
 
 export const SHAPE_TYPES = ['line', 'arrow', 'rect', 'circle', 'ellipse', 'triangle', 'rightTriangle'];
@@ -50,4 +51,16 @@ export function shapePoints(type, [ax, ay], [bx, by], size = 3) {
     default:
       return [[ax, ay], [bx, by]];
   }
+}
+
+/** A shape stroke redrawn as another type of shape in the same box (lines keep their direction). */
+export function reshape(stroke, type) {
+  const pts = stroke.points;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const [x, y] of pts) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+  const linear = s => s === 'line' || s === 'arrow';
+  const [a, b] = linear(stroke.shape) && linear(type)
+    ? [pts[0].slice(0, 2), pts[1].slice(0, 2)]
+    : [[x0, y0], [x1, y1]];
+  return { ...stroke, shape: type, points: shapePoints(type, a, b, stroke.size) };
 }

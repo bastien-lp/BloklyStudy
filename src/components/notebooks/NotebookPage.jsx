@@ -2,7 +2,8 @@
  * NotebookPage — one page of a notebook.
  * --------------------------------------------------------------------------
  * Layers, bottom to top:
- *   - paper (blank, lined or grid, in CSS: no bitmap) or a PDF page;
+ *   - paper (blank, lined, grid or dots, in CSS: no bitmap), a PDF page, or
+ *     the art of a cover page (NotebookCover);
  *   - images;
  *   - highlighter strokes, translucent and multiplied with what is under them
  *     (so they tint printed text instead of veiling it);
@@ -23,17 +24,18 @@
  * resolution for the visible part only, once scrolling or zooming rests.
  * Canvases only exist while the page is near the viewport.
  *
- * Props: { page, paper, width, resWidth, content, pdf, active, scrollRootRef,
- *          selectedIds, assetUrl(assetId), editing, onTextInput, onTextDone,
- *          instrument, onLive(pageId, liveElements | null) }
+ * Props: { page, paper, coverTitle, width, resWidth, content, pdf, active,
+ *          scrollRootRef, selectedIds, assetUrl(assetId), editing, onTextInput,
+ *          onTextDone, instrument, onLive(pageId, liveElements | null) }
  */
 
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { cachedGeometry } from '../../lib/ink';
 import { selectionBounds, handlePositions, HANDLE_PX } from '../../lib/inkSelection';
-import { itemCenter, TEXT_FONT, TEXT_LINE } from '../../lib/notebookItems';
+import { textBoxStyle, TEXT_FONT } from '../../lib/notebookItems';
 import { PAPER_COLOR, paperPattern } from '../../lib/notebookPaper';
 import GeometryOverlay from './GeometryOverlay';
+import NotebookCover from './NotebookCover';
+import { StrokePath, ImageItem } from './NotebookInk';
 
 const MAX_BASE_PX = 2_500_000;  // base PDF bitmap (10 MB); the detail layer covers zooming in
 const MAX_PIXEL_RATIO = 2;
@@ -42,32 +44,11 @@ const DETAIL_DELAY = 160;       // ms of calm before the detail layer is redrawn
 const fill = { position: 'absolute', inset: 0, width: '100%', height: '100%' };
 const dprOf = () => Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO);
 
-/** One finished stroke. Strokes are immutable, so identity says whether it changed. */
-const StrokePath = memo(function StrokePath({ stroke }) {
-  const g = cachedGeometry(stroke);
-  return g.line
-    ? <path d={g.d} fill="none" stroke={stroke.color} strokeWidth={stroke.size} strokeOpacity={g.opacity}
-        strokeLinecap="round" strokeLinejoin="round" />
-    : <path d={g.d} fill={stroke.color} fillOpacity={g.opacity} />;
-});
-
-/** One image, turned around its centre when it has been rotated. */
-function ImageItem({ item, url }) {
-  const [cx, cy] = itemCenter(item);
-  const turn = item.rot ? `rotate(${item.rot} ${cx} ${cy})` : undefined;
-  return url
-    ? <image href={url} x={item.x} y={item.y} width={item.w} height={item.h} preserveAspectRatio="none" transform={turn} />
-    : <rect x={item.x} y={item.y} width={item.w} height={item.h} fill="rgba(0,0,0,.06)" transform={turn} />;
-}
-
-/** The style of a text box at `k` px per page unit. */
-const textStyle = (it, k) => ({
-  position: 'absolute', left: it.x * k, top: it.y * k, width: it.w * k, margin: 0, padding: 0,
-  fontSize: it.size * k, lineHeight: TEXT_LINE, fontFamily: TEXT_FONT, color: it.color,
-  whiteSpace: 'pre-wrap', overflowWrap: 'break-word',
-});
-
-/** The text box being typed in: grows with its text and reports it (with its height) as it changes. */
+/**
+ * The text box being typed in: grows with its text and reports it (with its
+ * height) as it changes. Leaving it for the text formatting controls
+ * (`data-text-tools`) keeps it open, so they can change it.
+ */
 function TextEditor({ item, k, onInput, onDone }) {
   const ref = useRef(null);
   const fit = el => { el.style.height = 'auto'; el.style.height = `${el.scrollHeight}px`; };
@@ -77,20 +58,20 @@ function TextEditor({ item, k, onInput, onDone }) {
     el.focus({ preventScroll: true });
     el.setSelectionRange(el.value.length, el.value.length);
   }, []);
-  useLayoutEffect(() => { fit(ref.current); }, [k, item.size]);
+  useLayoutEffect(() => { fit(ref.current); }, [k, item.size, item.font, item.bold, item.italic]);
   return (
     <textarea ref={ref} defaultValue={item.text} rows={1} spellCheck
       onInput={e => { fit(e.target); onInput(e.target.value, e.target.scrollHeight / k); }}
-      onBlur={onDone}
+      onBlur={e => { if (!e.relatedTarget?.closest?.('[data-text-tools]')) onDone(); }}
       onKeyDown={e => { if (e.key === 'Escape') e.target.blur(); }}
-      style={{ ...textStyle(item, k), resize: 'none', overflow: 'hidden', border: 'none', outline: '1.5px dashed var(--accent)',
-        outlineOffset: 4, background: 'rgba(255,255,255,.4)', pointerEvents: 'auto' }} />
+      style={{ ...textBoxStyle(item, k), resize: 'none', overflow: 'hidden', border: 'none', outline: '1.5px dashed var(--accent)',
+        outlineOffset: 4, pointerEvents: 'auto', ...(item.highlight ? null : { background: 'rgba(255,255,255,.4)' }) }} />
   );
 }
 
 /** Memoised: drawing on one page never re-renders the others. */
 export default memo(function NotebookPage({
-  page, paper, width, resWidth, content, pdf, active, scrollRootRef, selectedIds, assetUrl,
+  page, paper, coverTitle, width, resWidth, content, pdf, active, scrollRootRef, selectedIds, assetUrl,
   editing, onTextInput, onTextDone, instrument, onLive,
 }) {
   const boxRef = useRef(null);
@@ -228,6 +209,7 @@ export default memo(function NotebookPage({
     <div ref={boxRef} data-page-id={page.id}
       style={{ position: 'relative', width, height, flexShrink: 0, background: PAPER_COLOR, borderRadius: 3,
         boxShadow: '0 6px 24px -10px rgba(0,0,0,.45)', overflow: 'hidden', ...paperPattern(paper, k) }}>
+      {page.cover && <NotebookCover color={page.cover.color} title={coverTitle} w={page.w} h={page.h} />}
       {near && isPdf && <canvas ref={baseRef} width={pxW} height={pxH} style={fill} />}
       {near && isPdf && detail && (
         <canvas ref={detailRef}
@@ -257,10 +239,10 @@ export default memo(function NotebookPage({
           </svg>
           {(texts.length > 0 || selTexts.length > 0 || editing) && (
             <div style={{ ...fill, pointerEvents: 'none' }}>
-              {texts.map(it => <p key={it.id} style={textStyle(it, k)}>{it.text}</p>)}
+              {texts.map(it => <p key={it.id} style={textBoxStyle(it, k)}>{it.text}</p>)}
               {selTexts.length > 0 && (
                 <div ref={selTextRef} style={{ ...fill, transformOrigin: '0 0' }}>
-                  {selTexts.map(it => <p key={it.id} style={textStyle(it, k)}>{it.text}</p>)}
+                  {selTexts.map(it => <p key={it.id} style={textBoxStyle(it, k)}>{it.text}</p>)}
                 </div>
               )}
               {editing && <TextEditor key={editing.id} item={editing} k={k} onInput={onTextInput} onDone={onTextDone} />}

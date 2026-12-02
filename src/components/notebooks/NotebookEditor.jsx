@@ -2,12 +2,28 @@
  * NotebookEditor — writing in a notebook, full screen.
  * --------------------------------------------------------------------------
  * Pages are stacked vertically, like a scrolled notebook. Tools: pen (five
- * styles), highlighter, eraser (precise: cuts lines; or whole strokes),
- * lasso (select, then move / scale / rotate / recolour / duplicate / delete),
- * shapes, text boxes (tap to type; tap one to edit it) and images (placed in
- * the middle of the visible page, selected), with colours, any thickness,
- * undo / redo, zoom and adding pages. The bars are NotebookToolbar; the pages
- * are NotebookPage.
+ * styles, adjustable smoothing), highlighter, eraser (precise: cuts lines; or
+ * whole strokes), lasso (a free loop, a rectangle, or a tap on one thing;
+ * then move / scale / rotate / recolour / resize / reshape / duplicate /
+ * delete, and format text), shapes (type, fill, dashes), text boxes (tap to
+ * type, tap one to edit it; font, bold, italic, underline, alignment,
+ * highlight) and images (placed in the middle of the visible page, selected).
+ * The bars are NotebookToolbar and NotebookToolOptions; the pages are
+ * NotebookPage.
+ *
+ * Writing gestures:
+ *   - scribbling over strokes erases them (settings.scribbleErase);
+ *   - holding the pen still at the end of a stroke turns it into the perfect
+ *     shape it resembles (settings.holdToShape, lib/inkGestures); a line then
+ *     follows the pen until it lifts, snapping level, upright and to 45°;
+ *   - a two-finger tap undoes, a three-finger tap redoes;
+ *   - a stylus's eraser end erases; so does the pen while the quick bar's
+ *     eraser button is held (NotebookQuickBar — web pages cannot hear the
+ *     Apple Pencil's squeeze or double tap).
+ * Fast writing loses nothing: every point the device reports is drawn
+ * (coalesced events) and where the pen lifted; long gaps are curved in
+ * (inkGestures.curveFill); a stroke whose end was never reported (a lost
+ * pointerup) is kept when the next one starts.
  *
  * Drawing instruments (ruler, set square, protractor, compass —
  * lib/geometryTools): one lies on a page at a time. Fingers move it and two
@@ -22,34 +38,59 @@
  *     Off: one finger writes, two fingers scroll / zoom;
  *   - palm rejection: touches are ignored while the stylus is down and for a
  *     moment after it lifts;
- *   - the wheel scrolls; Ctrl/⌘ + wheel (a trackpad pinch) zooms.
+ *   - the wheel scrolls; Ctrl/⌘ + wheel (a trackpad pinch) zooms;
+ *   - keys: P H E L S T pick a tool, Ctrl/⌘ Z / Y undo / redo, Ctrl/⌘ D
+ *     duplicates the selection, Delete deletes it, Escape lets it go.
  * The stroke in progress goes straight into an SVG path, once per frame,
- * from every point the device reported (coalesced events) plus where it
- * predicts the pen is going (predicted events), so the line keeps up with
- * the tip. React only hears about a stroke once it is finished.
+ * plus where the device predicts the pen is going (predicted events), so the
+ * line keeps up with the tip. React only hears about a stroke once it is done.
+ *
+ * Pages: the edge strip and the page counter (NotebookScroller), the pages
+ * panel (NotebookPagesPanel: insert any paper or a cover page, duplicate,
+ * delete, reorder); a notebook opens at the page it was left on. Reading mode
+ * turns every pointer into scrolling. Export: PDF, a page as PNG, a .blokly
+ * backup (lib/notebookExport). Tabs above switch between the open notebooks
+ * (NotebookTabs).
  *
  * Each page holds { strokes, items }; undo / redo swap whole page contents.
  * Content is saved to this device (notebookStore) a moment after each change,
- * and at once when the page is hidden or the editor closes. Tool settings are
+ * and at once when the page is hidden, the editor closes or another tab opens
+ * (a notebook opened again waits for those writes). Tool settings are
  * remembered too (notebookSettings).
  *
- * Props: { user, notebookId, onClose }
+ * Props: { user, notebookId, onClose, tabs, onSwitchTab(id), onCloseTab(id) }
  */
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Loader2, Check, AlertTriangle, Share2, X } from 'lucide-react';
 import { useTranslation } from '../../i18n';
 import NotebookPage from './NotebookPage';
 import NotebookToolbar from './NotebookToolbar';
+import NotebookToolOptions from './NotebookToolOptions';
+import NotebookQuickBar from './NotebookQuickBar';
+import NotebookScroller from './NotebookScroller';
+import NotebookPagesPanel from './NotebookPagesPanel';
+import NotebookTabs from './NotebookTabs';
 import {
-  getNotebook, saveNotebook, loadPageContent, savePageContent, loadPdfBytes, saveAsset, loadAsset, newId, PAGE_W, A4_H,
+  getNotebook, saveNotebook, loadPageContent, savePageContent, deletePageContent, loadPdfBytes, saveAsset, loadAsset,
+  newId, PAGE_W, A4_H,
 } from '../../lib/notebookStore';
 import { openPdf, closePdf } from '../../lib/pdf';
-import { strokeGeometry, eraseAlong } from '../../lib/ink';
-import { loadSettings, saveSettings } from '../../lib/notebookSettings';
-import { shapePoints } from '../../lib/shapes';
-import { lassoSelect, selectionBounds, handlePositions, bake, duplicate, remove, recolor } from '../../lib/inkSelection';
-import { translate, scaleAbout, rotateAbout, svgMatrix, cssMatrix, isIdentity } from '../../lib/affine';
-import { newTextItem, newImageItem, itemBounds, prepareImage } from '../../lib/notebookItems';
+import { strokeGeometry, eraseAlong, scribbledOver } from '../../lib/ink';
+import { isScribble, recognizeShape } from '../../lib/inkGestures';
+import { loadSettings, saveSettings, streamlineOf, pickColor } from '../../lib/notebookSettings';
+import { shapePoints, reshape } from '../../lib/shapes';
+import {
+  lassoSelect, rectLoop, hitTest, mapSelected, selectionBounds, handlePositions, bake, duplicate, remove,
+} from '../../lib/inkSelection';
+import { translate, scaleAbout, rotateAbout, svgMatrix, cssMatrix } from '../../lib/affine';
+import {
+  newTextItem, newImageItem, itemBounds, prepareImage, measureTextHeight, textFormatOf, TEXT_FORMAT_KEYS,
+} from '../../lib/notebookItems';
+import { COVER_COLORS } from '../../lib/notebookPaper';
+import {
+  paperOf, exportPdf, exportPng, makeBackup, fileName, downloadFile, prefersShare, shareFile,
+} from '../../lib/notebookExport';
 import {
   newInstrument, hitInstrument, pickEdge, snapTo, arcPoints, circleAngle, angleAround, turnTo, turnByKnob, openCompass,
   toWorld, formatCm,
@@ -62,9 +103,18 @@ const PAGE_GAP = 28;
 const SAVE_DELAY = 600;     // ms after the last change
 const PALM_GRACE_MS = 450;  // touches ignored this long after the stylus lifts
 const UNDO_MAX = 100;
+const MERGE_MS = 1500;      // repeated changes of one setting (a slider) within this time are one undo step
 const PREDICTED_MAX = 2;    // predicted points drawn ahead of the pen (never saved)
 const GRAB_PX = 22;         // how close (screen px) a finger must be to a selection handle
 const EDGE_PX = 18;         // how close (screen px) a pen must start to an instrument's edge to follow it
+const HIT_PX = 10;          // how close (screen px) a tap must be to a line to select it
+const TAP_PX = 6;           // a press that moves less than this (screen px) is a tap
+const HOLD_MS = 600;        // the pen held still this long turns the stroke into a shape
+const HOLD_STILL_PX = 5;    // "still": within this many screen px
+const FINGER_TAP_MS = 300;  // fingers lifted this soon, without moving, are a tap (2: undo, 3: redo)
+const FINGER_SLOP_PX = 14;
+const QUICK_TAP_MS = 300;   // a press of the quick bar's eraser this short switches tools instead
+const SNAP_DEG = 4;         // a recognised line this close to level, upright or 45° snaps to it
 const DUPLICATE_OFFSET = 24;
 const EMPTY = { strokes: [], items: [] };
 
@@ -72,6 +122,50 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const centroid = pts => ({ x: pts.reduce((s, p) => s + p.x, 0) / pts.length, y: pts.reduce((s, p) => s + p.y, 0) / pts.length });
 const spread = pts => (pts.length < 2 ? 0 : Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y));
 const pressureOf = (e, fallback = 0.5) => (e.pointerType === 'pen' && e.pressure > 0 ? e.pressure : fallback);
+
+/** The format the settings give a new text box (and one being typed in). */
+const newTextFormat = s => ({ size: s.size.text, color: s.color.pen, ...s.text });
+const TEXT_KEYS = ['size', 'color', ...TEXT_FORMAT_KEYS];
+const sameText = (a, b) => {
+  const fa = textFormatOf(a), fb = textFormatOf(b);
+  return a.text === b.text && a.size === b.size && a.color === b.color && TEXT_FORMAT_KEYS.every(k => fa[k] === fb[k]);
+};
+
+/** Copies of a page's content with new ids (a duplicated page). */
+const copyContent = c => ({ strokes: c.strokes.map(s => ({ ...s, id: newId() })), items: c.items.map(it => ({ ...it, id: newId() })) });
+
+/** The end of a line from `a` towards `b`, snapped to the nearest 45° when it is close. */
+function snapLine(a, b) {
+  const deg = (Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI;
+  const near = Math.round(deg / 45) * 45;
+  if (Math.abs(deg - near) > SNAP_DEG) return [b[0], b[1]];
+  const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const r = (near * Math.PI) / 180;
+  return [a[0] + len * Math.cos(r), a[1] + len * Math.sin(r)];
+}
+
+// Writes still going on, per notebook: a notebook opened again (another tab,
+// back from the library) waits for them before reading its pages.
+const pendingSaves = new Map();
+function track(notebookId, promise) {
+  const all = Promise.allSettled([pendingSaves.get(notebookId), promise]);
+  pendingSaves.set(notebookId, all);
+  all.then(() => { if (pendingSaves.get(notebookId) === all) pendingSaves.delete(notebookId); });
+  return promise;
+}
+
+// The page each notebook was left on, in this browser.
+const LAST_PAGE_KEY = 'blokly-notebook-last-page';
+function readLastPage(notebookId) {
+  try { return Number(JSON.parse(localStorage.getItem(LAST_PAGE_KEY) || '{}')[notebookId]) || 0; } catch { return 0; }
+}
+function writeLastPage(notebookId, index) {
+  try {
+    const all = JSON.parse(localStorage.getItem(LAST_PAGE_KEY) || '{}') || {};
+    all[notebookId] = index;
+    localStorage.setItem(LAST_PAGE_KEY, JSON.stringify(all));
+  } catch { /* private mode: not remembered */ }
+}
 
 /** Writes a stroke's current shape into a live SVG path. */
 function paintLive(el, stroke) {
@@ -92,7 +186,7 @@ function paintLive(el, stroke) {
   }
 }
 
-export default function NotebookEditor({ user, notebookId, onClose }) {
+export default function NotebookEditor({ user, notebookId, onClose, tabs = [], onSwitchTab, onCloseTab }) {
   const { t, lang } = useTranslation();
   const uid = user.uid;
   const [notebook, setNotebook] = useState(null);
@@ -112,6 +206,11 @@ export default function NotebookEditor({ user, notebookId, onClose }) {
   const [instrument, setInstrument] = useState(null); // drawing instrument on a page (geometryTools)
   const [history, setHistory] = useState({ undo: 0, redo: 0 });
   const [saveState, setSaveState] = useState('saved'); // 'saved' | 'saving' | 'error'
+  const [reading, setReading] = useState(false);
+  const [pagesOpen, setPagesOpen] = useState(false);
+  const [current, setCurrent] = useState(0);       // index of the page in the middle of the screen
+  const [eraserHeld, setEraserHeld] = useState(false);
+  const [exporting, setExporting] = useState(null); // { busy, done, total } | { ready: { blob, name } } | { done } | { failed }
 
   const scrollRef = useRef(null);
   const contentRef = useRef({});
@@ -127,8 +226,12 @@ export default function NotebookEditor({ user, notebookId, onClose }) {
   const raf = useRef(0);
   const dirty = useRef(new Set());
   const saveTimer = useRef(null);
+  const holdTimer = useRef(null);
   const penOnlyChosen = useRef(false);             // the user toggled it: stop switching it automatically
-  const g = useRef({ draw: null, touches: new Map(), pan: null, penDown: false, penUpAt: 0 });
+  const eraserHold = useRef(null);                 // the quick bar's eraser is held: { since, used }
+  const prevTool = useRef('pen');                  // the tool before the eraser (the quick bar switches back to it)
+  const restorePage = useRef(null);                // page to scroll to once the pages are laid out
+  const g = useRef({ draw: null, touches: new Map(), pan: null, penDown: false, penUpAt: 0, tap: null });
 
   useEffect(() => { saveSettings(settings); }, [settings]);
 
@@ -138,6 +241,7 @@ export default function NotebookEditor({ user, notebookId, onClose }) {
     let doc = null;
     (async () => {
       try {
+        await pendingSaves.get(notebookId); // what the last visit was still writing
         const nb = await getNotebook(uid, notebookId);
         if (!nb) throw new Error('missing');
         const pages = await Promise.all(nb.pages.map(p => loadPageContent(uid, nb.id, p.id)));
@@ -148,6 +252,7 @@ export default function NotebookEditor({ user, notebookId, onClose }) {
         if (cancelled) { closePdf(doc); return; }
         notebookRef.current = nb;
         contentRef.current = Object.fromEntries(nb.pages.map((p, i) => [p.id, pages[i]]));
+        restorePage.current = Math.min(readLastPage(nb.id), nb.pages.length - 1);
         setNotebook(nb);
         setContent(contentRef.current);
         setPdf(doc);
@@ -162,13 +267,17 @@ export default function NotebookEditor({ user, notebookId, onClose }) {
   const flush = useCallback(async () => {
     clearTimeout(saveTimer.current);
     const ids = [...dirty.current];
-    if (!ids.length || !notebookRef.current) return;
+    const nb = notebookRef.current;
+    if (!ids.length || !nb) return;
     dirty.current.clear();
     setSaveState('saving');
+    const job = (async () => {
+      await Promise.all(ids.map(pid => savePageContent(uid, nb.id, pid, contentRef.current[pid] || EMPTY)));
+      await saveNotebook(uid, notebookRef.current); // bumps updatedAt
+    })();
+    track(nb.id, job);
     try {
-      const nbId = notebookRef.current.id;
-      await Promise.all(ids.map(pid => savePageContent(uid, nbId, pid, contentRef.current[pid] || EMPTY)));
-      notebookRef.current = await saveNotebook(uid, notebookRef.current); // bumps updatedAt
+      await job;
       setSaveState('saved');
     } catch {
       ids.forEach(id => dirty.current.add(id)); // try again with the next change
@@ -197,9 +306,17 @@ export default function NotebookEditor({ user, notebookId, onClose }) {
     saveTimer.current = setTimeout(flush, SAVE_DELAY);
   }
 
-  function record(pageId, before, after) {
-    undoStack.current.push({ pageId, before, after });
-    if (undoStack.current.length > UNDO_MAX) undoStack.current.shift();
+  /** Remembers a change for undo; changes of the same `key` in quick succession merge into one step. */
+  function record(pageId, before, after, key) {
+    const now = performance.now();
+    const last = undoStack.current[undoStack.current.length - 1];
+    if (key && last?.key === key && last.pageId === pageId && now - last.at < MERGE_MS) {
+      last.after = after;
+      last.at = now;
+    } else {
+      undoStack.current.push({ pageId, before, after, key, at: now });
+      if (undoStack.current.length > UNDO_MAX) undoStack.current.shift();
+    }
     redoStack.current = [];
     setHistory({ undo: undoStack.current.length, redo: 0 });
   }
@@ -222,30 +339,61 @@ export default function NotebookEditor({ user, notebookId, onClose }) {
 
   useEffect(() => {
     function onKey(e) {
+      if (e.target.closest?.('input, textarea, select, [contenteditable="true"]')) return; // typing
       if (selection && (e.key === 'Delete' || e.key === 'Backspace')) { e.preventDefault(); deleteSelection(); return; }
-      if (!(e.ctrlKey || e.metaKey)) return;
-      const k = e.key.toLowerCase();
-      if (k === 'z' && !e.shiftKey) { e.preventDefault(); undo(); }
-      else if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); redo(); }
+      if (e.ctrlKey || e.metaKey) {
+        const k = e.key.toLowerCase();
+        if (k === 'z' && !e.shiftKey) { e.preventDefault(); undo(); }
+        else if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); redo(); }
+        else if (k === 'd' && selection) { e.preventDefault(); duplicateSelection(); }
+        return;
+      }
+      if (e.altKey) return;
+      if (e.key === 'Escape') { if (pagesOpen) setPagesOpen(false); else setSelection(null); return; }
+      const shortcut = { p: 'pen', h: 'highlighter', e: 'eraser', l: 'lasso', s: 'shape', t: 'text' }[e.key.toLowerCase()];
+      if (shortcut && !reading) chooseTool(shortcut);
     }
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   });
 
-  // ── Selection (lasso) ──
+  // ── Tools ──
   function chooseTool(id) {
     if (editRef.current) finishText();
+    if (id === 'eraser' && tool !== 'eraser') prevTool.current = tool;
     setTool(id);
     if (id !== 'lasso') setSelection(null);
   }
 
-  /** Applies `change(content, ids)` → { content, ids } to the selection, undoably. */
-  function editSelection(change) {
+  /** The quick bar's eraser: erases while held; a quick tap switches between the eraser and the tool before it. */
+  function holdEraser(down) {
+    if (down) {
+      eraserHold.current = { since: performance.now(), used: false };
+      setEraserHeld(true);
+      return;
+    }
+    const held = eraserHold.current;
+    eraserHold.current = null;
+    setEraserHeld(false);
+    if (held && !held.used && performance.now() - held.since < QUICK_TAP_MS) {
+      chooseTool(tool === 'eraser' ? prevTool.current || 'pen' : 'eraser');
+    }
+  }
+
+  function toggleReading() {
+    if (editRef.current) finishText();
+    setSelection(null);
+    setReading(v => !v);
+  }
+
+  // ── Selection (lasso) ──
+  /** Applies `change(content, ids)` → { content, ids } to the selection, undoably (`key`: see record). */
+  function editSelection(change, key) {
     if (!selection) return;
     const before = contentRef.current[selection.pageId] || EMPTY;
     const res = change(before, selection.ids);
     commit(selection.pageId, res.content);
-    record(selection.pageId, before, res.content);
+    record(selection.pageId, before, res.content, key);
     setSelection(res.ids?.length ? { pageId: selection.pageId, ids: res.ids } : null);
   }
 
@@ -255,16 +403,79 @@ export default function NotebookEditor({ user, notebookId, onClose }) {
   function duplicateSelection() {
     editSelection((c, ids) => duplicate(c, ids, DUPLICATE_OFFSET));
   }
-  function recolorSelection(color) {
-    editSelection((c, ids) => ({ content: recolor(c, ids, color), ids }));
+
+  /** Changes the selected strokes / items (`fns`: see mapSelected); texts are measured again when `measure`. */
+  function restyle(fns, key, measure = false) {
+    editSelection((c, ids) => {
+      let next = mapSelected(c, ids, fns);
+      if (measure) {
+        const set = new Set(ids);
+        next = { ...next, items: next.items.map(it => (it.type === 'text' && set.has(it.id) ? { ...it, h: measureTextHeight(it) } : it)) };
+      }
+      return { content: next, ids };
+    }, key);
   }
 
+  const withField = (obj, field, value) => {
+    const next = { ...obj };
+    if (value) next[field] = value; else delete next[field];
+    return next;
+  };
+
+  // What is selected, for the options bar.
+  const selectionInfo = useMemo(() => {
+    if (!selection) return null;
+    const c = content[selection.pageId] || EMPTY;
+    const set = new Set(selection.ids);
+    const strokes = c.strokes.filter(s => set.has(s.id));
+    const items = c.items.filter(it => set.has(it.id));
+    if (!strokes.length && !items.length) return null;
+    const texts = items.filter(it => it.type === 'text');
+    const shapes = strokes.filter(s => s.tool === 'shape');
+    const lines = strokes.filter(s => s.tool !== 'highlighter');
+    const sized = lines[0] || strokes[0];
+    return {
+      count: strokes.length + items.length,
+      strokes: strokes.length,
+      color: (strokes[0] || texts[0])?.color || null,
+      sizeTool: lines.length ? 'pen' : strokes.length ? 'highlighter' : null,
+      size: sized?.size,
+      shapes: shapes.length ? {
+        shape: shapes.every(s => s.shape === shapes[0].shape) ? shapes[0].shape : null,
+        fill: shapes[0].fill || null,
+        dash: shapes.every(s => s.dash),
+      } : null,
+      text: texts.length ? { ...textFormatOf(texts[0]), size: texts[0].size } : null,
+    };
+  }, [content, selection]);
+
+  const onSelection = {
+    recolor: color => restyle({
+      stroke: s => ({ ...s, color, ...(s.fill ? { fill: color } : null) }),
+      item: it => (it.type === 'text' ? { ...it, color } : it),
+    }, 'color'),
+    size: size => restyle({
+      stroke: s => ((s.tool === 'highlighter') === (selectionInfo?.sizeTool === 'highlighter') ? { ...s, size } : s),
+    }, 'size'),
+    shape: type => restyle({ stroke: s => (s.tool === 'shape' ? reshape(s, type) : s) }),
+    fill: color => restyle({ stroke: s => (s.tool === 'shape' ? withField(s, 'fill', color) : s) }),
+    dash: on => restyle({ stroke: s => (s.tool === 'shape' ? withField(s, 'dash', on) : s) }),
+    text: patch => restyle({ item: it => (it.type === 'text' ? { ...it, ...patch } : it) }, null, true),
+    textSize: size => restyle({ item: it => (it.type === 'text' ? { ...it, size } : it) }, 'textSize', true),
+    duplicate: duplicateSelection,
+    remove: deleteSelection,
+    clear: () => setSelection(null),
+  };
+
   // ── Text boxes ──
-  /** Opens a text box for typing: an existing one, or a new one (`isNew`). */
+  /** Opens a text box for typing: an existing one (its format becomes the text tool's), or a new one (`isNew`). */
   function beginText(pageId, item, isNew) {
     editRef.current = { pageId, item, isNew };
     setEditing(editRef.current);
     setActivePage(pageId);
+    if (!isNew) {
+      setSettings(s => ({ ...pickColor(s, 'pen', item.color), size: { ...s.size, text: item.size }, text: textFormatOf(item) }));
+    }
   }
 
   // Pages are memoised: they get callbacks that keep one identity.
@@ -286,21 +497,24 @@ export default function NotebookEditor({ user, notebookId, onClose }) {
     const empty = !e.item.text.trim();
     const original = before.items.find(it => it.id === e.item.id);
     if (e.isNew && empty) return;
-    if (original && original.text === e.item.text && original.size === e.item.size && original.color === e.item.color) return;
-    const others = before.items.filter(it => it.id !== e.item.id);
-    const items = empty ? others : e.isNew ? [...others, e.item] : before.items.map(it => (it.id === e.item.id ? e.item : it));
+    const item = empty ? e.item : { ...e.item, h: measureTextHeight(e.item) };
+    if (original && sameText(original, item)) return;
+    const others = before.items.filter(it => it.id !== item.id);
+    const items = empty ? others : e.isNew ? [...others, item] : before.items.map(it => (it.id === item.id ? item : it));
     const after = { ...before, items };
     commit(e.pageId, after);
     record(e.pageId, before, after);
   }
 
-  /** Settings change; a text box being typed in follows the new colour and size. */
+  /** Settings change; a text box being typed in follows the new format. */
   function changeSettings(update) {
     const next = typeof update === 'function' ? update(settings) : update;
     setSettings(next);
     const e = editRef.current;
-    if (e && (e.item.color !== next.color.pen || e.item.size !== next.size.text)) {
-      editRef.current = { ...e, item: { ...e.item, color: next.color.pen, size: next.size.text } };
+    if (!e) return;
+    const item = { ...e.item, ...newTextFormat(next) };
+    if (TEXT_KEYS.some(k => item[k] !== e.item[k])) {
+      editRef.current = { ...e, item };
       setEditing(editRef.current);
     }
   }
@@ -435,15 +649,140 @@ export default function NotebookEditor({ user, notebookId, onClose }) {
     showReadout(d.page.id, readout, pts[pts.length - 1]);
   }
 
+  // ── Pages ──
+  /** Scrolls to a page (by index). */
+  const goToPage = useCallback((index, smooth = true) => {
+    const root = scrollRef.current;
+    const page = notebookRef.current?.pages[index];
+    const el = page && root?.querySelector(`[data-page-id="${page.id}"]`);
+    if (el) root.scrollTo({ top: el.offsetTop - PAGE_GAP / 2, behavior: smooth ? 'smooth' : 'auto' });
+  }, []);
+  // Once React has laid out pages just added.
+  const goToPageSoon = index => requestAnimationFrame(() => requestAnimationFrame(() => goToPage(index)));
+
+  /** Replaces the notebook's list of pages, and saves it. */
+  function setPages(pages) {
+    const next = { ...notebookRef.current, pages };
+    notebookRef.current = next;
+    setNotebook(next);
+    track(next.id, saveNotebook(uid, next).catch(() => setSaveState('error')));
+  }
+
+  /** A new page: a paper ('blank', 'lined', 'grid', 'dots') or a 'cover' page. */
+  function makePage(kind) {
+    const page = { id: newId(), w: PAGE_W, h: A4_H };
+    if (kind === 'cover') page.cover = { color: notebookRef.current.color || COVER_COLORS[0] };
+    else page.paper = kind;
+    return page;
+  }
+
+  /** Inserts a page after the one at `after` (-1: before the first). */
+  function insertPage(after, kind) {
+    const nb = notebookRef.current;
+    if (!nb) return;
+    const page = makePage(kind);
+    contentRef.current = { ...contentRef.current, [page.id]: EMPTY };
+    setContent(contentRef.current);
+    const pages = [...nb.pages];
+    pages.splice(after + 1, 0, page);
+    setPages(pages);
+    goToPageSoon(after + 1);
+  }
+
+  function addPage() {
+    const nb = notebookRef.current;
+    if (nb) insertPage(nb.pages.length - 1, nb.kind === 'pdf' ? 'blank' : nb.paper);
+  }
+
+  function duplicatePage(index) {
+    const nb = notebookRef.current;
+    const source = nb.pages[index];
+    const page = { ...source, id: newId() };
+    const pages = [...nb.pages];
+    pages.splice(index + 1, 0, page);
+    setPages(pages);
+    commit(page.id, copyContent(contentRef.current[source.id] || EMPTY));
+    goToPageSoon(index + 1);
+  }
+
+  function deletePage(index) {
+    const nb = notebookRef.current;
+    if (nb.pages.length <= 1) return;
+    const page = nb.pages[index];
+    if (!window.confirm(t('notebooks.deletePageConfirm', { page: index + 1 }))) return;
+    if (selection?.pageId === page.id) setSelection(null);
+    if (instrument?.pageId === page.id) setInstrument(null);
+    if (editRef.current?.pageId === page.id) { editRef.current = null; setEditing(null); }
+    // Its history goes with it.
+    undoStack.current = undoStack.current.filter(a => a.pageId !== page.id);
+    redoStack.current = redoStack.current.filter(a => a.pageId !== page.id);
+    setHistory({ undo: undoStack.current.length, redo: redoStack.current.length });
+    dirty.current.delete(page.id);
+    const rest = { ...contentRef.current };
+    delete rest[page.id];
+    contentRef.current = rest;
+    setContent(rest);
+    setPages(nb.pages.filter(p => p.id !== page.id));
+    track(nb.id, deletePageContent(uid, nb.id, page.id).catch(() => {}));
+  }
+
+  function movePage(index, delta) {
+    const nb = notebookRef.current;
+    const j = index + delta;
+    if (j < 0 || j >= nb.pages.length) return;
+    const pages = [...nb.pages];
+    [pages[index], pages[j]] = [pages[j], pages[index]];
+    setPages(pages);
+    goToPageSoon(j);
+  }
+
+  // The page in the middle of the screen (counter, pages panel, PNG export, reopening).
+  useEffect(() => {
+    const root = scrollRef.current;
+    if (!root || !notebook) return;
+    let frame = 0;
+    const measure = () => {
+      frame = 0;
+      const mid = root.getBoundingClientRect().top + root.clientHeight / 2;
+      const els = root.querySelectorAll('[data-page-id]');
+      let i = 0;
+      while (i < els.length - 1 && els[i].getBoundingClientRect().bottom < mid) i++;
+      setCurrent(i);
+    };
+    const onScroll = () => { if (!frame) frame = requestAnimationFrame(measure); };
+    root.addEventListener('scroll', onScroll, { passive: true });
+    frame = requestAnimationFrame(measure);
+    return () => { root.removeEventListener('scroll', onScroll); cancelAnimationFrame(frame); };
+  }, [notebook]);
+
+  useEffect(() => {
+    if (notebook && restorePage.current === null) writeLastPage(notebook.id, current);
+  }, [notebook, current]);
+
   // ── Layout: page width and zoom ──
-  // The observer reports the size once when it starts, then on every change.
+  // The observer reports the size once when it starts, then on every change;
+  // the first time, the notebook scrolls to the page it was left on. When the
+  // bars above change height (another tool's options), the pages stay still
+  // on screen instead of jumping.
   useLayoutEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
-    const ro = new ResizeObserver(() => setBaseW(Math.min(MAX_BASE_W, Math.max(240, el.clientWidth - 2 * PAGE_GAP))));
+    let lastTop = el.getBoundingClientRect().top;
+    const ro = new ResizeObserver(() => {
+      const top = el.getBoundingClientRect().top;
+      if (top !== lastTop) el.scrollTop += top - lastTop;
+      lastTop = top;
+      setBaseW(Math.min(MAX_BASE_W, Math.max(240, el.clientWidth - 2 * PAGE_GAP)));
+      const index = restorePage.current;
+      if (index === null) return;
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        if (index > 0) goToPage(index, false);
+        restorePage.current = null;
+      }));
+    });
     ro.observe(el);
     return () => ro.disconnect();
-  }, [notebook]);
+  }, [notebook, goToPage]);
 
   // Keep the point under the fingers (or the cursor) still while zooming.
   useLayoutEffect(() => {
@@ -489,6 +828,46 @@ export default function NotebookEditor({ user, notebookId, onClose }) {
     return () => el.removeEventListener('wheel', onWheel);
   }, [notebook, zoomTo]);
 
+  // ── Export ──
+  async function runExport(kind) {
+    const nb = notebookRef.current;
+    if (!nb || exporting?.busy) return;
+    if (editRef.current) finishText();
+    await flush();
+    setExporting({ busy: true, done: 0, total: kind === 'pdf' ? nb.pages.length : 1 });
+    try {
+      const fromStore = id => loadAsset(uid, nb.id, id);
+      let blob;
+      let name;
+      if (kind === 'pdf') {
+        blob = await exportPdf({
+          notebook: nb, contents: contentRef.current, pdf, loadAsset: fromStore,
+          onProgress: (done, total) => setExporting({ busy: true, done, total }),
+        });
+        name = fileName(nb.title, 'pdf');
+      } else if (kind === 'png') {
+        const index = Math.min(current, nb.pages.length - 1);
+        const page = nb.pages[index];
+        blob = await exportPng({ notebook: nb, page, content: contentRef.current[page.id] || EMPTY, pdf, loadAsset: fromStore });
+        name = fileName(`${nb.title} - ${index + 1}`, 'png');
+      } else {
+        blob = await makeBackup(uid, nb.id);
+        name = fileName(nb.title, 'blokly');
+      }
+      // The share sheet needs a fresh tap: offer a button for it.
+      if (prefersShare(blob, name)) setExporting({ ready: { blob, name } });
+      else { downloadFile(blob, name); setExporting({ done: true }); }
+    } catch {
+      setExporting({ failed: true });
+    }
+  }
+
+  useEffect(() => {
+    if (!exporting?.done && !exporting?.failed) return;
+    const id = setTimeout(() => setExporting(null), 3500);
+    return () => clearTimeout(id);
+  }, [exporting]);
+
   // ── The stroke in progress ──
   const onLive = useCallback((pageId, els) => {
     if (els) liveRefs.current.set(pageId, els);
@@ -501,13 +880,14 @@ export default function NotebookEditor({ user, notebookId, onClose }) {
     if (!d) return;
     const live = liveRefs.current.get(d.page.id);
     if (!live) { requestLive(); return; } // the live paths are mounting: next frame
-    if (d.kind === 'ink') {
-      const pts = d.predicted?.length ? d.stroke.points.concat(d.predicted) : d.stroke.points;
+    if (d.kind === 'ink' || d.kind === 'recognized') {
+      const pts = d.kind === 'ink' && d.predicted?.length ? d.stroke.points.concat(d.predicted) : d.stroke.points;
       paintLive(d.stroke.tool === 'highlighter' ? live.hl : live.ink, { ...d.stroke, points: pts });
     } else if (d.kind === 'shape') {
       paintLive(live.ink, { ...d.stroke, points: shapePoints(d.stroke.shape, d.start, d.end, d.stroke.size) });
     } else if (d.kind === 'lasso') {
-      live.lasso?.setAttribute('d', `M${d.pts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' L')} Z`);
+      const loop = d.rect ? rectLoop(d.start, d.end) : d.pts;
+      live.lasso?.setAttribute('d', `M${loop.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' L')} Z`);
     } else if (d.kind === 'transform') {
       for (const el of live.selection.svg) el.setAttribute('transform', svgMatrix(d.m));
       for (const el of live.selection.html) el.style.transform = cssMatrix(d.m, d.pxPerUnit);
@@ -544,29 +924,55 @@ export default function NotebookEditor({ user, notebookId, onClose }) {
     if (next !== page.strokes) commit(d.page.id, { ...page, strokes: next });
   }
 
+  /** Restarts the hold timer whenever the pen moves: held still long enough, the stroke becomes a shape. */
+  function watchHold(d, x, y) {
+    if (!settings.holdToShape || d.snap) return;
+    if (d.holdAt && Math.hypot(x - d.holdAt[0], y - d.holdAt[1]) * d.pxPerUnit <= HOLD_STILL_PX) return;
+    d.holdAt = [x, y];
+    clearTimeout(holdTimer.current);
+    holdTimer.current = setTimeout(() => holdShape(d), HOLD_MS);
+  }
+
+  /** The pen was held still: the stroke becomes the perfect shape it resembles (a highlighter only straightens). */
+  function holdShape(d) {
+    if (g.current.draw !== d || d.kind !== 'ink') return;
+    const found = recognizeShape(d.stroke.points);
+    const highlighter = d.stroke.tool === 'highlighter';
+    if (!found || (highlighter && found.shape !== 'line')) return;
+    const pressure = d.stroke.points[d.stroke.points.length - 1][2] ?? 0.5;
+    const pts = found.shape === 'line' ? [found.points[0], snapLine(found.points[0], found.points[1])] : found.points;
+    d.stroke = highlighter
+      ? { ...d.stroke, points: pts.map(([x, y]) => [x, y, pressure]) }
+      : { id: d.stroke.id, tool: 'shape', shape: found.shape, color: d.stroke.color, size: d.stroke.size, pen: false,
+          points: pts.map(([x, y]) => [x, y]) };
+    d.kind = 'recognized';
+    d.shape = found.shape;
+    d.predicted = null;
+    requestLive();
+  }
+
   /**
    * With the lasso: grab a handle or the selection box of this page, or start
-   * a new loop. Returns the gesture to begin.
+   * a new loop (free or rectangle). Returns the gesture to begin.
    */
   function lassoGesture(base, page, x, y) {
     const pageContent = contentRef.current[page.id] || EMPTY;
     const bounds = selection?.pageId === page.id ? selectionBounds(pageContent, selection.ids) : null;
     if (bounds) {
-      const pxPerUnit = base.el.getBoundingClientRect().width / page.w;
-      const unitsPerPx = 1 / pxPerUnit;
+      const unitsPerPx = 1 / base.pxPerUnit;
       const reach = GRAB_PX * unitsPerPx;
       const h = handlePositions(bounds, unitsPerPx);
       const near = ([hx, hy]) => Math.hypot(x - hx, y - hy) <= reach;
       const center = [(bounds[0] + bounds[2]) / 2, (bounds[1] + bounds[3]) / 2];
       const t = {
-        ...base, kind: 'transform', start: [x, y], center, anchor: [bounds[0], bounds[1]], m: [1, 0, 0, 1, 0, 0], pxPerUnit,
+        ...base, kind: 'transform', start: [x, y], center, anchor: [bounds[0], bounds[1]], m: [1, 0, 0, 1, 0, 0], far: 0,
       };
       if (near(h.rotate)) return { ...t, mode: 'rotate' };
       if (near(h.scale)) return { ...t, mode: 'scale' };
       if (x >= bounds[0] - reach && x <= bounds[2] + reach && y >= bounds[1] - reach && y <= bounds[3] + reach) return { ...t, mode: 'move' };
     }
     setSelection(null);
-    return { ...base, kind: 'lasso', pts: [[x, y]] };
+    return { ...base, kind: 'lasso', pts: [[x, y]], start: [x, y], end: [x, y], rect: settings.selectRect, far: 0 };
   }
 
   /** The matrix of a selection gesture once the pointer is at (x, y). */
@@ -584,20 +990,25 @@ export default function NotebookEditor({ user, notebookId, onClose }) {
     return scaleAbout(Math.max(0.05, s), d.anchor);
   }
 
-  function startDraw(e, el, page) {
+  /** Starts a gesture on a page with the current tool, or with `override` (the eraser end of a stylus). */
+  function startDraw(e, el, page, override) {
     const [x, y] = toPage(e, el, page);
-    const base = { id: e.pointerId, pointerType: e.pointerType, el, page };
-    if (tool === 'lasso') {
+    const pxPerUnit = el.getBoundingClientRect().width / page.w;
+    const base = { id: e.pointerId, pointerType: e.pointerType, el, page, pxPerUnit };
+    const held = eraserHold.current;
+    if (held) held.used = true;
+    const use = override || (held ? 'eraser' : tool);
+    if (use === 'lasso') {
       g.current.draw = lassoGesture(base, page, x, y);
-    } else if (tool === 'text') {
+    } else if (use === 'text') {
       // Resolved when the pointer lifts (see finishDraw): a tap opens a text box.
       g.current.draw = { ...base, kind: 'text', start: [x, y], client: [e.clientX, e.clientY], moved: false };
-    } else if (tool === 'shape') {
-      g.current.draw = {
-        ...base, kind: 'shape', start: [x, y], end: [x, y],
-        stroke: { id: newId(), tool: 'shape', shape: settings.shapeType, color: settings.color.pen, size: settings.size.pen, pen: false },
-      };
-    } else if (tool === 'eraser') {
+    } else if (use === 'shape') {
+      const stroke = { id: newId(), tool: 'shape', shape: settings.shapeType, color: settings.color.pen, size: settings.size.pen, pen: false };
+      if (settings.shapeFill) stroke.fill = settings.color.pen;
+      if (settings.shapeDash) stroke.dash = true;
+      g.current.draw = { ...base, kind: 'shape', start: [x, y], end: [x, y], stroke };
+    } else if (use === 'eraser') {
       g.current.draw = {
         ...base, kind: 'erase', before: contentRef.current[page.id] || EMPTY, last: [x, y],
         radius: settings.size.eraser, precise: settings.eraserPrecise,
@@ -605,22 +1016,26 @@ export default function NotebookEditor({ user, notebookId, onClose }) {
       eraseTo(x, y);
     } else {
       const stroke = {
-        id: newId(), tool, color: settings.color[tool], size: settings.size[tool],
+        id: newId(), tool: use, color: settings.color[use], size: settings.size[use],
         pen: e.pointerType === 'pen', points: [[x, y, pressureOf(e)]],
       };
-      if (tool === 'pen') stroke.style = settings.penStyle;
-      g.current.draw = { ...base, kind: 'ink', stroke, predicted: null };
+      if (use === 'pen') {
+        stroke.style = settings.penStyle;
+        stroke.streamline = Number(streamlineOf(settings.stabilization).toFixed(3));
+      }
+      const d = { ...base, kind: 'ink', stroke, predicted: null };
+      g.current.draw = d;
       // Starting against an instrument's edge: the line follows it.
       if (instrument?.pageId === page.id) {
-        const pxPerUnit = el.getBoundingClientRect().width / page.w;
         const edge = pickEdge(instrument, [x, y], EDGE_PX / pxPerUnit);
         if (edge) {
           const start = snapTo(edge, [x, y]);
           const angle0 = edge.kind === 'circle' ? circleAngle(instrument, [x, y]) : 0;
-          g.current.draw.snap = { edge, start, angle0, lastAngle: angle0, swept: 0 };
-          followEdge(g.current.draw, [x, y], pressureOf(e));
+          d.snap = { edge, start, angle0, lastAngle: angle0, swept: 0 };
+          followEdge(d, [x, y], pressureOf(e));
         }
       }
+      watchHold(d, x, y);
     }
     setActivePage(page.id);
     requestLive();
@@ -629,24 +1044,46 @@ export default function NotebookEditor({ user, notebookId, onClose }) {
   function finishDraw(cancelled = false) {
     const d = g.current.draw;
     g.current.draw = null;
+    clearTimeout(holdTimer.current);
     if (!d) return;
     const pid = d.page.id;
     const before = contentRef.current[pid] || EMPTY;
-    const add = stroke => {
-      const after = { ...before, strokes: [...before.strokes, stroke] };
+    const change = after => {
       commit(pid, after);
       record(pid, before, after);
     };
+    const add = stroke => change({ ...before, strokes: [...before.strokes, stroke] });
+    const tapped = (d.far ?? 0) * d.pxPerUnit < TAP_PX;
+    const hitAt = p => hitTest(before, p, HIT_PX / d.pxPerUnit);
+
     if (d.kind === 'ink') {
+      if (!cancelled) {
+        // Scribbling over strokes erases them (a scribble over nothing is ink).
+        const crossed = d.stroke.tool === 'pen' && !d.snap && settings.scribbleErase && isScribble(d.stroke.points)
+          ? scribbledOver(before.strokes, d.stroke) : [];
+        if (crossed.length) change(remove(before, crossed));
+        else add(d.stroke);
+      }
+    } else if (d.kind === 'recognized') {
       if (!cancelled) add(d.stroke);
     } else if (d.kind === 'shape') {
-      // A tap is not a shape: it needs some extent.
-      if (!cancelled && Math.hypot(d.end[0] - d.start[0], d.end[1] - d.start[1]) > 3) {
+      if (cancelled) { /* nothing */ } else if (Math.hypot(d.end[0] - d.start[0], d.end[1] - d.start[1]) > 3) {
         add({ ...d.stroke, points: shapePoints(d.stroke.shape, d.start, d.end, d.stroke.size) });
+      } else {
+        // A tap with the shape tool selects what is under it (to change its properties).
+        const id = hitAt(d.start);
+        if (id) { setTool('lasso'); setSelection({ pageId: pid, ids: [id] }); }
       }
     } else if (d.kind === 'lasso') {
-      const ids = cancelled ? [] : lassoSelect(before, d.pts);
-      setSelection(ids.length ? { pageId: pid, ids } : null);
+      if (cancelled) setSelection(null);
+      else if (tapped) {
+        // A tap selects the one thing under it.
+        const id = hitAt(d.start);
+        setSelection(id ? { pageId: pid, ids: [id] } : null);
+      } else {
+        const ids = lassoSelect(before, d.rect ? rectLoop(d.start, d.end) : d.pts);
+        setSelection(ids.length ? { pageId: pid, ids } : null);
+      }
     } else if (d.kind === 'text') {
       if (!cancelled && !d.moved) {
         // A tap: edit the text box under it, or open a new one there.
@@ -658,13 +1095,24 @@ export default function NotebookEditor({ user, notebookId, onClose }) {
         });
         const size = settings.size.text;
         if (hit) beginText(pid, hit, false);
-        else beginText(pid, newTextItem(x, y - size * 0.75, { size, color: settings.color.pen }), true);
+        else beginText(pid, newTextItem(x, y - size * 0.75, newTextFormat(settings)), true);
       }
     } else if (d.kind === 'transform') {
-      if (!cancelled && !isIdentity(d.m)) {
+      if (cancelled) { /* nothing */ } else if (!tapped) {
         const after = bake(before, selection.ids, d.m);
         commit(pid, after);
         record(pid, before, after);
+      } else if (d.mode === 'move') {
+        // A tap on the selection: a lone text box opens for typing; another thing under the tap gets selected.
+        const id = hitAt(d.start);
+        const item = before.items.find(it => it.id === id);
+        if (item?.type === 'text' && selection.ids.length === 1 && selection.ids[0] === id) {
+          setSelection(null);
+          setTool('text');
+          beginText(pid, item, false);
+        } else if (id && !selection.ids.includes(id)) {
+          setSelection({ pageId: pid, ids: [id] });
+        }
       }
     } else if (before !== d.before) {
       record(pid, d.before, before);
@@ -698,6 +1146,21 @@ export default function NotebookEditor({ user, notebookId, onClose }) {
     // a press anywhere else closes it.
     if (e.target.closest?.('textarea')) return;
     if (editRef.current) { finishText(); return; }
+
+    // A pen or mouse pressing again while its last stroke is still open: that
+    // stroke's end was never reported. Keep it, and go on with the new one.
+    if (s.draw && e.pointerType !== 'touch' && s.draw.pointerType === e.pointerType) {
+      if (s.draw.kind === 'instrument') s.draw = null; else finishDraw();
+    }
+
+    // Reading: every pointer scrolls (and pinches).
+    if (reading) {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      s.touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      scrollRef.current.setPointerCapture(e.pointerId);
+      startPan();
+      return;
+    }
 
     // A second finger while one moves the instrument: twist it.
     const held = s.draw;
@@ -738,7 +1201,11 @@ export default function NotebookEditor({ user, notebookId, onClose }) {
     if (e.pointerType === 'touch') {
       // Palm rejection: a hand resting on the screen while the stylus writes.
       if (s.penDown || performance.now() - s.penUpAt < PALM_GRACE_MS) return;
+      // Fingers tapping together: a two-finger tap undoes, a three-finger tap redoes.
+      if (!s.touches.size) s.tap = { t0: performance.now(), max: 0, moved: false, origin: new Map() };
+      s.tap?.origin.set(e.pointerId, [e.clientX, e.clientY]);
       s.touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (s.tap) s.tap.max = Math.max(s.tap.max, s.touches.size);
       scrollRef.current.setPointerCapture(e.pointerId);
       if (penOnly || s.touches.size > 1) {
         // A second finger means the first one was a gesture, not a line.
@@ -758,7 +1225,9 @@ export default function NotebookEditor({ user, notebookId, onClose }) {
     if (!page || s.draw) return;
     e.preventDefault();
     if (e.pointerType !== 'touch') scrollRef.current.setPointerCapture(e.pointerId);
-    startDraw(e, el, page);
+    // The eraser end of a stylus (Surface, Wacom…) erases whatever the tool.
+    const eraserEnd = e.pointerType === 'pen' && (e.button === 5 || (e.buttons & 32) !== 0);
+    startDraw(e, el, page, eraserEnd ? 'eraser' : null);
   }
 
   function onPointerMove(e) {
@@ -772,6 +1241,8 @@ export default function NotebookEditor({ user, notebookId, onClose }) {
     }
     if (s.touches.has(e.pointerId)) {
       s.touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      const o = s.tap?.origin.get(e.pointerId);
+      if (o && Math.hypot(e.clientX - o[0], e.clientY - o[1]) > FINGER_SLOP_PX) s.tap.moved = true;
       if (s.pan) { movePan(); return; }
     }
     const d = s.draw;
@@ -782,11 +1253,23 @@ export default function NotebookEditor({ user, notebookId, onClose }) {
       if (Math.hypot(ne.clientX - d.client[0], ne.clientY - d.client[1]) > 8) d.moved = true;
       return;
     }
+    if (d.kind === 'recognized') {
+      // A recognised line follows the pen until it lifts; other shapes stay as found.
+      if (d.shape !== 'line') return;
+      const a = d.stroke.points[0];
+      const b = snapLine(a, toPage(ne, d.el, d.page));
+      d.stroke = { ...d.stroke, points: [a, a.length > 2 ? [b[0], b[1], a[2]] : b] };
+      requestLive();
+      return;
+    }
     if (d.kind === 'shape' || d.kind === 'transform') {
       // Only where the pointer is now matters.
       const [x, y] = toPage(ne, d.el, d.page);
       if (d.kind === 'shape') d.end = [x, y];
-      else d.m = transformAt(d, x, y);
+      else {
+        d.m = transformAt(d, x, y);
+        d.far = Math.max(d.far, Math.hypot(x - d.start[0], y - d.start[1]));
+      }
       requestLive();
       return;
     }
@@ -797,16 +1280,20 @@ export default function NotebookEditor({ user, notebookId, onClose }) {
       return;
     }
     const events = ne.getCoalescedEvents?.() || [];
+    let x = 0, y = 0;
     for (const ev of events.length ? events : [ne]) {
-      const [x, y] = toPage(ev, d.el, d.page);
+      [x, y] = toPage(ev, d.el, d.page);
       if (d.kind === 'ink') d.stroke.points.push([x, y, pressureOf(ev)]);
-      else if (d.kind === 'lasso') d.pts.push([x, y]);
-      else eraseTo(x, y);
+      else if (d.kind === 'lasso') {
+        if (d.rect) d.end = [x, y]; else d.pts.push([x, y]);
+        d.far = Math.max(d.far, Math.hypot(x - d.start[0], y - d.start[1]));
+      } else eraseTo(x, y);
     }
     if (d.kind === 'ink') {
       const lastP = d.stroke.points[d.stroke.points.length - 1][2];
       d.predicted = (ne.getPredictedEvents?.() || []).slice(0, PREDICTED_MAX)
         .map(ev => [...toPage(ev, d.el, d.page), lastP]);
+      watchHold(d, x, y);
     }
     requestLive();
   }
@@ -827,47 +1314,98 @@ export default function NotebookEditor({ user, notebookId, onClose }) {
     }
     if (s.touches.delete(e.pointerId)) {
       if (s.pan) { if (s.touches.size) startPan(); else s.pan = null; }
+      if (!s.touches.size && s.tap) {
+        const tap = s.tap;
+        s.tap = null;
+        if (!reading && !tap.moved && tap.max >= 2 && performance.now() - tap.t0 < FINGER_TAP_MS) {
+          if (tap.max === 2) undo(); else redo();
+        }
+      }
     }
     if (s.draw?.id === e.pointerId) {
       const d = s.draw;
+      // Where the pen lifted: the end of a fast stroke, past its last move.
+      if (d.kind === 'ink' && !d.snap && e.type === 'pointerup') {
+        const [x, y] = toPage(e, d.el, d.page);
+        const pts = d.stroke.points;
+        const last = pts[pts.length - 1];
+        if (Math.hypot(x - last[0], y - last[1]) > 0.5) pts.push([x, y, last[2]]);
+      }
       finishDraw(e.type === 'pointercancel' && (d.kind !== 'ink' || d.stroke.points.length < 2));
     }
     if (e.pointerType === 'pen') { s.penDown = false; s.penUpAt = performance.now(); }
   }
 
-  function addPage() {
-    const nb = notebookRef.current;
-    const page = { id: newId(), w: PAGE_W, h: A4_H };
-    const next = { ...nb, pages: [...nb.pages, page] };
-    notebookRef.current = next;
-    contentRef.current = { ...contentRef.current, [page.id]: EMPTY };
-    setContent(contentRef.current);
-    setNotebook(next);
-    saveNotebook(uid, next).then(saved => { notebookRef.current = saved; }).catch(() => setSaveState('error'));
-    requestAnimationFrame(() => scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' }));
-  }
-
   async function close() {
+    if (editRef.current) finishText();
     await flush();
     onClose();
   }
 
+  async function closeTab(id) {
+    if (id === notebookId) {
+      if (editRef.current) finishText();
+      await flush();
+    }
+    onCloseTab?.(id);
+  }
+
+  const exportToast = exporting && (
+    <div role="status" aria-live="polite"
+      style={{ position: 'absolute', bottom: 64, left: '50%', transform: 'translateX(-50%)', zIndex: 8,
+        display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px 10px 16px', borderRadius: 14, maxWidth: 'calc(100% - 32px)',
+        background: 'var(--bg-modal)', border: '1px solid var(--border-strong)', boxShadow: '0 14px 34px -14px rgba(0,0,0,.6)',
+        fontSize: '.8rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+      {exporting.busy && (
+        <>
+          <style>{'@keyframes nb-spin { to { transform: rotate(360deg); } }'}</style>
+          <Loader2 size={16} strokeWidth={2.2} style={{ animation: 'nb-spin 1s linear infinite' }} />
+          {exporting.total > 1 ? t('notebooks.exportProgress', { done: exporting.done, total: exporting.total }) : t('notebooks.exporting')}
+        </>
+      )}
+      {exporting.ready && (
+        <>
+          <Check size={16} strokeWidth={2.4} color="var(--success)" /> {t('notebooks.exportReady')}
+          <button onClick={() => { shareFile(exporting.ready.blob, exporting.ready.name); setExporting(null); }}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '7px 12px', borderRadius: 10, border: 'none',
+              cursor: 'pointer', background: 'var(--accent)', color: 'var(--bg-base)', fontSize: '.78rem', fontWeight: 700 }}>
+            <Share2 size={14} strokeWidth={2.2} /> {t('notebooks.exportSave')}
+          </button>
+        </>
+      )}
+      {exporting.done && <><Check size={16} strokeWidth={2.4} color="var(--success)" /> {t('notebooks.exportDone')}</>}
+      {exporting.failed && <><AlertTriangle size={16} strokeWidth={2.2} color="var(--danger)" /> {t('notebooks.exportFailed')}</>}
+      {!exporting.busy && (
+        <button onClick={() => setExporting(null)} aria-label={t('common.close')}
+          style={{ width: 28, height: 28, borderRadius: 8, border: 'none', cursor: 'pointer', background: 'transparent',
+            color: 'var(--text-muted)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
+          <X size={15} strokeWidth={2.2} />
+        </button>
+      )}
+    </div>
+  );
+
+  const pxPerUnit = (baseW * zoom) / PAGE_W;
   return (
     <div role="dialog" aria-modal="true" aria-label={notebook?.title || t('notebooks.title')}
       style={{ position: 'fixed', inset: 0, zIndex: 2500, display: 'flex', flexDirection: 'column',
         background: 'var(--bg-base)', fontFamily: 'var(--font-family)' }}>
 
-      <NotebookToolbar title={notebook?.title} onBack={close}
-        tool={tool} onTool={chooseTool} settings={settings} onSettings={changeSettings}
-        selectionCount={selection?.ids.length || 0} onDeleteSelection={deleteSelection}
-        onDuplicateSelection={duplicateSelection} onRecolorSelection={recolorSelection}
-        onClearSelection={() => setSelection(null)} onPickImage={() => imageInputRef.current?.click()}
+      <NotebookTabs tabs={tabs.length ? tabs : [{ id: notebookId, title: notebook?.title || '' }]} activeId={notebookId}
+        onSwitch={id => onSwitchTab?.(id)} onCloseTab={closeTab} onLibrary={close} />
+      <NotebookToolbar tool={tool} onTool={chooseTool} settings={settings} onSettings={changeSettings}
+        onPickImage={() => imageInputRef.current?.click()}
         instrumentType={instrument?.type || null} onInstrument={placeInstrument}
         history={history} onUndo={undo} onRedo={redo} saveState={saveState}
         penOnly={penOnly} onTogglePenOnly={() => { penOnlyChosen.current = true; setPenOnly(v => !v); }}
         zoom={zoom} onZoomIn={() => zoomTo(zoomRef.current * 1.25)} onZoomOut={() => zoomTo(zoomRef.current / 1.25)}
         onZoomReset={() => zoomTo(1)} onAddPage={addPage} canAddPage={Boolean(notebook)}
-        pxPerUnit={(baseW * zoom) / PAGE_W} />
+        reading={reading} onToggleReading={toggleReading} pagesOpen={pagesOpen} onTogglePages={() => setPagesOpen(v => !v)}
+        onExport={runExport} exportBusy={Boolean(exporting?.busy)} />
+      {!reading && (
+        <NotebookToolOptions tool={tool} settings={settings} onSettings={changeSettings} pxPerUnit={pxPerUnit}
+          selection={tool === 'lasso' ? selectionInfo : null} onSelection={onSelection} />
+      )}
       <input ref={imageInputRef} type="file" accept="image/*" hidden
         onChange={e => { insertImage(e.target.files?.[0]); e.target.value = ''; }} />
 
@@ -876,24 +1414,41 @@ export default function NotebookEditor({ user, notebookId, onClose }) {
       ) : !notebook ? (
         <div style={{ margin: 'auto', color: 'var(--text-muted)', fontSize: '.9rem' }}>{t('common.loading')}</div>
       ) : (
-        <div ref={scrollRef}
-          onPointerDown={onPointerDown} onPointerMove={onPointerMove}
-          onPointerUp={onPointerUp} onPointerCancel={onPointerUp}
-          style={{ flex: 1, overflow: 'auto', touchAction: 'none', overscrollBehavior: 'contain',
-            cursor: tool === 'eraser' ? 'cell' : tool === 'text' ? 'text' : 'crosshair', WebkitUserSelect: 'none', userSelect: 'none',
-            WebkitTouchCallout: 'none' }}>
-          <div style={{ width: 'max-content', minWidth: '100%', display: 'flex', flexDirection: 'column',
-            alignItems: 'center', gap: PAGE_GAP, padding: PAGE_GAP, boxSizing: 'border-box' }}>
-            {notebook.pages.map(page => (
-              <NotebookPage key={page.id} page={page} paper={page.pdfPage ? 'blank' : notebook.paper}
-                width={baseW * zoom} resWidth={baseW * resZoom} content={content[page.id] || EMPTY}
-                pdf={pdf} active={activePage === page.id} scrollRootRef={scrollRef} onLive={onLive}
-                selectedIds={selection?.pageId === page.id ? selection.ids : null} assetUrl={assetUrl}
-                editing={editing?.pageId === page.id ? editing.item : null}
-                onTextInput={onTextInput} onTextDone={onTextDone}
-                instrument={instrument?.pageId === page.id ? instrument : null} />
-            ))}
+        <div style={{ flex: 1, position: 'relative', minHeight: 0 }}>
+          <div ref={scrollRef}
+            onPointerDown={onPointerDown} onPointerMove={onPointerMove}
+            onPointerUp={onPointerUp} onPointerCancel={onPointerUp}
+            onLostPointerCapture={e => { if (e.target === e.currentTarget) onPointerUp(e); }}
+            style={{ position: 'absolute', inset: 0, overflow: 'auto', touchAction: 'none', overscrollBehavior: 'contain',
+              scrollbarWidth: 'none', // the edge strip (NotebookScroller) takes the scrollbar's place
+              cursor: reading ? 'grab' : tool === 'eraser' ? 'cell' : tool === 'text' ? 'text' : 'crosshair',
+              WebkitUserSelect: 'none', userSelect: 'none', WebkitTouchCallout: 'none' }}>
+            <div style={{ width: 'max-content', minWidth: '100%', display: 'flex', flexDirection: 'column',
+              alignItems: 'center', gap: PAGE_GAP, padding: `${PAGE_GAP}px ${PAGE_GAP}px 80px`, boxSizing: 'border-box' }}>
+              {notebook.pages.map(page => (
+                <NotebookPage key={page.id} page={page} paper={paperOf(notebook, page)} coverTitle={notebook.title}
+                  width={baseW * zoom} resWidth={baseW * resZoom} content={content[page.id] || EMPTY}
+                  pdf={pdf} active={activePage === page.id} scrollRootRef={scrollRef} onLive={onLive}
+                  selectedIds={!reading && selection?.pageId === page.id ? selection.ids : null} assetUrl={assetUrl}
+                  editing={editing?.pageId === page.id ? editing.item : null}
+                  onTextInput={onTextInput} onTextDone={onTextDone}
+                  instrument={!reading && instrument?.pageId === page.id ? instrument : null} />
+              ))}
+            </div>
           </div>
+          {!reading && settings.quickBar && (
+            <NotebookQuickBar tool={tool} onTool={chooseTool} settings={settings} onSettings={changeSettings}
+              eraserHeld={eraserHeld} onEraserHold={holdEraser} history={history} onUndo={undo} onRedo={redo} />
+          )}
+          <NotebookScroller scrollRef={scrollRef} count={notebook.pages.length} current={current}
+            onOpenPages={() => setPagesOpen(true)} />
+          {pagesOpen && (
+            <NotebookPagesPanel notebook={notebook} content={content} pdf={pdf} assetUrl={assetUrl} current={current}
+              onGo={i => { goToPage(i); if (window.innerWidth < 700) setPagesOpen(false); }}
+              onInsert={insertPage} onDuplicate={duplicatePage} onDelete={deletePage} onMove={movePage}
+              onClose={() => setPagesOpen(false)} />
+          )}
+          {exportToast}
         </div>
       )}
     </div>

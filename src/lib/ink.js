@@ -2,18 +2,23 @@
  * ink — the strokes of the handwritten notebooks: styles, shape, erasing.
  * --------------------------------------------------------------------------
  * A stroke is plain data, so it can be stored as is:
- *   { id, tool: 'pen' | 'highlighter', style?, color, size, pen,
- *     points: [[x, y, pressure], …] }
+ *   { id, tool: 'pen' | 'highlighter' | 'shape', style?, color, size, pen,
+ *     streamline?, points: [[x, y, pressure], …] }
+ * plus, for shapes: { shape, fill?, dash? }
  * in page units (pages are 1000 units wide, see notebookStore). `pen` records
  * whether a real stylus pressure was available; without it the width comes
  * from the speed of the line. `style` picks a pen (PEN_STYLES); strokes saved
  * before styles existed are fountain pens, which is how they were drawn.
+ * `streamline` is the stabilisation the stroke was written with, so changing
+ * the setting never reshapes what is already on the page.
  *
  * Strokes are drawn as SVG paths (NotebookPage), so they stay sharp at any
- * zoom. Highlighter strokes sit under the ink, translucent.
+ * zoom. Highlighter strokes sit under the ink, translucent. Erasing: with the
+ * eraser (eraseAlong) or by scribbling over strokes (scribbledOver).
  */
 
 import { outlinePolygon, centerline, svgPathFromOutline, svgPathFromPolyline } from './inkOutline';
+import { curveFill } from './inkGestures';
 import { newId } from './notebookStore';
 
 /**
@@ -51,15 +56,21 @@ export function styleOf(stroke) {
  */
 export function strokeGeometry(stroke, live = false) {
   const st = styleOf(stroke);
+  // The stabilisation the stroke was written with (stored on it), else its style's.
+  const streamline = stroke.streamline ?? st.streamline;
   if (st.mode === 'line') {
-    return { d: svgPathFromPolyline(centerline(stroke.points, st.streamline), st.sharp), line: true, opacity: st.opacity ?? 1 };
+    const pts = st.sharp ? stroke.points : curveFill(stroke.points);
+    return { d: svgPathFromPolyline(centerline(pts, st.sharp ? 0 : streamline), st.sharp), line: true, opacity: st.opacity ?? 1 };
   }
-  const poly = outlinePolygon(stroke.points, {
-    size: stroke.size, thinning: st.thinning, simulatePressure: !stroke.pen, streamline: st.streamline,
+  const poly = outlinePolygon(curveFill(stroke.points), {
+    size: stroke.size, thinning: st.thinning, simulatePressure: !stroke.pen, streamline,
     taperStart: st.taperStart, taperEnd: st.taperEnd, last: !live,
   });
   return { d: svgPathFromOutline(poly), line: false, opacity: st.opacity ?? 1 };
 }
+
+/** The dash pattern of a dashed shape, scaled with its thickness. */
+export const dashOf = stroke => (stroke.dash ? `${(stroke.size * 3).toFixed(1)} ${(stroke.size * 2.4).toFixed(1)}` : undefined);
 
 // Finished strokes never change, so their shape and bounds are computed once.
 const geometryCache = new WeakMap();
@@ -117,6 +128,34 @@ function densify(points, step) {
     out.push(points[i]);
   }
   return out;
+}
+
+/**
+ * The strokes a scribble crosses out: those lying mostly inside its box that
+ * it actually runs over. Returns their ids — none means the scribble was meant
+ * as ink.
+ */
+export function scribbledOver(strokes, scribble) {
+  const pad = Math.max(6, scribble.size);
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const [x, y] of scribble.points) {
+    x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
+  }
+  x0 -= pad; y0 -= pad; x1 += pad; y1 += pad;
+  const sp = scribble.points;
+  const ids = [];
+  for (const s of strokes) {
+    const [a0, b0, a1, b1] = strokeBounds(s);
+    if (a1 < x0 || a0 > x1 || b1 < y0 || b0 > y1) continue;
+    const pts = s.points.length > 1 ? densify(s.points, 3) : s.points;
+    const inBox = pts.filter(([x, y]) => x >= x0 && x <= x1 && y >= y0 && y <= y1).length;
+    if (inBox / pts.length < 0.6) continue;
+    const reach = (s.size + scribble.size) / 2 + 2;
+    const crossed = pts.some(([x, y], j) => j % 2 === 0
+      && sp.some((q, i) => i > 0 && segmentDistance(x, y, sp[i - 1], q) <= reach));
+    if (crossed) ids.push(s.id);
+  }
+  return ids;
 }
 
 /**

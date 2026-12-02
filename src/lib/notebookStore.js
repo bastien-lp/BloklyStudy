@@ -6,21 +6,29 @@
  * NEW location, proposed separately — nothing here touches Firestore).
  *
  * One database per account (`blokly-notebooks-{uid}`), so two accounts on the
- * same device never see each other's notes. Three stores:
- *   notebooks : { id, title, kind: 'paper'|'pdf', paper: 'blank'|'lined'|'grid',
- *                 pages: [{ id, w, h, pdfPage? }], createdAt, updatedAt }
+ * same device never see each other's notes. Stores:
+ *   notebooks : { id, title, kind: 'paper'|'pdf', paper: 'blank'|'lined'|'grid'|'dots',
+ *                 color?, folderId?,
+ *                 pages: [{ id, w, h, pdfPage?, paper?, cover?: { color } }],
+ *                 createdAt, updatedAt }
+ *               a page's `paper` overrides the notebook's (pages inserted
+ *               later); `cover` makes it a cover page; `color` is the
+ *               notebook's cover colour, `folderId` the folder it is filed in
  *   ink       : key `${notebookId}:${pageId}` → { strokes: Stroke[], items: Item[] }
  *   pdfs      : key notebookId → ArrayBuffer (the imported file)
  *   assets    : key `${notebookId}:${assetId}` → Blob (an image placed on a page)
+ *   folders   : { id, name, createdAt } — notebooks are filed in at most one
  *
  * Page coordinates are resolution independent: every page is 1000 units wide,
  * its height follows its proportions (A4 for paper, the PDF page otherwise).
  *
  * Every call rejects with an Error when IndexedDB is unavailable (some private
- * modes); the page shows that instead of failing silently.
+ * modes); the page shows that instead of failing silently. A whole notebook
+ * can be read out and written back (readNotebookData / writeNotebookData) for
+ * backups and moving notes between devices (lib/notebookExport).
  */
 
-const VERSION = 2; // 2: the assets store (images)
+const VERSION = 3; // 2: the assets store (images); 3: the folders store
 export const PAGE_W = 1000;
 export const A4_H = Math.round(PAGE_W * Math.SQRT2); // 1414
 
@@ -37,8 +45,14 @@ function open(uid) {
         if (!db.objectStoreNames.contains('ink')) db.createObjectStore('ink');
         if (!db.objectStoreNames.contains('pdfs')) db.createObjectStore('pdfs');
         if (!db.objectStoreNames.contains('assets')) db.createObjectStore('assets');
+        if (!db.objectStoreNames.contains('folders')) db.createObjectStore('folders', { keyPath: 'id' });
       };
-      req.onsuccess = () => resolve(req.result);
+      req.onsuccess = () => {
+        const db = req.result;
+        // A newer version of the app opened in another tab: let it upgrade, reopen next time.
+        db.onversionchange = () => { db.close(); dbs.delete(uid); };
+        resolve(db);
+      };
       req.onerror = () => reject(req.error || new Error('indexeddb-open-failed'));
     });
     p.catch(() => dbs.delete(uid)); // allow a retry
@@ -85,13 +99,14 @@ export function saveNotebook(uid, notebook) {
   return tx(uid, ['notebooks'], 'readwrite', s => req(s.notebooks.put(nb))).then(() => nb);
 }
 
-/** A paper notebook with one empty page. */
-export function createPaperNotebook(uid, { title, paper }) {
+/** A paper notebook with one empty page, after a cover page when `cover` (in `color`); filed in `folderId` if given. */
+export function createPaperNotebook(uid, { title, paper, color, cover = false, folderId = null }) {
   const now = Date.now();
-  return saveNotebook(uid, {
-    id: newId(), title, kind: 'paper', paper, createdAt: now,
-    pages: [{ id: newId(), w: PAGE_W, h: A4_H }],
-  });
+  const pages = [{ id: newId(), w: PAGE_W, h: A4_H }];
+  if (cover) pages.unshift({ id: newId(), w: PAGE_W, h: A4_H, cover: { color } });
+  const nb = { id: newId(), title, kind: 'paper', paper, color, createdAt: now, pages };
+  if (folderId) nb.folderId = folderId;
+  return saveNotebook(uid, nb);
 }
 
 /**
@@ -99,12 +114,13 @@ export function createPaperNotebook(uid, { title, paper }) {
  * `sizes` are the PDF pages' [width, height] at scale 1. The bytes are stored
  * with it (a copy: pdf.js may take ownership of the buffer it is given).
  */
-export async function createPdfNotebook(uid, { title, bytes, sizes }) {
+export async function createPdfNotebook(uid, { title, bytes, sizes, folderId = null }) {
   const now = Date.now();
   const nb = {
     id: newId(), title, kind: 'pdf', paper: 'blank', createdAt: now, updatedAt: now,
     pages: sizes.map(([w, h], i) => ({ id: newId(), w: PAGE_W, h: Math.round(PAGE_W * h / w), pdfPage: i + 1 })),
   };
+  if (folderId) nb.folderId = folderId;
   await tx(uid, ['notebooks', 'pdfs'], 'readwrite', s => {
     s.notebooks.put(nb);
     s.pdfs.put(bytes.slice(0), nb.id);
@@ -134,6 +150,11 @@ export function loadAsset(uid, notebookId, assetId) {
   return tx(uid, ['assets'], 'readonly', s => req(s.assets.get(`${notebookId}:${assetId}`)));
 }
 
+/** Forgets what was written on a page (the page was deleted). */
+export function deletePageContent(uid, notebookId, pageId) {
+  return tx(uid, ['ink'], 'readwrite', s => req(s.ink.delete(`${notebookId}:${pageId}`)));
+}
+
 export function loadPdfBytes(uid, id) {
   return tx(uid, ['pdfs'], 'readonly', s => req(s.pdfs.get(id)));
 }
@@ -149,4 +170,67 @@ export async function loadPageContent(uid, notebookId, pageId) {
 
 export function savePageContent(uid, notebookId, pageId, { strokes, items }) {
   return tx(uid, ['ink'], 'readwrite', s => req(s.ink.put({ strokes, items }, `${notebookId}:${pageId}`)));
+}
+
+// ── Folders ─────────────────────────────────────────────────────────────────
+
+export async function listFolders(uid) {
+  const all = await tx(uid, ['folders'], 'readonly', s => req(s.folders.getAll()));
+  return (all || []).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export function saveFolder(uid, folder) {
+  return tx(uid, ['folders'], 'readwrite', s => req(s.folders.put(folder))).then(() => folder);
+}
+
+export const createFolder = (uid, name) => saveFolder(uid, { id: newId(), name, createdAt: Date.now() });
+
+/** Deletes a folder; the notebooks filed in it move back to the library, untouched. */
+export function deleteFolder(uid, id) {
+  return tx(uid, ['folders', 'notebooks'], 'readwrite', async s => {
+    s.folders.delete(id);
+    const all = await req(s.notebooks.getAll());
+    for (const nb of all) {
+      if (nb.folderId !== id) continue;
+      const unfiled = { ...nb };
+      delete unfiled.folderId;
+      s.notebooks.put(unfiled);
+    }
+  });
+}
+
+// ── Whole notebooks (backups) ───────────────────────────────────────────────
+
+/** Everything a notebook is made of: { notebook, contents: { pageId: content }, pdf, assets: [[assetId, Blob]] }. */
+export async function readNotebookData(uid, id) {
+  return tx(uid, ['notebooks', 'ink', 'pdfs', 'assets'], 'readonly', async s => {
+    const notebook = await req(s.notebooks.get(id));
+    if (!notebook) throw new Error('missing');
+    const contents = {};
+    for (const p of notebook.pages) {
+      const rec = await req(s.ink.get(`${id}:${p.id}`));
+      contents[p.id] = { strokes: rec?.strokes || [], items: rec?.items || [] };
+    }
+    const pdf = (await req(s.pdfs.get(id))) || null;
+    const range = IDBKeyRange.bound(`${id}:`, `${id}:\uffff`);
+    const keys = await req(s.assets.getAllKeys(range));
+    const blobs = await req(s.assets.getAll(range));
+    const assets = keys.map((k, i) => [k.slice(id.length + 1), blobs[i]]);
+    return { notebook, contents, pdf, assets };
+  });
+}
+
+/** Stores a notebook read by readNotebookData (from a backup) as a new one, filed in `folderId`; resolves to it. */
+export async function writeNotebookData(uid, { notebook, contents, pdf, assets }, folderId = null) {
+  const now = Date.now();
+  const nb = { ...notebook, id: newId(), createdAt: now, updatedAt: now };
+  delete nb.folderId; // folders are this device's
+  if (folderId) nb.folderId = folderId;
+  await tx(uid, ['notebooks', 'ink', 'pdfs', 'assets'], 'readwrite', s => {
+    s.notebooks.put(nb);
+    for (const p of nb.pages) s.ink.put(contents[p.id] || { strokes: [], items: [] }, `${nb.id}:${p.id}`);
+    if (pdf) s.pdfs.put(pdf, nb.id);
+    for (const [assetId, blob] of assets) s.assets.put(blob, `${nb.id}:${assetId}`);
+  });
+  return nb;
 }
