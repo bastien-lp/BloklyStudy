@@ -93,7 +93,8 @@ nav, [class*="nav"], [class*="sidebar"], [class*="panel"] { opacity: var(--block
 
 /* ── FLOATING DOCK ─────────────────────────────────────────────────────────
    The dock floats over the page: a 56 px button inside 8 px of padding,
-   sitting 20 px off the bottom. Named here so the main column and the
+   sitting 20 px off the bottom by default (it can be dragged elsewhere, see
+   components/DraggableDock.jsx). Named here so the main column and the
    planner grids — which scroll inside themselves — can all reserve the same
    room underneath their content instead of ending up behind it. */
 :root { --dock-h: 92px; }

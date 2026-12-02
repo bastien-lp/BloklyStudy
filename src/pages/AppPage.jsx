@@ -36,6 +36,8 @@ import { startPresence, clearPresence } from '../lib/presence';
 import { isAdmin, ADMIN_UIDS } from '../lib/admin';
 import { auditBadges } from '../lib/badgeAudit';
 import InstallPrompt from '../components/InstallPrompt';
+import DraggableDock, { DockSeparator } from '../components/DraggableDock';
+import { dockLift } from '../lib/dockEdge';
 import { pushSupport, loadNotificationPrefs, computeSchedule, syncSchedule, ensurePushSubscription } from '../lib/notifications';
 import { loadMutes, useMutes } from '../lib/mutes';
 import { subscribeFriendRequests } from '../lib/friends';
@@ -991,82 +993,79 @@ export default function AppPage({ user, prefs, setPrefs, setUserXp, devUnlocked,
         </AnimatePresence>
       </main>
 
-      {/* ── Dock ── */}
-      <div style={{
-        position: 'fixed', bottom: 20, left: '50%', transform: 'translateX(-50%)',
-        display: 'flex', alignItems: 'center', gap: 8, zIndex: 200,
-        background: 'var(--bg-nav)', backdropFilter: 'blur(20px)',
-        border: '1px solid var(--border-strong)', borderRadius: 20,
-        padding: '8px 16px', boxShadow: '0 8px 40px rgba(0,0,0,.4)',
-        maxWidth: 'calc(100vw - 32px)',
-      }}>
-        {[
-          { Icon: CalendarDays, label: t('app.tabPlanning'), tab: 'planning' },
-          { Icon: Users,        label: t('app.tabGroups'),   tab: 'groups' },
-        ].map(item => (
-          <motion.button key={item.tab}
-            onClick={() => setActiveTab(item.tab)}
-            whileHover={{ scale: 1.2, y: -4 }} whileTap={{ scale: .95 }} title={item.label}
-            style={{ width: 40, height: 40, borderRadius: 12, border: 'none', cursor: 'pointer',
-              background: activeTab === item.tab ? 'var(--accent-subtle)' : 'var(--bg-card)',
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-              color: activeTab === item.tab ? 'var(--accent)' : 'var(--text-muted)',
-              boxShadow: activeTab === item.tab ? '0 0 12px var(--accent-glow)' : 'none',
-              transition: 'background .2s, box-shadow .2s, color .2s', position: 'relative' }}>
-            <item.Icon size={18} strokeWidth={activeTab === item.tab ? 2.2 : 1.8} />
-            {item.tab === 'groups' && unreadBadge > 0 && (
-              <span style={{ position: 'absolute', top: -3, right: -3, minWidth: 16, height: 16, borderRadius: 8, background: '#27AE60', color: '#fff', fontSize: '.52rem', fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '0 3px', lineHeight: 1, boxShadow: '0 0 6px rgba(39,174,96,.6)' }}>
-                {unreadBadge}
-              </span>
-            )}
-          </motion.button>
-        ))}
+      {/* ── Dock (movable by mouse or touch, see DraggableDock) ── */}
+      <DraggableDock gripLabel={t('app.dockMove')}>
+        {edge => (
+          <>
+            {[
+              { Icon: CalendarDays, label: t('app.tabPlanning'), tab: 'planning' },
+              { Icon: Users,        label: t('app.tabGroups'),   tab: 'groups' },
+            ].map(item => (
+              <motion.button key={item.tab}
+                onClick={() => setActiveTab(item.tab)}
+                whileHover={{ scale: 1.2, ...dockLift(edge, 4) }} whileTap={{ scale: .95 }} title={item.label}
+                style={{ width: 40, height: 40, borderRadius: 12, border: 'none', cursor: 'pointer',
+                  background: activeTab === item.tab ? 'var(--accent-subtle)' : 'var(--bg-card)',
+                  display: 'flex', alignItems: 'center', justifyContent: 'center',
+                  color: activeTab === item.tab ? 'var(--accent)' : 'var(--text-muted)',
+                  boxShadow: activeTab === item.tab ? '0 0 12px var(--accent-glow)' : 'none',
+                  transition: 'background .2s, box-shadow .2s, color .2s', position: 'relative' }}>
+                <item.Icon size={18} strokeWidth={activeTab === item.tab ? 2.2 : 1.8} />
+                {item.tab === 'groups' && unreadBadge > 0 && (
+                  <span style={{ position: 'absolute', top: -3, right: -3, minWidth: 16, height: 16, borderRadius: 8, background: '#27AE60', color: '#fff', fontSize: '.52rem', fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '0 3px', lineHeight: 1, boxShadow: '0 0 6px rgba(39,174,96,.6)' }}>
+                    {unreadBadge}
+                  </span>
+                )}
+              </motion.button>
+            ))}
 
-        <div style={{ width: 1, height: 28, background: 'var(--border)' }} />
+            <DockSeparator edge={edge} />
 
-        {/* Study button */}
-        <motion.button onClick={() => setActiveTab('study')}
-          whileHover={{ scale: 1.12, y: -5 }} whileTap={{ scale: .95 }} title={t('app.studyMode')}
-          style={{ width: 56, height: 56, borderRadius: '50%', border: 'none', cursor: 'pointer',
-            position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center',
-            background: activeTab === 'study' ? 'var(--accent)' : 'var(--accent-subtle)',
-            boxShadow: activeTab === 'study' ? '0 0 22px var(--accent-glow), 0 4px 16px rgba(0,0,0,.3)' : '0 2px 8px rgba(0,0,0,.2)',
-            transition: 'background .3s, box-shadow .3s' }}>
-          {/* Pulsing ring when active */}
-          {activeTab === 'study' && (
-            <motion.div
-              animate={{ scale: [1, 1.25, 1], opacity: [0.5, 0, 0.5] }}
-              transition={{ duration: 2, repeat: Infinity, ease: 'easeInOut' }}
-              style={{ position: 'absolute', inset: -4, borderRadius: '50%', border: '2px solid var(--accent)', pointerEvents: 'none' }}
-            />
-          )}
-          <Play size={20} strokeWidth={0} fill="var(--accent-glow)"
-            style={{ color: activeTab === 'study' ? '#fff' : 'var(--accent)', fill: activeTab === 'study' ? '#fff' : 'var(--accent)', marginLeft: 2 }} />
-        </motion.button>
+            {/* Study button */}
+            <motion.button onClick={() => setActiveTab('study')}
+              whileHover={{ scale: 1.12, ...dockLift(edge, 5) }} whileTap={{ scale: .95 }} title={t('app.studyMode')}
+              style={{ width: 56, height: 56, borderRadius: '50%', border: 'none', cursor: 'pointer',
+                position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                background: activeTab === 'study' ? 'var(--accent)' : 'var(--accent-subtle)',
+                boxShadow: activeTab === 'study' ? '0 0 22px var(--accent-glow), 0 4px 16px rgba(0,0,0,.3)' : '0 2px 8px rgba(0,0,0,.2)',
+                transition: 'background .3s, box-shadow .3s' }}>
+              {/* Pulsing ring when active */}
+              {activeTab === 'study' && (
+                <motion.div
+                  animate={{ scale: [1, 1.25, 1], opacity: [0.5, 0, 0.5] }}
+                  transition={{ duration: 2, repeat: Infinity, ease: 'easeInOut' }}
+                  style={{ position: 'absolute', inset: -4, borderRadius: '50%', border: '2px solid var(--accent)', pointerEvents: 'none' }}
+                />
+              )}
+              <Play size={20} strokeWidth={0} fill="var(--accent-glow)"
+                style={{ color: activeTab === 'study' ? '#fff' : 'var(--accent)', fill: activeTab === 'study' ? '#fff' : 'var(--accent)', marginLeft: 2 }} />
+            </motion.button>
 
-        <div style={{ width: 1, height: 28, background: 'var(--border)' }} />
+            <DockSeparator edge={edge} />
 
-        <motion.button onClick={() => setShowAddSubject(true)}
-          whileHover={{ scale: 1.2, y: -4 }} whileTap={{ scale: .95 }} title={t('app.newSubject')}
-          style={{ width: 40, height: 40, borderRadius: 12, border: 'none', cursor: 'pointer',
-            background: 'var(--bg-card)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)', transition: 'color .2s' }}
-          onMouseEnter={e => e.currentTarget.style.color = 'var(--accent)'}
-          onMouseLeave={e => e.currentTarget.style.color = 'var(--text-muted)'}>
-          <LibraryBig size={18} strokeWidth={1.8} />
-        </motion.button>
+            <motion.button onClick={() => setShowAddSubject(true)}
+              whileHover={{ scale: 1.2, ...dockLift(edge, 4) }} whileTap={{ scale: .95 }} title={t('app.newSubject')}
+              style={{ width: 40, height: 40, borderRadius: 12, border: 'none', cursor: 'pointer',
+                background: 'var(--bg-card)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)', transition: 'color .2s' }}
+              onMouseEnter={e => e.currentTarget.style.color = 'var(--accent)'}
+              onMouseLeave={e => e.currentTarget.style.color = 'var(--text-muted)'}>
+              <LibraryBig size={18} strokeWidth={1.8} />
+            </motion.button>
 
-        <div style={{ width: 1, height: 28, background: 'var(--border)' }} />
+            <DockSeparator edge={edge} />
 
-        {/* Themes */}
-        <motion.button onClick={() => setShowThemeEditor(true)}
-          whileHover={{ scale: 1.15, y: -4 }} whileTap={{ scale: .95 }} title={t('app.customizeTheme')}
-          style={{ width: 40, height: 40, borderRadius: 12, border: 'none', cursor: 'pointer',
-            background: 'var(--bg-card)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)', transition: 'color .2s' }}
-          onMouseEnter={e => e.currentTarget.style.color = 'var(--accent)'}
-          onMouseLeave={e => e.currentTarget.style.color = 'var(--text-muted)'}>
-          <Palette size={18} strokeWidth={1.8} />
-        </motion.button>
-      </div>
+            {/* Themes */}
+            <motion.button onClick={() => setShowThemeEditor(true)}
+              whileHover={{ scale: 1.15, ...dockLift(edge, 4) }} whileTap={{ scale: .95 }} title={t('app.customizeTheme')}
+              style={{ width: 40, height: 40, borderRadius: 12, border: 'none', cursor: 'pointer',
+                background: 'var(--bg-card)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)', transition: 'color .2s' }}
+              onMouseEnter={e => e.currentTarget.style.color = 'var(--accent)'}
+              onMouseLeave={e => e.currentTarget.style.color = 'var(--text-muted)'}>
+              <Palette size={18} strokeWidth={1.8} />
+            </motion.button>
+          </>
+        )}
+      </DraggableDock>
 
       {showAddSubject && <SubjectModal subjects={subjects} onAdd={addSubject} onDelete={deleteSubject} onEdit={editSubject} onClose={() => setShowAddSubject(false)} />}
 
