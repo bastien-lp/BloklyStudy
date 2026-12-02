@@ -25,7 +25,7 @@ import { GuidedTour, useGuidedTour, TourButton } from '../components/GuidedTour'
 import {
   Plus, Pencil, BookOpen, Target, CheckSquare, Square, ArrowDown, Trash2,
   ClipboardList, Save, MapPin, Printer, Settings, GraduationCap, Check, RotateCcw, Undo2, Redo2, Wand2,
-  CalendarPlus,
+  CalendarPlus, Gauge,
 } from 'lucide-react';
 import { useTranslation } from '../i18n';
 import { formatDuration } from '../lib/duration';
@@ -43,6 +43,8 @@ import {
 
 // ── Constants ──
 const PX_H     = 56;
+const HEAD_H   = 46;   // sticky day-header row of the desktop grid
+const LOAD_H   = 22;   // sticky week-load row, right under the day headers
 const SLOT_H   = 0.25; // planner granularity: blocks snap to quarter hours
 const UNDO_MAX = 50;
 
@@ -89,6 +91,17 @@ function QuarterTicks({ hours }) {
       style={{ position: 'absolute', top: (i + q) * PX_H, right: 0, width: q === 0.5 ? 7 : 4,
         borderTop: '1px solid var(--border-strong)', pointerEvents: 'none' }} />
   )));
+}
+
+/**
+ * Colour scale of a day's planned load (hours still to do): the bar is full at
+ * 10 h, amber past 5 h, red past 8 h. Shared by the desktop load row and the
+ * mobile load card so both always read the same.
+ */
+function loadTone(hours) {
+  const pct = Math.min(hours / 10, 1);
+  const color = pct > .8 ? '#E74C3C' : pct > .5 ? '#F1C40F' : '#27AE60';
+  return { pct, color };
 }
 
 /** Round a decimal hour to the nearest planner slot (quarter hour). */
@@ -1267,7 +1280,7 @@ export default function PagePlanning({ user }) {
               <div ref={gridRef} style={{ display: 'grid', gridTemplateColumns: `40px repeat(7,minmax(88px,1fr))`, minWidth: 680 }}>
 
                 {/* Corner header — sticky top+left */}
-                <div style={{ borderRight: '1px solid var(--border)', borderBottom: '1px solid var(--border)', height: 46, background: 'var(--bg-nav)', position: 'sticky', top: 0, left: 0, zIndex: 10 }} />
+                <div style={{ borderRight: '1px solid var(--border)', borderBottom: '1px solid var(--border)', height: HEAD_H, background: 'var(--bg-nav)', position: 'sticky', top: 0, left: 0, zIndex: 10 }} />
 
                 {/* Day headers — sticky top */}
                 {daysShort.map((d, i) => {
@@ -1282,7 +1295,7 @@ export default function PagePlanning({ user }) {
                     <div key={i} style={{
                       background: examSubj ? 'rgba(241,196,15,.18)' : isToday ? 'var(--accent-subtle)' : 'var(--bg-nav)',
                       borderRight: '1px solid var(--border)', borderBottom: '1px solid var(--border)',
-                      textAlign: 'center', padding: '6px 2px', height: 46,
+                      textAlign: 'center', padding: '6px 2px', height: HEAD_H,
                       display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
                       position: 'sticky', top: 0, zIndex: 9, backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)' }}>
                       <div style={{ fontSize: '.74rem', fontWeight: isToday ? 800 : 600, color: isToday ? 'var(--accent)' : examSubj ? '#F1C40F' : 'var(--text-primary)' }}>
@@ -1299,6 +1312,38 @@ export default function PagePlanning({ user }) {
                     </div>
                   );
                 })}
+
+                {/* Week load — a slim sticky row under the day headers, so it
+                    stays in view without scrolling the page (it used to be a
+                    card below the 75vh grid, off-screen on shorter displays).
+                    One element spans the 7 columns: the guided tour targets it. */}
+                <div title={t('planning.weekLoad')} aria-hidden="true"
+                  style={{ position: 'sticky', top: HEAD_H, left: 0, zIndex: 10, height: LOAD_H,
+                    background: 'var(--bg-nav)', borderRight: '1px solid var(--border)', borderBottom: '1px solid var(--border)',
+                    display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)' }}>
+                  <Gauge size={13} strokeWidth={2} />
+                </div>
+                <div data-tour="tour-planning-charge" role="group" aria-label={t('planning.weekLoad')}
+                  style={{ gridColumn: '2 / span 7', position: 'sticky', top: HEAD_H, zIndex: 9, height: LOAD_H,
+                    display: 'grid', gridTemplateColumns: 'repeat(7,1fr)',
+                    background: 'var(--bg-nav)', borderBottom: '1px solid var(--border)',
+                    backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)' }}>
+                  {dayLoads.map((load, i) => {
+                    const { pct, color } = loadTone(load);
+                    const label = formatDuration(load, lang);
+                    return (
+                      <div key={i} title={`${daysFull[i]} · ${label}`}
+                        style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '0 8px', minWidth: 0,
+                          borderRight: '1px solid var(--border)' }}>
+                        <div style={{ flex: 1, height: 5, background: 'var(--border)', borderRadius: 10, overflow: 'hidden' }}>
+                          <div style={{ width: `${pct * 100}%`, height: '100%', background: color, borderRadius: 10, transition: 'width .3s' }} />
+                        </div>
+                        <span style={{ fontSize: '.62rem', fontWeight: 700, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap',
+                          color: load > 0 ? 'var(--text-secondary)' : 'var(--text-muted)' }}>{label}</span>
+                      </div>
+                    );
+                  })}
+                </div>
 
                 {/* Hour column — sticky left */}
                 <div style={{ position: 'sticky', left: 0, zIndex: 8, borderRight: '1px solid var(--border)', background: 'var(--bg-nav)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)' }}>
@@ -1389,16 +1434,15 @@ export default function PagePlanning({ user }) {
           </div>
           )}{/* end mobile/desktop ternary */}
 
-          {/* Week load */}
-          <div style={{ display: 'flex', gap: 10 }}>
-            {!isMobile && sidebarInline && <div style={{ width: 156, flexShrink: 0 }} />}
-            <div data-tour="tour-planning-charge" style={{ flex: 1, background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 12, padding: '10px 14px' }}>
+          {/* Week load — phones only; larger screens show it as a sticky row
+              inside the grid (see "Week load" above). */}
+          {isMobile && (
+            <div data-tour="tour-planning-charge" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 12, padding: '10px 14px' }}>
               <div style={{ fontSize: '.62rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '.06em', marginBottom: 8 }}>{t('planning.weekLoad')}</div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7,1fr)', gap: 6 }}>
                 {daysShort.map((d, i) => {
                   const load = dayLoads[i];
-                  const pct = Math.min(load / 10, 1);
-                  const color = pct > .8 ? '#E74C3C' : pct > .5 ? '#F1C40F' : '#27AE60';
+                  const { pct, color } = loadTone(load);
                   return (
                     <div key={i} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, padding: '8px 4px', borderRadius: 9, background: `${color}10`, border: `1px solid ${color}25` }}>
                       <span style={{ fontSize: '.65rem', color: 'var(--text-secondary)', fontWeight: 600 }}>{d}</span>
@@ -1411,7 +1455,7 @@ export default function PagePlanning({ user }) {
                 })}
               </div>
             </div>
-          </div>
+          )}
         </div>
       )}
 
