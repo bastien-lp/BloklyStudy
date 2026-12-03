@@ -22,51 +22,85 @@ import {
   collection, addDoc, onSnapshot, query, orderBy,
   doc, updateDoc, serverTimestamp,
 } from 'firebase/firestore';
+import {
+  Lightbulb, Bug, Star, CalendarDays, ListChecks, TrendingUp, NotebookPen, Layers, Repeat, CalendarClock,
+  ChartColumn, Users, NotebookText, Timer, GraduationCap, Wrench, Mail, RotateCcw, Check, CircleCheck,
+  Globe, Lock, MessagesSquare, PenLine, Coffee, Share2, Send, Sparkles,
+} from 'lucide-react';
 import { useTranslation } from '../i18n';
 import { GuidedTour, useGuidedTour, TourButton } from '../components/GuidedTour';
 import { reportSaveError } from '../lib/notify';
 import { PAGE_MAX_W } from '../components/ui/scale';
 
 // Contact categories. `labelKey` resolves to a localized label; `id` is the
-// stored value (stable).
+// stored value (stable). `color` tints the category in the admin inbox.
 const CONTACT_TYPES = [
-  { id: 'suggestion', icon: '💡', labelKey: 'whoarewe.ctSuggestion' },
-  { id: 'bug',        icon: '🐛', labelKey: 'whoarewe.ctBug' },
-  { id: 'avis',       icon: '⭐', labelKey: 'whoarewe.ctReview' },
+  { id: 'suggestion', Icon: Lightbulb, color: '#C9A227', labelKey: 'whoarewe.ctSuggestion' },
+  { id: 'bug',        Icon: Bug,       color: '#E74C3C', labelKey: 'whoarewe.ctBug' },
+  { id: 'avis',       Icon: Star,      color: '#9B59B6', labelKey: 'whoarewe.ctReview' },
 ];
 
 // Feature cards (label + description resolved via i18n).
 const FEATURES = [
-  { icon: '📅', labelKey: 'whoarewe.featPlanLabel',    descKey: 'whoarewe.featPlanDesc' },
-  { icon: '✅', labelKey: 'whoarewe.featTodoLabel',    descKey: 'whoarewe.featTodoDesc' },
-  { icon: '📈', labelKey: 'whoarewe.featProgLabel',    descKey: 'whoarewe.featProgDesc' },
-  { icon: '⭐', labelKey: 'whoarewe.featConfLabel',    descKey: 'whoarewe.featConfDesc' },
-  { icon: '📝', labelKey: 'whoarewe.featSynthLabel',   descKey: 'whoarewe.featSynthDesc' },
-  { icon: '🃏', labelKey: 'whoarewe.featCardsLabel',   descKey: 'whoarewe.featCardsDesc' },
-  { icon: '🔁', labelKey: 'whoarewe.featSrLabel',      descKey: 'whoarewe.featSrDesc' },
-  { icon: '📆', labelKey: 'whoarewe.featExamLabel',    descKey: 'whoarewe.featExamDesc' },
-  { icon: '📊', labelKey: 'whoarewe.featStatsLabel',   descKey: 'whoarewe.featStatsDesc' },
-  { icon: '👥', labelKey: 'whoarewe.featGroupsLabel',  descKey: 'whoarewe.featGroupsDesc' },
-  { icon: '📓', labelKey: 'whoarewe.featJournalLabel', descKey: 'whoarewe.featJournalDesc' },
-  { icon: '⏱',  labelKey: 'whoarewe.featTimerLabel',   descKey: 'whoarewe.featTimerDesc' },
+  { Icon: CalendarDays,  labelKey: 'whoarewe.featPlanLabel',    descKey: 'whoarewe.featPlanDesc' },
+  { Icon: ListChecks,    labelKey: 'whoarewe.featTodoLabel',    descKey: 'whoarewe.featTodoDesc' },
+  { Icon: TrendingUp,    labelKey: 'whoarewe.featProgLabel',    descKey: 'whoarewe.featProgDesc' },
+  { Icon: Star,          labelKey: 'whoarewe.featConfLabel',    descKey: 'whoarewe.featConfDesc' },
+  { Icon: NotebookPen,   labelKey: 'whoarewe.featSynthLabel',   descKey: 'whoarewe.featSynthDesc' },
+  { Icon: Layers,        labelKey: 'whoarewe.featCardsLabel',   descKey: 'whoarewe.featCardsDesc' },
+  { Icon: Repeat,        labelKey: 'whoarewe.featSrLabel',      descKey: 'whoarewe.featSrDesc' },
+  { Icon: CalendarClock, labelKey: 'whoarewe.featExamLabel',    descKey: 'whoarewe.featExamDesc' },
+  { Icon: ChartColumn,   labelKey: 'whoarewe.featStatsLabel',   descKey: 'whoarewe.featStatsDesc' },
+  { Icon: Users,         labelKey: 'whoarewe.featGroupsLabel',  descKey: 'whoarewe.featGroupsDesc' },
+  { Icon: NotebookText,  labelKey: 'whoarewe.featJournalLabel', descKey: 'whoarewe.featJournalDesc' },
+  { Icon: Timer,         labelKey: 'whoarewe.featTimerLabel',   descKey: 'whoarewe.featTimerDesc' },
 ];
+
+const STAR_GOLD = '#E5A823';
+
+/** A read-only row of five stars, `value` of them filled. */
+function Stars({ value, size = 14, gap = 1 }) {
+  return (
+    <div style={{ display: 'flex', gap }} aria-hidden="true">
+      {[1, 2, 3, 4, 5].map(s => (
+        <Star key={s} size={size} strokeWidth={1.8}
+          color={value >= s ? STAR_GOLD : 'var(--text-muted)'}
+          fill={value >= s ? STAR_GOLD : 'none'}
+          style={{ opacity: value >= s ? 1 : .45 }} />
+      ))}
+    </div>
+  );
+}
+
+/** A section heading with a leading accent icon. */
+function IconHeading({ as: Tag = 'h2', icon: Icon, style, children }) {
+  return (
+    <Tag style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '.9rem', fontWeight: 700,
+      color: 'var(--text-primary)', margin: 0, ...style }}>
+      <Icon size={17} color="var(--accent)" aria-hidden="true" style={{ flexShrink: 0 }} />
+      <span>{children}</span>
+    </Tag>
+  );
+}
 
 function StarRating({ value, onChange, size = 28 }) {
   const [hovered, setHovered] = useState(0);
   return (
     <div style={{ display: 'flex', gap: 4 }}>
-      {[1, 2, 3, 4, 5].map(s => (
-        <motion.button key={s}
-          whileHover={{ scale: 1.2 }} whileTap={{ scale: .9 }}
-          onMouseEnter={() => setHovered(s)} onMouseLeave={() => setHovered(0)}
-          onClick={() => onChange(s)}
-          style={{ background: 'transparent', border: 'none', cursor: 'pointer',
-            fontSize: size + 'px', lineHeight: 1, padding: 0,
-            filter: (hovered || value) >= s ? 'none' : 'grayscale(1) opacity(.3)',
-            transition: 'filter .15s' }}>
-          ⭐
-        </motion.button>
-      ))}
+      {[1, 2, 3, 4, 5].map(s => {
+        const lit = (hovered || value) >= s;
+        return (
+          <motion.button key={s} type="button" aria-label={`${s}/5`} aria-pressed={value === s}
+            whileHover={{ scale: 1.2 }} whileTap={{ scale: .9 }}
+            onMouseEnter={() => setHovered(s)} onMouseLeave={() => setHovered(0)}
+            onClick={() => onChange(s)}
+            style={{ background: 'transparent', border: 'none', cursor: 'pointer', lineHeight: 0, padding: 0 }}>
+            <Star size={size} strokeWidth={1.6} aria-hidden="true"
+              color={lit ? STAR_GOLD : 'var(--text-muted)'} fill={lit ? STAR_GOLD : 'none'}
+              style={{ opacity: lit ? 1 : .5, transition: 'opacity .15s' }} />
+          </motion.button>
+        );
+      })}
     </div>
   );
 }
@@ -101,11 +135,7 @@ function ReviewCard({ review }) {
           </div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <div style={{ display: 'flex', gap: 1 }}>
-            {[1, 2, 3, 4, 5].map(s => (
-              <span key={s} style={{ fontSize: '.75rem', filter: stars >= s ? 'none' : 'grayscale(1) opacity(.25)' }}>⭐</span>
-            ))}
-          </div>
+          <Stars value={stars} size={12} />
           <span style={{ fontSize: '.6rem', color: 'var(--text-muted)' }}>{timeAgo}</span>
         </div>
       </div>
@@ -253,11 +283,7 @@ export default function PageWhoarewe({ user }) {
           {reviews.length > 0 && (
             <div style={{ display: 'flex', alignItems: 'center', gap: 8,
               background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 20, padding: '7px 14px' }}>
-              <div style={{ display: 'flex', gap: 2 }}>
-                {[1, 2, 3, 4, 5].map(s => (
-                  <span key={s} style={{ fontSize: '.95rem', filter: avgRating >= s ? 'none' : 'grayscale(1) opacity(.3)' }}>⭐</span>
-                ))}
-              </div>
+              <Stars value={avgRating} size={15} gap={2} />
               <span style={{ fontSize: '.85rem', fontWeight: 800, color: 'var(--text-primary)' }}>{avgRating}</span>
               <span style={{ fontSize: '.7rem', color: 'var(--text-muted)' }}>· {t('whoarewe.reviewCount', { count: reviews.length })}</span>
             </div>
@@ -265,7 +291,7 @@ export default function PageWhoarewe({ user }) {
           <div style={{ display: 'flex', alignItems: 'center', gap: 6,
             background: 'var(--bg-card)', border: '1px solid var(--border)',
             borderRadius: 20, padding: '7px 14px', fontSize: '.78rem', color: 'var(--text-secondary)', fontWeight: 600 }}>
-            🎓 {t('whoarewe.freeForever')}
+            <GraduationCap size={15} color="var(--accent)" aria-hidden="true" /> {t('whoarewe.freeForever')}
           </div>
         </div>
 
@@ -280,14 +306,14 @@ export default function PageWhoarewe({ user }) {
         const filtered = adminFilter === 'all' ? adminMessages
           : adminFilter === 'pending' ? adminMessages.filter(m => !m.handled)
           : adminMessages.filter(m => m.handled);
-        const typeInfo = { suggestion: { i: '💡', c: '#F1C40F' }, bug: { i: '🐛', c: '#E74C3C' }, avis: { i: '⭐', c: '#9B59B6' } };
+        const typeInfo = Object.fromEntries(CONTACT_TYPES.map(ct => [ct.id, { Icon: ct.Icon, c: ct.color }]));
         return (
           <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }}
             style={{ background: 'var(--bg-card)', border: '1px solid var(--accent)', borderRadius: 16, padding: '1.4rem',
               display: 'flex', flexDirection: 'column', gap: 12 }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
-              <h2 style={{ fontSize: '.9rem', fontWeight: 800, color: 'var(--text-primary)', margin: 0 }}>
-                🛠️ {t('whoarewe.adminTitle')}
+              <h2 style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '.9rem', fontWeight: 800, color: 'var(--text-primary)', margin: 0 }}>
+                <Wrench size={16} color="var(--accent)" aria-hidden="true" /> {t('whoarewe.adminTitle')}
                 {pending.length > 0 && (
                   <span style={{ marginLeft: 8, padding: '2px 8px', borderRadius: 10,
                     background: 'rgba(231,76,60,.15)', color: '#E74C3C', fontSize: '.7rem', fontWeight: 700 }}>
@@ -314,7 +340,7 @@ export default function PageWhoarewe({ user }) {
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: 400, overflowY: 'auto' }}>
                 {filtered.map(m => {
-                  const ti = typeInfo[m.type] || { i: '📩', c: 'var(--accent)' };
+                  const ti = typeInfo[m.type] || { Icon: Mail, c: 'var(--accent)' };
                   const date = m.createdAt?.toDate ? m.createdAt.toDate() : null;
                   return (
                     <div key={m.id} style={{ padding: '10px 12px', borderRadius: 10,
@@ -322,7 +348,7 @@ export default function PageWhoarewe({ user }) {
                       border: `1px solid ${m.handled ? 'var(--border)' : ti.c + '40'}`,
                       opacity: m.handled ? .6 : 1, display: 'flex', flexDirection: 'column', gap: 6 }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                        <span style={{ fontSize: '.95rem' }}>{ti.i}</span>
+                        <ti.Icon size={15} color={ti.c} aria-hidden="true" />
                         <span style={{ fontSize: '.82rem', fontWeight: 700, color: 'var(--text-primary)' }}>{m.name}</span>
                         {m.email && (
                           <a href={`mailto:${m.email}`} style={{ fontSize: '.68rem', color: 'var(--accent)', textDecoration: 'none' }}>
@@ -342,8 +368,10 @@ export default function PageWhoarewe({ user }) {
                         style={{ alignSelf: 'flex-start', padding: '4px 12px', borderRadius: 7, cursor: 'pointer',
                           border: `1px solid ${m.handled ? 'var(--border)' : 'rgba(39,174,96,.3)'}`,
                           background: m.handled ? 'transparent' : 'rgba(39,174,96,.1)',
-                          color: m.handled ? 'var(--text-muted)' : '#27AE60', fontSize: '.7rem', fontWeight: 600 }}>
-                        {m.handled ? `↩ ${t('whoarewe.reopen')}` : `✓ ${t('whoarewe.markHandled')}`}
+                          color: m.handled ? 'var(--text-muted)' : '#27AE60', fontSize: '.7rem', fontWeight: 600,
+                          display: 'flex', alignItems: 'center', gap: 5 }}>
+                        {m.handled ? <RotateCcw size={12} aria-hidden="true" /> : <Check size={12} aria-hidden="true" />}
+                        {m.handled ? t('whoarewe.reopen') : t('whoarewe.markHandled')}
                       </button>
                     </div>
                   );
@@ -353,8 +381,8 @@ export default function PageWhoarewe({ user }) {
 
             {/* Reviews received */}
             <div style={{ borderTop: '1px solid var(--border)', paddingTop: 12, marginTop: 4 }}>
-              <h3 style={{ fontSize: '.85rem', fontWeight: 800, color: 'var(--text-primary)', margin: '0 0 8px' }}>
-                ⭐ {t('whoarewe.reviewsReceived')} ({reviews.length})
+              <h3 style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', fontSize: '.85rem', fontWeight: 800, color: 'var(--text-primary)', margin: '0 0 8px' }}>
+                <Star size={15} color={STAR_GOLD} aria-hidden="true" /> {t('whoarewe.reviewsReceived')} ({reviews.length})
                 <span style={{ marginLeft: 8, fontSize: '.68rem', fontWeight: 500, color: 'var(--text-muted)' }}>
                   · {t('whoarewe.publicCount', { count: reviews.filter(r => r.consent === true).length })}
                 </span>
@@ -375,13 +403,13 @@ export default function PageWhoarewe({ user }) {
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                           <span style={{ fontSize: '.82rem', fontWeight: 700, color: 'var(--text-primary)' }}>{r.name}</span>
                           {r.school && <span style={{ fontSize: '.68rem', color: 'var(--text-muted)' }}>· {r.school}</span>}
-                          <span style={{ fontSize: '.72rem', color: '#F1C40F' }}>
-                            {'★'.repeat(r.rating || 0)}{'☆'.repeat(5 - (r.rating || 0))}
-                          </span>
+                          <Stars value={r.rating || 0} size={11} />
                           <span style={{ marginLeft: 'auto', fontSize: '.6rem', fontWeight: 700, padding: '2px 7px', borderRadius: 8,
+                            display: 'inline-flex', alignItems: 'center', gap: 4,
                             background: isPublic ? 'rgba(39,174,96,.15)' : 'rgba(231,76,60,.12)',
                             color: isPublic ? '#27AE60' : '#E74C3C' }}>
-                            {isPublic ? `🌐 ${t('whoarewe.pub')}` : `🔒 ${t('whoarewe.priv')}`}
+                            {isPublic ? <Globe size={10} aria-hidden="true" /> : <Lock size={10} aria-hidden="true" />}
+                            {isPublic ? t('whoarewe.pub') : t('whoarewe.priv')}
                           </span>
                         </div>
                         <div style={{ fontSize: '.8rem', color: 'var(--text-secondary)', lineHeight: 1.5, fontStyle: 'italic' }}>
@@ -423,7 +451,9 @@ export default function PageWhoarewe({ user }) {
         <div style={{ flex: 1, minWidth: 200 }}>
           <div style={{ fontSize: '1.05rem', fontWeight: 800, color: 'var(--text-primary)', marginBottom: 3 }}>Bastien Leprince</div>
           <div style={{ fontSize: '.78rem', color: 'var(--text-secondary)', marginBottom: 4 }}>{t('whoarewe.creatorDesc')}</div>
-          <div style={{ fontSize: '.74rem', color: 'var(--text-muted)', marginBottom: 12 }}>{t('whoarewe.engineerLine')}</div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '.74rem', color: 'var(--text-muted)', marginBottom: 12 }}>
+            <GraduationCap size={14} aria-hidden="true" style={{ flexShrink: 0 }} /> {t('whoarewe.engineerLine')}
+          </div>
 
           {/* Social links */}
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -452,12 +482,15 @@ export default function PageWhoarewe({ user }) {
       {/* ── Story cards ── */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(280px,1fr))', gap: 14 }}>
         {[
-          { icon: '💡', title: t('whoarewe.storyOriginTitle'),   text: t('whoarewe.storyOriginText') },
-          { icon: '🛠️', title: t('whoarewe.storyCreationTitle'), text: t('whoarewe.storyCreationText') },
+          { Icon: Lightbulb, title: t('whoarewe.storyOriginTitle'),   text: t('whoarewe.storyOriginText') },
+          { Icon: Wrench,    title: t('whoarewe.storyCreationTitle'), text: t('whoarewe.storyCreationText') },
         ].map((c, i) => (
           <motion.div key={i} initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: .15 + i * .08 }}
             style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 16, padding: '1.4rem' }}>
-            <div style={{ fontSize: '1.8rem', marginBottom: 8 }}>{c.icon}</div>
+            <div style={{ width: 42, height: 42, borderRadius: 12, marginBottom: 12, display: 'flex', alignItems: 'center', justifyContent: 'center',
+              background: 'var(--accent-subtle)', color: 'var(--accent)' }}>
+              <c.Icon size={21} aria-hidden="true" />
+            </div>
             <div style={{ fontSize: '.88rem', fontWeight: 700, color: 'var(--text-primary)', marginBottom: 8 }}>{c.title}</div>
             <div style={{ fontSize: '.78rem', color: 'var(--text-secondary)', lineHeight: 1.7 }}>{c.text}</div>
           </motion.div>
@@ -468,12 +501,10 @@ export default function PageWhoarewe({ user }) {
       <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: .25 }}
         style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 16, padding: '1.4rem' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
-          <h2 style={{ fontSize: '.9rem', fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>
-            💬 {t('whoarewe.reviewsTitle')}
-          </h2>
+          <IconHeading icon={MessagesSquare}>{t('whoarewe.reviewsTitle')}</IconHeading>
           {reviews.length > 0 && (
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <span style={{ fontSize: '1rem', fontWeight: 900, color: '#F1C40F' }}>{avgRating}</span>
+              <span style={{ fontSize: '1rem', fontWeight: 900, color: STAR_GOLD }}>{avgRating}</span>
               <span style={{ fontSize: '.65rem', color: 'var(--text-muted)' }}>/ 5 · {t('whoarewe.reviewCount', { count: reviews.length })}</span>
             </div>
           )}
@@ -481,7 +512,9 @@ export default function PageWhoarewe({ user }) {
 
         {/* Review form — first */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 16 }}>
-          <div style={{ fontSize: '.82rem', fontWeight: 700, color: 'var(--text-primary)' }}>✍️ {t('whoarewe.leaveReview')}</div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '.82rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+            <PenLine size={14} color="var(--accent)" aria-hidden="true" /> {t('whoarewe.leaveReview')}
+          </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
             <label style={lbl}>{t('whoarewe.yourRating')} *</label>
             <StarRating value={rating} onChange={setRating} />
@@ -515,8 +548,9 @@ export default function PageWhoarewe({ user }) {
           {reviewSent ? (
             <motion.div initial={{ scale: .9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }}
               style={{ padding: '10px', borderRadius: 10, background: 'rgba(39,174,96,.15)',
-                border: '1px solid rgba(39,174,96,.3)', color: '#27AE60', fontSize: '.82rem', textAlign: 'center', fontWeight: 600 }}>
-              {t('whoarewe.reviewThanks')}
+                border: '1px solid rgba(39,174,96,.3)', color: '#27AE60', fontSize: '.82rem', textAlign: 'center', fontWeight: 600,
+                display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
+              <CircleCheck size={15} aria-hidden="true" /> {t('whoarewe.reviewThanks')}
             </motion.div>
           ) : (
             <motion.button whileHover={{ scale: 1.02 }} whileTap={{ scale: .98 }}
@@ -524,8 +558,9 @@ export default function PageWhoarewe({ user }) {
               style={{ padding: '10px', borderRadius: 10, border: 'none',
                 background: reviewComment.trim() && rating > 0 ? 'linear-gradient(135deg,#F1C40F,#E67E22)' : 'var(--bg-card-hover)',
                 color: reviewComment.trim() && rating > 0 ? '#fff' : 'var(--text-muted)',
-                fontSize: '.82rem', fontWeight: 700, cursor: reviewComment.trim() && rating > 0 ? 'pointer' : 'default' }}>
-              ⭐ {t('whoarewe.publishReview')}
+                fontSize: '.82rem', fontWeight: 700, cursor: reviewComment.trim() && rating > 0 ? 'pointer' : 'default',
+                display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
+              <Star size={14} aria-hidden="true" /> {t('whoarewe.publishReview')}
             </motion.button>
           )}
         </div>
@@ -534,8 +569,8 @@ export default function PageWhoarewe({ user }) {
         {publicReviews.length === 0 ? (
           <div style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)', fontSize: '.82rem',
             borderTop: '1px solid var(--border)', marginTop: 4 }}>
-            <div style={{ fontSize: '2rem', marginBottom: 8 }}>💬</div>
-            {t('whoarewe.beFirst')}
+            <MessagesSquare size={32} strokeWidth={1.6} aria-hidden="true" style={{ marginBottom: 8 }} />
+            <div>{t('whoarewe.beFirst')}</div>
           </div>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 16,
@@ -558,7 +593,11 @@ export default function PageWhoarewe({ user }) {
           border: '1px solid rgba(255,193,7,.2)', borderRadius: 18, padding: '2rem', textAlign: 'center', position: 'relative', overflow: 'hidden' }}>
         <div style={{ position: 'absolute', top: -40, left: '50%', transform: 'translateX(-50%)',
           width: 180, height: 180, background: 'rgba(255,193,7,.08)', borderRadius: '50%', filter: 'blur(40px)', pointerEvents: 'none' }} />
-        <div style={{ fontSize: '2rem', marginBottom: 10 }}>☕</div>
+        <div style={{ width: 52, height: 52, borderRadius: '50%', margin: '0 auto 12px', position: 'relative',
+          display: 'flex', alignItems: 'center', justifyContent: 'center',
+          background: 'rgba(255,94,91,.12)', color: '#FF5E5B' }}>
+          <Coffee size={26} aria-hidden="true" />
+        </div>
         <div style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--text-primary)', marginBottom: 10 }}>{t('whoarewe.supportTitle')}</div>
         <p style={{ fontSize: '.83rem', color: 'var(--text-secondary)', lineHeight: 1.7, maxWidth: 520, margin: '0 auto 16px' }}>
           {t('whoarewe.supportText')}
@@ -569,7 +608,7 @@ export default function PageWhoarewe({ user }) {
           style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '11px 28px',
             background: '#FF5E5B', borderRadius: 12, color: '#fff', fontSize: '.9rem', fontWeight: 700,
             textDecoration: 'none', boxShadow: '0 4px 20px rgba(255,94,91,.35)' }}>
-          ☕ {t('whoarewe.donateKofi')}
+          <Coffee size={17} aria-hidden="true" /> {t('whoarewe.donateKofi')}
         </a>
         <div style={{ fontSize: '.72rem', color: 'var(--text-muted)', marginTop: 10 }}>
           {t('whoarewe.everyDonation')}
@@ -580,7 +619,7 @@ export default function PageWhoarewe({ user }) {
       <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: .35 }}
         style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 16, padding: '1.4rem',
           display: 'flex', flexDirection: 'column', gap: 14 }}>
-        <div style={{ fontSize: '.9rem', fontWeight: 700, color: 'var(--text-primary)' }}>🔗 {t('whoarewe.findBlokly')}</div>
+        <IconHeading as="div" icon={Share2}>{t('whoarewe.findBlokly')}</IconHeading>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(140px,1fr))', gap: 8 }}>
           <motion.a whileHover={{ scale: 1.03, y: -2 }} whileTap={{ scale: .97 }}
             href="https://www.tiktok.com/@blokly.study" target="_blank" rel="noopener noreferrer"
@@ -614,7 +653,7 @@ export default function PageWhoarewe({ user }) {
             style={{ padding: '12px', borderRadius: 12, background: 'var(--accent-subtle)',
               border: '1px solid var(--accent)', display: 'flex', alignItems: 'center',
               justifyContent: 'center', gap: 8, textDecoration: 'none', color: 'var(--accent)', fontSize: '.82rem', fontWeight: 700 }}>
-            🔗 {t('whoarewe.shareBtn')}
+            <Share2 size={16} aria-hidden="true" /> {t('whoarewe.shareBtn')}
           </motion.a>
         </div>
       </motion.div>
@@ -622,7 +661,7 @@ export default function PageWhoarewe({ user }) {
       {/* ── Contact ── */}
       <motion.div data-tour="tour-about-contact" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: .4 }}
         style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 16, padding: '1.4rem' }}>
-        <h2 style={{ fontSize: '.9rem', fontWeight: 700, color: 'var(--text-primary)', margin: '0 0 14px' }}>📬 {t('whoarewe.contactTitle')}</h2>
+        <IconHeading icon={Mail} style={{ marginBottom: 14 }}>{t('whoarewe.contactTitle')}</IconHeading>
         <div style={{ display: 'flex', gap: 8, marginBottom: 14 }}>
           {CONTACT_TYPES.map(ct => (
             <button key={ct.id} onClick={() => setContactType(ct.id)}
@@ -630,8 +669,10 @@ export default function PageWhoarewe({ user }) {
                 border: `1px solid ${contactType === ct.id ? 'var(--accent)' : 'var(--border)'}`,
                 background: contactType === ct.id ? 'var(--accent-subtle)' : 'transparent',
                 color: contactType === ct.id ? 'var(--accent)' : 'var(--text-muted)',
-                fontSize: '.75rem', fontWeight: contactType === ct.id ? 600 : 400, cursor: 'pointer' }}>
-              {ct.icon} {t(ct.labelKey)}
+                fontSize: '.75rem', fontWeight: contactType === ct.id ? 600 : 400, cursor: 'pointer',
+                display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
+              aria-pressed={contactType === ct.id}>
+              <ct.Icon size={14} aria-hidden="true" /> {t(ct.labelKey)}
             </button>
           ))}
         </div>
@@ -654,8 +695,9 @@ export default function PageWhoarewe({ user }) {
           {sent ? (
             <motion.div initial={{ scale: .9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }}
               style={{ padding: '10px', borderRadius: 10, background: 'rgba(39,174,96,.15)',
-                border: '1px solid rgba(39,174,96,.3)', color: '#27AE60', fontSize: '.82rem', textAlign: 'center', fontWeight: 600 }}>
-              {t('whoarewe.msgSent', { name })}
+                border: '1px solid rgba(39,174,96,.3)', color: '#27AE60', fontSize: '.82rem', textAlign: 'center', fontWeight: 600,
+                display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
+              <CircleCheck size={15} aria-hidden="true" /> {t('whoarewe.msgSent', { name })}
             </motion.div>
           ) : (
             <motion.button whileHover={{ scale: 1.02 }} whileTap={{ scale: .98 }}
@@ -663,7 +705,9 @@ export default function PageWhoarewe({ user }) {
               style={{ padding: '10px', borderRadius: 10, border: 'none',
                 background: name.trim() && msg.trim() ? 'linear-gradient(135deg,var(--accent),#6366f1)' : 'var(--bg-card-hover)',
                 color: name.trim() && msg.trim() ? '#fff' : 'var(--text-muted)',
-                fontSize: '.82rem', fontWeight: 700, cursor: name.trim() && msg.trim() && !sending ? 'pointer' : 'default' }}>
+                fontSize: '.82rem', fontWeight: 700, cursor: name.trim() && msg.trim() && !sending ? 'pointer' : 'default',
+                display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
+              {!sending && <Send size={14} aria-hidden="true" />}
               {sending ? t('whoarewe.sending') : t('whoarewe.send')}
             </motion.button>
           )}
@@ -679,7 +723,7 @@ export default function PageWhoarewe({ user }) {
       {/* ── Features (reference list, at the bottom) ── */}
       <motion.div initial={{ opacity: 0, y: 16 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} transition={{ duration: .5 }}
         style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 16, padding: '1.4rem' }}>
-        <h2 style={{ fontSize: '.9rem', fontWeight: 700, color: 'var(--text-primary)', margin: '0 0 4px' }}>✨ {t('whoarewe.featuresTitle')}</h2>
+        <IconHeading icon={Sparkles} style={{ marginBottom: 4 }}>{t('whoarewe.featuresTitle')}</IconHeading>
         <p style={{ fontSize: '.74rem', color: 'var(--text-muted)', margin: '0 0 14px' }}>{t('whoarewe.featuresSubtitle')}</p>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(160px,1fr))', gap: 8 }}>
           {FEATURES.map((f, i) => (
@@ -687,7 +731,7 @@ export default function PageWhoarewe({ user }) {
               style={{ padding: '10px 12px', borderRadius: 10,
                 background: 'var(--bg-card-hover)', border: '1px solid var(--border)',
                 display: 'flex', flexDirection: 'column', gap: 4 }}>
-              <span style={{ fontSize: '1.1rem' }}>{f.icon}</span>
+              <f.Icon size={18} color="var(--accent)" aria-hidden="true" style={{ marginBottom: 2 }} />
               <span style={{ fontSize: '.75rem', fontWeight: 700, color: 'var(--text-primary)' }}>{t(f.labelKey)}</span>
               <span style={{ fontSize: '.65rem', color: 'var(--text-muted)' }}>{t(f.descKey)}</span>
             </motion.div>

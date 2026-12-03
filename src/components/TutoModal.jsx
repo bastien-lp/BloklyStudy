@@ -1,4 +1,5 @@
 import { motion, AnimatePresence } from 'motion/react';
+import { Lightbulb, CircleCheck } from 'lucide-react';
 import { useTranslation } from '../i18n';
 import { asset } from '../lib/assets';
 
@@ -126,7 +127,7 @@ export function TutoModal({ page, onClose }) {
                 borderRadius: 10, padding: '10px 12px',
                 fontSize: '.76rem', color: 'var(--text-secondary)', lineHeight: 1.6,
               }}>
-                <span style={{ fontSize: '1rem', flexShrink: 0 }}>💡</span>
+                <Lightbulb size={16} color="#C9A227" style={{ flexShrink: 0, marginTop: 2 }} aria-hidden="true" />
                 <span>{tx('tip')}</span>
               </div>
             )}
@@ -138,7 +139,7 @@ export function TutoModal({ page, onClose }) {
                 borderRadius: 10, padding: '10px 12px',
                 fontSize: '.76rem', color: 'var(--text-secondary)', lineHeight: 1.6,
               }}>
-                <span style={{ fontSize: '1rem', flexShrink: 0 }}>✅</span>
+                <CircleCheck size={16} color="#27AE60" style={{ flexShrink: 0, marginTop: 2 }} aria-hidden="true" />
                 <span>{tx('success')}</span>
               </div>
             )}

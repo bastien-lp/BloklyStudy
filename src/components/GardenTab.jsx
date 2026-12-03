@@ -29,6 +29,11 @@ import {
 import { SCENE } from '../lib/gardenPalette';
 import { CoinIcon, GardenBackdrop, GardenPlant, EmptyPlot } from './GardenScene';
 
+/** One plot: up to 168px wide, shrinking with its neighbours on a narrow screen. */
+const PLOT_COLUMN = {
+  flex: '0 1 168px', minWidth: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6,
+};
+
 /** The wooden sign under each plot. */
 function PlotSign({ children, tone = SCENE.cream }) {
   return (
@@ -133,13 +138,13 @@ export default function GardenTab({ garden, subjects = [], coins = 0, species = 
           )}
         </AnimatePresence>
 
-        {/* the plots, side by side on the same ground */}
+        {/* the plots, side by side on the same ground: one row that shrinks
+            as a whole, never a plot dropped alone onto a second line */}
         <div style={{
-          position: 'relative', display: 'flex', alignItems: 'flex-end', justifyContent: 'center',
-          gap: 4, flexWrap: 'wrap',
+          position: 'relative', display: 'flex', alignItems: 'flex-end', justifyContent: 'center', gap: 4,
         }}>
           {state.plants.map(plant => (
-            <div key={plant.index} style={{ width: 168, maxWidth: '33%', minWidth: 92, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
+            <div key={plant.index} style={{ ...PLOT_COLUMN }}>
               <GardenPlant species={species} pct={plant.pct} ripe={plant.ripe} tints={tints} />
               <PlotSign tone={plant.ripe ? '#FFE6A8' : SCENE.cream}>
                 {plant.ripe ? t('garden.ripe') : t('garden.minutesOf', { mins: plant.mins, total: MINUTES_PER_BAMBOO })}
@@ -150,7 +155,7 @@ export default function GardenTab({ garden, subjects = [], coins = 0, species = 
           {Array.from({ length: freePlots }, (_, i) => {
             const isNext = i === 0 && price != null;
             return (
-              <div key={`free${i}`} style={{ width: 168, maxWidth: '33%', minWidth: 92, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, opacity: isNext ? .95 : .6 }}>
+              <div key={`free${i}`} style={{ ...PLOT_COLUMN, opacity: isNext ? .95 : .6 }}>
                 <button type="button" onClick={() => isNext && canBuy && onBuyPlot()} disabled={!isNext || !canBuy}
                   aria-label={t('garden.buyPlot')}
                   style={{ all: 'unset', width: '100%', cursor: isNext && canBuy ? 'pointer' : 'default' }}>

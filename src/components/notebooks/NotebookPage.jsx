@@ -12,7 +12,9 @@
  *   - ink strokes;
  *   - text boxes (HTML, so they stay sharp and can be edited in place);
  *   - the lasso loop and the selection box with its handles (and, for a lone
- *     shape, the points it can be reshaped by: `vertices`);
+ *     shape, the points it can be reshaped by: `vertices`; for a circle or an
+ *     ellipse, a cross on its centre: `shapeCenter`). A locked selection
+ *     (`selectionLocked`) has a quiet box with a padlock and no handles;
  *   - the drawing instrument lying on the page (GeometryOverlay), and the
  *     measure shown next to a pen following it.
  * Strokes and images are SVG: sharp at every zoom, no canvas memory. Each
@@ -28,7 +30,7 @@
  * Canvases only exist while the page is near the viewport.
  *
  * Props: { page, paper, coverTitle, width, resWidth, content, pdf, active,
- *          scrollRootRef, selectedIds, vertices, assetUrl(assetId), editing,
+ *          scrollRootRef, selectedIds, selectionLocked, vertices, shapeCenter, assetUrl(assetId), editing,
  *          onTextInput, onTextDone, instrument, onLive(pageId, liveElements | null) }
  */
 
@@ -72,10 +74,45 @@ function TextEditor({ item, k, onInput, onDone }) {
   );
 }
 
+const CROSS_PX = 9; // half the length of the arms of a centre cross, on screen
+
+/** The centre of a selected circle or ellipse: a cross with a light halo, readable on any ink. */
+function CenterCross({ at: [x, y], unitsPerPx }) {
+  const r = CROSS_PX * unitsPerPx;
+  const arms = `M${x - r} ${y}H${x + r}M${x} ${y - r}V${y + r}`;
+  const line = { fill: 'none', strokeLinecap: 'round', vectorEffect: 'non-scaling-stroke' };
+  return (
+    <>
+      <path d={arms} style={{ ...line, stroke: '#fff', strokeWidth: 5 }} />
+      <path d={arms} style={{ ...line, stroke: 'var(--accent)', strokeWidth: 2 }} />
+    </>
+  );
+}
+
+const BADGE_PX = 13; // radius of the padlock badge of a locked selection, on screen
+const LOCKED_INK = 'rgba(60, 64, 72, .6)'; // the box of a locked selection: paper is always light, whatever the theme
+
+/** A padlock in a disc on the corner of a locked selection (constant size on screen). */
+function LockBadge({ at: [x, y], unitsPerPx }) {
+  const u = unitsPerPx;
+  // The padlock drawn on a 24-unit grid like the lucide icons, scaled to the badge.
+  const s = (BADGE_PX * 1.2 * u) / 24;
+  return (
+    <g transform={`translate(${x} ${y})`}>
+      <circle r={BADGE_PX * u} style={{ fill: '#2B2F36', stroke: '#fff', strokeWidth: 2, vectorEffect: 'non-scaling-stroke' }} />
+      <g transform={`scale(${s}) translate(-12 -12)`}
+        style={{ fill: 'none', stroke: '#fff', strokeWidth: 2.2, strokeLinecap: 'round', strokeLinejoin: 'round', vectorEffect: 'non-scaling-stroke' }}>
+        <rect x="5" y="11" width="14" height="10" rx="2" />
+        <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+      </g>
+    </g>
+  );
+}
+
 /** Memoised: drawing on one page never re-renders the others. */
 export default memo(function NotebookPage({
-  page, paper, coverTitle, width, resWidth, content, pdf, active, scrollRootRef, selectedIds, vertices, assetUrl,
-  editing, onTextInput, onTextDone, instrument, onLive,
+  page, paper, coverTitle, width, resWidth, content, pdf, active, scrollRootRef, selectedIds, selectionLocked, vertices,
+  shapeCenter, assetUrl, editing, onTextInput, onTextDone, instrument, onLive,
 }) {
   const boxRef = useRef(null);
   const baseRef = useRef(null);
@@ -258,7 +295,14 @@ export default memo(function NotebookPage({
           {/* Lasso loop and selection box (constant on-screen thickness at any zoom). */}
           <svg viewBox={viewBox} preserveAspectRatio="none" aria-hidden="true" style={svgLayer()}>
             {active && <path ref={lassoRef} style={{ ...guide, fill: 'rgba(217,130,59,.07)', strokeDasharray: '6 5' }} />}
-            {bounds && (
+            {bounds && selectionLocked && (
+              <g>
+                <rect x={bounds[0]} y={bounds[1]} width={bounds[2] - bounds[0]} height={bounds[3] - bounds[1]}
+                  style={{ ...guide, stroke: LOCKED_INK, strokeDasharray: '3 4' }} />
+                <LockBadge at={[bounds[2], bounds[1]]} unitsPerPx={unitsPerPx} />
+              </g>
+            )}
+            {bounds && !selectionLocked && (
               <g ref={selBoxRef}>
                 <rect x={bounds[0]} y={bounds[1]} width={bounds[2] - bounds[0]} height={bounds[3] - bounds[1]}
                   style={{ ...guide, strokeDasharray: '7 5' }} />
@@ -270,6 +314,7 @@ export default memo(function NotebookPage({
                   <circle key={i} cx={x} cy={y} r={(HANDLE_PX - 1.5) * unitsPerPx}
                     style={{ fill: 'var(--accent)', stroke: '#fff', strokeWidth: 2, vectorEffect: 'non-scaling-stroke' }} />
                 ))}
+                {shapeCenter && <CenterCross at={shapeCenter} unitsPerPx={unitsPerPx} />}
               </g>
             )}
             {instrument && <GeometryOverlay inst={instrument} k={k} />}

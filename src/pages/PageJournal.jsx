@@ -13,7 +13,8 @@
  *   - subj    : subject name (empty string if none)
  *   - color   : subject color (defaults to #4A90D9)
  *   - text    : note body
- *   - mood    : mood emoji — this glyph IS the stored value, so the MOODS
+ *   - mood    : mood emoji — this glyph IS the stored value (the page now draws
+ *               an icon for it instead of showing it), so the MOODS
  *               table below must never change its `emoji` fields
  *
  * Props: { user } — authenticated Firebase user.
@@ -23,7 +24,7 @@ import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { doc, onSnapshot, updateDoc } from 'firebase/firestore';
 import {
-  NotebookPen, Search, Trash2, Pencil, Check, X, Flame, Save,
+  NotebookPen, Search, Trash2, Pencil, Check, X, Flame, Save, Moon, Meh, Smile,
 } from 'lucide-react';
 import { db } from '../firebase/config';
 import { useTranslation } from '../i18n';
@@ -34,14 +35,25 @@ import { dayKey } from '../lib/dayKeys';
 import { PAGE_MAX_W } from '../components/ui/scale';
 
 // ── Moods ───────────────────────────────────────────────────────────────────
-// `emoji` is the persisted value; labels are i18n keys resolved at render time.
+// `emoji` is the persisted value (never shown any more, never change it);
+// `Icon` is what the page draws for it. Labels are i18n keys resolved at render.
 const MOODS = [
-  { emoji: '😴', labelKey: 'journal.moodTired',   color: '#6b7280' },
-  { emoji: '😐', labelKey: 'journal.moodNeutral', color: '#F1C40F' },
-  { emoji: '🙂', labelKey: 'journal.moodGood',    color: '#4A90D9' },
-  { emoji: '🔥', labelKey: 'journal.moodFire',    color: '#E74C3C' },
+  { emoji: '😴', Icon: Moon,  labelKey: 'journal.moodTired',   color: '#6b7280' },
+  { emoji: '😐', Icon: Meh,   labelKey: 'journal.moodNeutral', color: '#F1C40F' },
+  { emoji: '🙂', Icon: Smile, labelKey: 'journal.moodGood',    color: '#4A90D9' },
+  { emoji: '🔥', Icon: Flame, labelKey: 'journal.moodFire',    color: '#E74C3C' },
 ];
 const DEFAULT_MOOD = '🙂';
+
+/**
+ * The drawing for a stored mood. A value the table does not know (older or
+ * hand-edited data) is still shown as it was written, rather than dropped.
+ */
+function MoodIcon({ mood, size = 16, color }) {
+  const m = MOODS.find(x => x.emoji === (mood || DEFAULT_MOOD));
+  if (!m) return <span style={{ fontSize: size * 0.95, lineHeight: 1 }}>{mood}</span>;
+  return <m.Icon size={size} strokeWidth={2.2} color={color || m.color} aria-hidden="true" style={{ flexShrink: 0 }} />;
+}
 const DEFAULT_COLOR = '#4A90D9';
 const PREVIEW_LENGTH = 220;           // characters shown before "Read more"
 const DRAFT_KEY = 'blokly-journal-draft';
@@ -187,7 +199,7 @@ function JournalEntry({ entry, index, onDelete, onSave }) {
 
       {/* Header: mood, time, subject, actions */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 7 }}>
-        <span style={{ fontSize: '1.05rem', lineHeight: 1 }}>{entry.mood || DEFAULT_MOOD}</span>
+        <MoodIcon mood={entry.mood} size={17} />
         <span style={{ fontSize: '.68rem', fontWeight: 600, color: 'var(--text-muted)' }}>
           {dateLabel}
         </span>
@@ -489,7 +501,7 @@ export default function PageJournal({ user }) {
                   background: active ? `${m.color}22` : 'var(--bg-card-hover)',
                   color: active ? m.color : 'var(--text-muted)',
                   fontSize: '.72rem', fontWeight: active ? 800 : 600 }}>
-                <span style={{ fontSize: '.86rem', lineHeight: 1 }}>{m.emoji}</span>
+                <m.Icon size={14} strokeWidth={2.2} aria-hidden="true" />
                 {m.count}
               </button>
             );
@@ -555,13 +567,14 @@ export default function PageJournal({ user }) {
                   whileTap={{ scale: .9 }}
                   animate={{ scale: active ? 1.1 : 1 }}
                   aria-pressed={active}
-                  title={t(m.labelKey)}
-                  style={{ width: 38, height: 38, borderRadius: 11, border: 'none', cursor: 'pointer',
-                    fontSize: '1.1rem', lineHeight: 1,
+                  title={t(m.labelKey)} aria-label={t(m.labelKey)}
+                  style={{ width: 38, height: 38, borderRadius: 11, border: 'none', cursor: 'pointer', padding: 0,
+                    display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+                    color: active ? m.color : 'var(--text-muted)',
                     background: active ? 'var(--accent-subtle)' : 'var(--bg-card-hover)',
                     boxShadow: active ? 'inset 0 0 0 2px var(--accent)' : 'none',
-                    transition: 'background .15s, box-shadow .15s' }}>
-                  {m.emoji}
+                    transition: 'background .15s, box-shadow .15s, color .15s' }}>
+                  <m.Icon size={19} strokeWidth={2.2} aria-hidden="true" />
                 </motion.button>
               );
             })}

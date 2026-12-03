@@ -15,8 +15,18 @@
  */
 
 import { motion } from 'motion/react';
+import {
+  LocateFixed, Undo2, Redo2, ClipboardList, Printer, Settings, Target, Flame, TriangleAlert, Zap,
+  CalendarDays, ChartPie, BookOpen, Star, CircleCheck, PenLine, Circle, NotebookPen, Layers, Globe,
+  RotateCcw, CalendarClock, Gamepad2, Timer, AlarmClock, ChartColumn, Lightbulb, Trophy, Users,
+  Sprout, Store, Home, MessagesSquare, Mail, Search, Ruler, Laptop, GraduationCap, FlaskConical,
+  Moon, Meh, Smile, Pencil, Sparkles, VolumeX, CloudRain, Waves, Trees, Brain, Volume1, Pause,
+  Crosshair, TreePine,
+} from 'lucide-react';
 import { ACCOUNT, subjectsOf } from './showcaseData';
 import { asset } from '../lib/assets';
+import BadgeIcon from './BadgeIcon';
+import { CoinIcon } from './GardenScene';
 
 /* ── Shared building blocks, copied from the pages' own styling ──────────── */
 
@@ -29,10 +39,41 @@ function Card({ children, style, pad = '1rem' }) {
   );
 }
 
-function H2({ children, style }) {
+function H2({ children, style, icon: Icon }) {
   return (
     <h2 style={{ fontSize: '.9rem', fontWeight: 700, color: 'var(--text-primary)',
-      margin: '0 0 14px', ...style }}>{children}</h2>
+      margin: '0 0 14px', ...(Icon ? { display: 'flex', alignItems: 'center', gap: 7 } : null), ...style }}>
+      {Icon && <Icon size={16} color="var(--accent)" aria-hidden="true" style={{ flexShrink: 0 }} />}
+      {children}
+    </h2>
+  );
+}
+
+/**
+ * A label led by a small icon (or by a coloured dot), the way the pages show
+ * filter pills, stat captions and status chips.
+ */
+function IL({ icon: Icon, dot, size = 13, gap = 5, color, children }) {
+  return (
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap }}>
+      {Icon && <Icon size={size} color={color} aria-hidden="true" style={{ flexShrink: 0 }} />}
+      {dot && <i aria-hidden="true" style={{ width: 7, height: 7, borderRadius: '50%', background: dot,
+        display: 'inline-block', flexShrink: 0 }} />}
+      {children}
+    </span>
+  );
+}
+
+/** The five gold stars of a rating, `value` of them lit. */
+function StarRow({ value = 5, size = 15, gap = 2 }) {
+  return (
+    <div style={{ display: 'flex', gap }} aria-hidden="true">
+      {[1, 2, 3, 4, 5].map(n => (
+        <Star key={n} size={size} strokeWidth={1.8}
+          color={n <= value ? '#E5A823' : 'var(--text-muted)'} fill={n <= value ? '#E5A823' : 'none'}
+          style={{ opacity: n <= value ? 1 : .45 }} />
+      ))}
+    </div>
   );
 }
 
@@ -173,10 +214,15 @@ export function ScreenPlanning({ t }) {
           </div>
           <span style={sqBtn}>→</span>
           <span style={{ padding: '5px 10px', borderRadius: 8, border: '1px solid rgba(74,144,217,.5)',
-            background: 'rgba(74,144,217,.15)', color: '#93c5fd', fontSize: '.72rem', fontWeight: 600 }}>📍</span>
+            background: 'rgba(74,144,217,.15)', color: '#93c5fd', fontSize: '.72rem', fontWeight: 600,
+            display: 'inline-flex', alignItems: 'center' }}><LocateFixed size={13} aria-hidden="true" /></span>
         </div>
         <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
-          {['↩', '↪', '📋', '🖨️', '⚙️'].map(g => <span key={g} style={{ ...sqBtn, fontSize: '.82rem' }}>{g}</span>)}
+          {[Undo2, Redo2, ClipboardList, Printer, Settings].map((G, i) => (
+            <span key={i} style={{ ...sqBtn, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
+              <G size={14} aria-hidden="true" />
+            </span>
+          ))}
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '4px 10px',
             borderRadius: 20, border: '1px solid var(--accent)', color: 'var(--accent)',
             fontSize: '.7rem', fontWeight: 600, opacity: .8 }}>{t('planning.guidedTour')}</span>
@@ -200,7 +246,7 @@ export function ScreenPlanning({ t }) {
           <div style={{ display: 'flex', alignItems: 'center', gap: 7, padding: '8px 10px', borderRadius: 9,
             background: 'rgba(155,89,182,.2)', border: '1px dashed rgba(155,89,182,.55)' }}>
             <span style={{ fontSize: '.76rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
-              🎯 {t('planning.customBlock')}
+              <IL icon={Target} size={13}>{t('planning.customBlock')}</IL>
             </span>
           </div>
           <div style={{ marginTop: 8, borderTop: '1px solid var(--border)', paddingTop: 8,
@@ -324,7 +370,7 @@ export function ScreenTodo({ t }) {
           </h1>
           <span style={{ padding: '3px 12px', borderRadius: 20, background: 'rgba(87,255,43,.12)',
             border: '1px solid rgba(87,255,43,.25)', fontSize: '.7rem', fontWeight: 700, color: '#57FF2B' }}>
-            🔥 {t('todo.doneToday', { count: 4 })}
+            <IL icon={Flame} size={12} gap={4}>{t('todo.doneToday', { count: 4 })}</IL>
           </span>
         </div>
         <span style={{ padding: '9px 22px', borderRadius: 12, background: 'linear-gradient(135deg,#4A90D9,#6366f1)',
@@ -341,7 +387,8 @@ export function ScreenTodo({ t }) {
       </div>
 
       <Pills active={0} items={[t('todo.filterAll'), t('todo.statTodo'), t('todo.filterDone'),
-        `🔴 ${t('todo.filterHigh')}`, `⚠️ ${t('todo.filterOverdue')}`]} />
+        <IL key="high" dot="#E74C3C">{t('todo.filterHigh')}</IL>,
+        <IL key="late" icon={TriangleAlert} size={12}>{t('todo.filterOverdue')}</IL>]} />
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
         {tasks.map((task, i) => {
@@ -367,7 +414,9 @@ export function ScreenTodo({ t }) {
                     {s.name}
                   </span>
                   <span style={{ fontSize: '.66rem', color: task.late ? '#ff4d6d' : 'var(--text-muted)' }}>
-                    {task.late ? `⚠️ ${t('todo.daysOverdue', { count: 2 })}` : t('todo.inDays', { count: task.due })}
+                    {task.late
+                      ? <IL icon={TriangleAlert} size={11} gap={4}>{t('todo.daysOverdue', { count: 2 })}</IL>
+                      : t('todo.inDays', { count: task.due })}
                   </span>
                 </div>
               </div>
@@ -412,7 +461,7 @@ export function ScreenProgress({ t }) {
         </Ring>
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 8 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-            <span style={{ fontSize: '1rem' }}>💪</span>
+            <Zap size={17} color={color} aria-hidden="true" />
             <span style={{ fontSize: '.85rem', fontWeight: 600, color: 'var(--text-primary)' }}>{t('progress.motiv3')}</span>
           </div>
           <div style={{ height: 6, background: 'var(--border)', borderRadius: 8, overflow: 'hidden' }}>
@@ -437,7 +486,7 @@ export function ScreenProgress({ t }) {
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
         <Card>
           <H2 style={{ fontSize: '.82rem', margin: '0 0 12px', display: 'flex', alignItems: 'center', gap: 6 }}>
-            📅 {t('progress.thisWeek')}
+            <CalendarDays size={15} color="var(--accent)" aria-hidden="true" /> {t('progress.thisWeek')}
             <span style={{ fontSize: '.65rem', color: 'var(--text-muted)', fontWeight: 400, marginLeft: 'auto' }}>
               9/12 {t('progress.blocks')}
             </span>
@@ -460,7 +509,7 @@ export function ScreenProgress({ t }) {
           </div>
         </Card>
         <Card>
-          <H2 style={{ fontSize: '.82rem', margin: '0 0 12px' }}>🥧 {t('progress.distribution')}</H2>
+          <H2 icon={ChartPie} style={{ fontSize: '.82rem', margin: '0 0 12px' }}>{t('progress.distribution')}</H2>
           <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
             <div style={{ width: 76, height: 76, borderRadius: '50%', flexShrink: 0,
               background: 'conic-gradient(#4A90D9 0 32%, #9B59B6 32% 54%, #27AE60 54% 76%, #E74C3C 76% 90%, #F1C40F 90% 100%)',
@@ -480,7 +529,7 @@ export function ScreenProgress({ t }) {
       </div>
 
       <Card>
-        <H2 style={{ fontSize: '.82rem', margin: '0 0 12px' }}>📚 {t('progress.bySubject')}</H2>
+        <H2 icon={BookOpen} style={{ fontSize: '.82rem', margin: '0 0 12px' }}>{t('progress.bySubject')}</H2>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
           {subjects.map((s, i) => (
             <div key={s.id} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -556,12 +605,7 @@ export function ScreenConfidence({ t }) {
               </span>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 8 }}>
-              <div style={{ display: 'flex', gap: 3 }}>
-                {[1, 2, 3, 4, 5].map(n => (
-                  <span key={n} style={{ fontSize: '1rem',
-                    filter: n <= stars[i] ? 'none' : 'grayscale(1) opacity(.25)' }}>⭐</span>
-                ))}
-              </div>
+              <StarRow value={stars[i]} size={16} gap={3} />
               <div style={{ flex: 1, height: 5, background: 'var(--border)', borderRadius: 10, overflow: 'hidden' }}>
                 <motion.div initial={{ width: 0 }} animate={{ width: `${(stars[i] / 5) * 100}%` }}
                   transition={{ delay: .25 + i * .06, duration: .6 }}
@@ -584,9 +628,9 @@ export function ScreenSyntheses({ t }) {
   const chapters = t('showcase.chapters').split('|');
   const statuses = ['done', 'done', 'wip', 'todo', 'wip', 'todo', 'done', 'wip', 'todo'];
   const cfg = {
-    done: { c: '#27AE60', l: `✅ ${t('syntheses.donePlural')}` },
-    wip: { c: '#F1C40F', l: `📝 ${t('syntheses.statusWip')}` },
-    todo: { c: 'rgba(255,255,255,.3)', l: `⭕ ${t('syntheses.statusTodo')}` },
+    done: { c: '#27AE60', l: <IL icon={CircleCheck} size={12} gap={4}>{t('syntheses.donePlural')}</IL> },
+    wip: { c: '#F1C40F', l: <IL icon={PenLine} size={12} gap={4}>{t('syntheses.statusWip')}</IL> },
+    todo: { c: 'rgba(255,255,255,.3)', l: <IL icon={Circle} size={12} gap={4}>{t('syntheses.statusTodo')}</IL> },
   };
 
   return (
@@ -605,9 +649,9 @@ export function ScreenSyntheses({ t }) {
           </div>
           <div style={{ display: 'flex', gap: 20 }}>
             {[{ v: 29, l: t('syntheses.total'), c: 'rgba(255,255,255,.5)' },
-              { v: 18, l: `✅ ${t('syntheses.donePlural')}`, c: '#27AE60' },
-              { v: 6, l: `📝 ${t('syntheses.statusWip')}`, c: '#F1C40F' },
-              { v: 5, l: `⭕ ${t('syntheses.statusTodo')}`, c: 'rgba(255,255,255,.3)' }].map((s, i) => (
+              { v: 18, l: cfg.done.l, c: '#27AE60' },
+              { v: 6, l: cfg.wip.l, c: '#F1C40F' },
+              { v: 5, l: cfg.todo.l, c: 'rgba(255,255,255,.3)' }].map((s, i) => (
               <div key={i}>
                 <div style={{ fontSize: '1.2rem', fontWeight: 900, color: s.c, lineHeight: 1 }}>{s.v}</div>
                 <div style={{ fontSize: '.6rem', color: 'var(--text-muted)', marginTop: 2 }}>{s.l}</div>
@@ -617,8 +661,7 @@ export function ScreenSyntheses({ t }) {
         </div>
       </Card>
 
-      <Pills active={0} items={[t('syntheses.filterAll'), `⭕ ${t('syntheses.statusTodo')}`,
-        `📝 ${t('syntheses.statusWip')}`, `✅ ${t('syntheses.donePlural')}`]} />
+      <Pills active={0} items={[t('syntheses.filterAll'), cfg.todo.l, cfg.wip.l, cfg.done.l]} />
 
       <Card pad="10px">
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 8px 10px' }}>
@@ -633,7 +676,9 @@ export function ScreenSyntheses({ t }) {
               style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '9px 12px',
                 background: 'var(--bg-card-hover)', borderRadius: 10 }}>
               <span style={{ fontSize: '.78rem', color: 'var(--text-primary)', fontWeight: 600, flex: 1 }}>{name}</span>
-              {i < 3 && <span style={{ fontSize: '.62rem', color: 'var(--text-muted)' }}>📝 {t('syntheses.note')}</span>}
+              {i < 3 && <span style={{ fontSize: '.62rem', color: 'var(--text-muted)' }}>
+                <IL icon={NotebookPen} size={11} gap={3}>{t('syntheses.note')}</IL>
+              </span>}
               <span style={{ fontSize: '.68rem', fontWeight: 700, color: cfg[statuses[i]].c }}>{cfg[statuses[i]].l}</span>
             </motion.div>
           ))}
@@ -654,10 +699,13 @@ export function ScreenFlashcards({ t }) {
 
   return (
     <Page gap={14}>
-      <h1 style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--text-primary)', margin: 0 }}>
-        🃏 {t('flashcards.title')}
+      <h1 style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--text-primary)', margin: 0,
+        display: 'flex', alignItems: 'center', gap: 8 }}>
+        <Layers size={19} color="var(--accent)" aria-hidden="true" /> {t('flashcards.title')}
       </h1>
-      <Seg active={0} items={[`📚 ${t('flashcards.myCards')}`, `🌍 ${t('flashcards.community')}`]} />
+      <Seg active={0} items={[
+        <IL key="mine" icon={Layers} size={14}>{t('flashcards.myCards')}</IL>,
+        <IL key="shared" icon={Globe} size={14}>{t('flashcards.community')}</IL>]} />
 
       <div style={{ display: 'flex', gap: 6 }}>
         {subjects.map((s, i) => (
@@ -705,7 +753,7 @@ export function ScreenFlashcards({ t }) {
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 12px', borderRadius: 12,
         background: 'rgba(39,174,96,.08)', border: '1px solid rgba(39,174,96,.2)' }}>
         <span style={{ fontSize: '.82rem', fontWeight: 700, color: '#27AE60', display: 'flex', alignItems: 'center', gap: 6 }}>
-          🎴 {t('flashcards.review')}
+          <RotateCcw size={14} aria-hidden="true" /> {t('flashcards.review')}
         </span>
         <div style={{ display: 'flex', gap: 6, marginLeft: 'auto' }}>
           <span style={{ padding: '7px 14px', borderRadius: 9, background: '#27AE60', color: '#fff',
@@ -769,7 +817,8 @@ export function ScreenRepetition({ t }) {
       </div>
 
       <Pills active={0} items={[t('repetition.filterAll', { count: 6 }),
-        `🔴 ${t('repetition.filterDue', { count: 2 })}`, `🟡 ${t('repetition.filterSoon', { count: 4 })}`]} />
+        <IL key="due" dot="#E74C3C">{t('repetition.filterDue', { count: 2 })}</IL>,
+        <IL key="soon" dot="#F1C40F">{t('repetition.filterSoon', { count: 4 })}</IL>]} />
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
         {rows.map((r, i) => {
@@ -866,8 +915,9 @@ export function ScreenExams({ t }) {
       </div>
 
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-        <h2 style={{ fontSize: '.95rem', fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>
-          📆 {t('exams.examsTitle')}
+        <h2 style={{ fontSize: '.95rem', fontWeight: 700, color: 'var(--text-primary)', margin: 0,
+          display: 'flex', alignItems: 'center', gap: 7 }}>
+          <CalendarClock size={16} color="var(--accent)" aria-hidden="true" /> {t('exams.examsTitle')}
         </h2>
         <div style={{ height: 1, flex: 1, background: 'var(--border)' }} />
         <span style={{ fontSize: '.68rem', color: 'var(--text-muted)' }}>{t('exams.dateCount', { count: 4 })}</span>
@@ -911,7 +961,9 @@ export function ScreenExams({ t }) {
                   </div>
                 </div>
                 <div style={{ flex: 1 }}>
-                  <div style={{ fontSize: '.65rem', color: 'var(--text-muted)', marginBottom: 5 }}>📅 {e.date}</div>
+                  <div style={{ fontSize: '.65rem', color: 'var(--text-muted)', marginBottom: 5 }}>
+                    <IL icon={CalendarDays} size={11} gap={4}>{e.date}</IL>
+                  </div>
                   <div style={{ height: 4, background: 'var(--border)', borderRadius: 10, overflow: 'hidden', marginBottom: 2 }}>
                     <motion.div initial={{ width: 0 }} animate={{ width: `${e.prog}%` }}
                       transition={{ duration: .8, delay: i * .06 + .5 }}
@@ -932,12 +984,15 @@ export function ScreenExams({ t }) {
 
 export function ScreenStats({ t, formatNumber }) {
   const pct = Math.round((ACCOUNT.xpIn / ACCOUNT.xpNeed) * 100);
-  const badges = ['🎯', '📚', '🔥', '⚡', '🏆', '💎', '🌙', '🧠', '🎓', '🪴', '🥇', '🚀'];
+  // Real badge ids from src/data/badges.js, drawn by the same BadgeIcon the
+  // Stats page uses. The first seven are shown as earned.
+  const badges = ['first_bloc', 'ten_cards', 'streak3', 'xp_1000', 'all_done', 'diamant', 'night_owl',
+    'memoriste', 'pret', 'focus_10h', 'marathonien', 'xp_25000'];
 
   return (
     <Page gap={20}>
       <Card pad="1.5rem">
-        <H2 style={{ margin: '0 0 16px' }}>🎮 {t('stats.levelTitle')}</H2>
+        <H2 icon={Gamepad2} style={{ margin: '0 0 16px' }}>{t('stats.levelTitle')}</H2>
         <div style={{ display: 'flex', alignItems: 'center', gap: 16, marginBottom: 14 }}>
           <Ring pct={pct} size={72} stroke={6} color="var(--xp-color)">
             <span style={{ fontSize: '1.3rem', fontWeight: 900, color: 'var(--xp-color)', lineHeight: 1 }}>{ACCOUNT.level}</span>
@@ -946,7 +1001,9 @@ export function ScreenStats({ t, formatNumber }) {
           <div style={{ flex: 1 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
               <span style={{ fontSize: '.88rem', fontWeight: 700, color: ACCOUNT.color }}>{ACCOUNT.title}</span>
-              <span style={{ fontSize: '.78rem', color: 'var(--xp-color)', fontWeight: 700 }}>⚡ {formatNumber(ACCOUNT.xp)} XP</span>
+              <span style={{ fontSize: '.78rem', color: 'var(--xp-color)', fontWeight: 700 }}>
+                <IL icon={Zap} size={13} gap={4}>{formatNumber(ACCOUNT.xp)} XP</IL>
+              </span>
             </div>
             <div style={{ height: 8, background: 'var(--border)', borderRadius: 10, overflow: 'hidden', marginBottom: 4 }}>
               <motion.div initial={{ width: 0 }} animate={{ width: `${pct}%` }} transition={{ duration: .8, ease: 'easeOut' }}
@@ -959,10 +1016,10 @@ export function ScreenStats({ t, formatNumber }) {
           </div>
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: 8, marginBottom: 14 }}>
-          {[{ v: 14, l: `🔥 ${t('stats.streak')}`, u: t('stats.unitDays'), c: '#F1C40F' },
-            { v: 3, l: `⏱ ${t('stats.sessions')}`, u: t('stats.unitToday'), c: '#4A90D9' },
-            { v: 135, l: `⏰ ${t('stats.focus')}`, u: t('stats.unitMinToday'), c: 'var(--xp-color)' },
-            { v: 68.4, l: `📊 ${t('stats.total')}`, u: t('stats.unitHours'), c: '#9B59B6' }].map((s, i) => (
+          {[{ v: 14, l: <IL icon={Flame} size={11} gap={4}>{t('stats.streak')}</IL>, u: t('stats.unitDays'), c: '#F1C40F' },
+            { v: 3, l: <IL icon={Timer} size={11} gap={4}>{t('stats.sessions')}</IL>, u: t('stats.unitToday'), c: '#4A90D9' },
+            { v: 135, l: <IL icon={AlarmClock} size={11} gap={4}>{t('stats.focus')}</IL>, u: t('stats.unitMinToday'), c: 'var(--xp-color)' },
+            { v: 68.4, l: <IL icon={ChartColumn} size={11} gap={4}>{t('stats.total')}</IL>, u: t('stats.unitHours'), c: '#9B59B6' }].map((s, i) => (
             <div key={i} style={{ textAlign: 'center', padding: 10, background: 'var(--bg-card-hover)',
               border: `1px solid ${s.c}22`, borderRadius: 12 }}>
               <div style={{ fontSize: '1.4rem', fontWeight: 900, color: s.c }}>{s.v}</div>
@@ -972,13 +1029,15 @@ export function ScreenStats({ t, formatNumber }) {
           ))}
         </div>
         <div style={{ padding: '8px 12px', background: 'var(--accent-subtle)', borderRadius: 8,
-          fontSize: '.75rem', color: 'var(--accent)' }}>💡 {t('stats.xpHint')}</div>
+          fontSize: '.75rem', color: 'var(--accent)' }}>
+          <IL icon={Lightbulb} size={14} gap={6}>{t('stats.xpHint')}</IL>
+        </div>
       </Card>
 
       {/* The page stacks these three; side by side keeps them all in frame. */}
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 0.8fr', gap: 20 }}>
         <Card pad="1.3rem">
-          <H2>📊 {t('stats.recapTitle')}</H2>
+          <H2 icon={ChartColumn}>{t('stats.recapTitle')}</H2>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2,1fr)', gap: 10 }}>
             {[{ v: '34/50', l: t('stats.blocksDone'), c: '#4A90D9' },
               { v: '68%', l: t('stats.completion'), c: '#27AE60' },
@@ -994,26 +1053,28 @@ export function ScreenStats({ t, formatNumber }) {
         </Card>
 
         <Card pad="1.3rem">
-          <H2 style={{ margin: '0 0 6px' }}>🏆 {t('stats.badgesTitle')}</H2>
+          <H2 icon={Trophy} style={{ margin: '0 0 6px' }}>{t('stats.badgesTitle')}</H2>
           <p style={{ fontSize: '.72rem', color: 'var(--text-muted)', margin: '0 0 12px' }}>{t('stats.badgeHint')}</p>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6,1fr)', gap: 7 }}>
             {badges.map((b, i) => (
               <motion.div key={i} initial={{ opacity: 0, scale: .8 }} animate={{ opacity: 1, scale: 1 }}
                 transition={{ delay: .15 + i * .035, duration: .25 }}
                 style={{ aspectRatio: '1', borderRadius: 12, display: 'flex', alignItems: 'center',
-                  justifyContent: 'center', fontSize: '1.05rem',
+                  justifyContent: 'center',
                   background: i < 7 ? 'var(--bg-card-hover)' : 'rgba(255,255,255,.02)',
                   border: `1px solid ${i < 7 ? 'var(--border-strong)' : 'var(--border)'}`,
-                  filter: i < 7 ? 'none' : 'grayscale(1)', opacity: i < 7 ? 1 : .35 }}>
-                {b}
+                  opacity: i < 7 ? 1 : .6 }}>
+                <BadgeIcon id={b} size={28} locked={i >= 7} />
               </motion.div>
             ))}
           </div>
         </Card>
 
         <Card pad="1.3rem">
-          <H2 style={{ margin: '0 0 12px' }}>👥 {t('stats.presenceTitle')}</H2>
-          <div style={{ fontSize: '1.8rem', fontWeight: 700, color: '#27AE60', marginBottom: 4 }}>👥 24</div>
+          <H2 icon={Users} style={{ margin: '0 0 12px' }}>{t('stats.presenceTitle')}</H2>
+          <div style={{ fontSize: '1.8rem', fontWeight: 700, color: '#27AE60', marginBottom: 4 }}>
+            <IL icon={Users} size={24} gap={8}>24</IL>
+          </div>
           <div style={{ fontSize: '.76rem', color: 'var(--text-secondary)', lineHeight: 1.45, marginBottom: 12 }}>
             {t('stats.onlineText', { count: 24 })}
           </div>
@@ -1048,18 +1109,22 @@ export function ScreenReserve({ t }) {
   return (
     <Page max={860} gap={16}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-        <h1 style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--text-primary)', margin: 0 }}>
-          🎋 {t('app.tabReserve')}
+        <h1 style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--text-primary)', margin: 0,
+          display: 'flex', alignItems: 'center', gap: 9 }}>
+          <TreePine size={23} color="#27AE60" aria-hidden="true" /> {t('app.tabReserve')}
         </h1>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 16px',
           background: 'rgba(241,196,15,.12)', border: '1px solid rgba(241,196,15,.3)', borderRadius: 20 }}>
-          <span style={{ fontSize: '1.1rem' }}>🪙</span>
+          <CoinIcon size={18} />
           <span style={{ fontSize: '1rem', fontWeight: 800, color: '#F1C40F' }}>1240</span>
         </div>
       </div>
 
       <Seg active={2} pad="8px 18px" style={{ alignSelf: 'center' }}
-        items={[`🌱 ${t('showcase.resGarden')}`, `🛒 ${t('showcase.resShop')}`, `🏠 ${t('showcase.resRoom')}`]} />
+        items={[
+          <IL key="garden" icon={Sprout} size={14}>{t('showcase.resGarden')}</IL>,
+          <IL key="shop" icon={Store} size={14}>{t('showcase.resShop')}</IL>,
+          <IL key="room" icon={Home} size={14}>{t('showcase.resRoom')}</IL>]} />
 
       <div style={{ position: 'relative', width: '100%', aspectRatio: '1024 / 768', maxWidth: 560,
         margin: '0 auto', borderRadius: 18, overflow: 'hidden', border: '1px solid var(--border)',
@@ -1093,8 +1158,9 @@ export function ScreenGroups({ t }) {
   return (
     <Page max={860} gap={20}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-        <h1 style={{ fontSize: '1.2rem', fontWeight: 800, color: 'var(--text-primary)', margin: 0 }}>
-          💬 {t('groups.title')}
+        <h1 style={{ fontSize: '1.2rem', fontWeight: 800, color: 'var(--text-primary)', margin: 0,
+          display: 'flex', alignItems: 'center', gap: 9 }}>
+          <MessagesSquare size={21} color="var(--accent)" aria-hidden="true" /> {t('groups.title')}
         </h1>
         <span style={{ padding: '8px 18px', borderRadius: 10, background: 'linear-gradient(135deg,var(--accent),#6366f1)',
           color: '#fff', fontSize: '.82rem', fontWeight: 700, boxShadow: '0 4px 16px var(--accent-glow)' }}>
@@ -1103,16 +1169,19 @@ export function ScreenGroups({ t }) {
       </div>
 
       <div style={{ display: 'flex', gap: 4, background: 'var(--bg-card)', padding: 4, borderRadius: 12 }}>
-        {[t('groups.tabAll'), t('groups.tabGroups'), t('groups.tabPrivate')].map((l, i) => (
-          <span key={l} style={{ flex: 1, padding: 8, borderRadius: 8, fontSize: '.78rem', textAlign: 'center',
+        {[[MessagesSquare, t('groups.tabAll')], [Users, t('groups.tabGroups')], [Mail, t('groups.tabPrivate')]].map(([Icon, l], i) => (
+          <span key={l} style={{ flex: 1, padding: 8, borderRadius: 8, fontSize: '.78rem',
+            display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6,
             background: i === 0 ? 'var(--accent-subtle)' : 'transparent',
-            color: i === 0 ? 'var(--text-primary)' : 'var(--text-muted)' }}>{l}</span>
+            color: i === 0 ? 'var(--text-primary)' : 'var(--text-muted)' }}>
+            <Icon size={14} color={i === 0 ? 'var(--accent)' : 'currentColor'} aria-hidden="true" />{l}
+          </span>
         ))}
       </div>
 
       <div style={{ position: 'relative' }}>
         <span style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)',
-          fontSize: '.85rem', color: 'var(--text-muted)' }}>🔍</span>
+          display: 'flex', color: 'var(--text-muted)' }}><Search size={15} aria-hidden="true" /></span>
         <div style={{ padding: '9px 12px 9px 34px', borderRadius: 10, border: '1px solid var(--border-strong)',
           background: 'var(--bg-input)', color: 'var(--text-placeholder)', fontSize: '.83rem' }}>
           {t('groups.searchPlaceholder')}
@@ -1138,8 +1207,8 @@ export function ScreenGroups({ t }) {
               background: i === 0 ? 'var(--bg-card-hover)' : 'transparent' }}>
             <div style={{ width: 48, height: 48, borderRadius: 14, flexShrink: 0, position: 'relative',
               background: 'linear-gradient(135deg,var(--accent),#9B59B6)', display: 'flex',
-              alignItems: 'center', justifyContent: 'center', fontSize: '1.5rem' }}>
-              {g.emoji}
+              alignItems: 'center', justifyContent: 'center', color: 'var(--on-accent, #fff)' }}>
+              <g.Icon size={22} aria-hidden="true" />
               {g.unread > 0 && (
                 <span style={{ position: 'absolute', top: -4, right: -4, minWidth: 18, height: 18, padding: '0 5px',
                   borderRadius: 9, background: '#E74C3C', color: '#fff', fontSize: '.62rem', fontWeight: 800,
@@ -1157,7 +1226,9 @@ export function ScreenGroups({ t }) {
                 <span style={{ fontSize: '.74rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
                   color: g.unread ? 'var(--text-secondary)' : 'var(--text-muted)',
                   fontWeight: g.unread ? 600 : 400 }}>{g.preview}</span>
-                <span style={{ fontSize: '.6rem', color: 'var(--text-muted)', flexShrink: 0 }}>{g.members} 👥</span>
+                <span style={{ fontSize: '.6rem', color: 'var(--text-muted)', flexShrink: 0 }}>
+                  <IL icon={Users} size={11} gap={3}>{g.members}</IL>
+                </span>
               </div>
             </div>
           </motion.div>
@@ -1168,20 +1239,26 @@ export function ScreenGroups({ t }) {
 }
 
 const GROUP_META = [
-  { emoji: '📐', unread: 3, members: 5, time: '14:32' },
-  { emoji: '💻', unread: 0, members: 8, time: '11:04' },
-  { emoji: '🎓', unread: 0, members: 12, time: 'Hier' },
-  { emoji: '🧪', unread: 0, members: 4, time: 'Lun.' },
+  { Icon: Ruler, unread: 3, members: 5, time: '14:32' },
+  { Icon: Laptop, unread: 0, members: 8, time: '11:04' },
+  { Icon: GraduationCap, unread: 0, members: 12, time: 'Hier' },
+  { Icon: FlaskConical, unread: 0, members: 4, time: 'Lun.' },
 ];
 
 /* ── 12 · Journal ────────────────────────────────────────────────────────── */
 
 const MOODS = [
-  { emoji: '😴', key: 'journal.moodTired', color: '#6b7280', count: 3 },
-  { emoji: '😐', key: 'journal.moodNeutral', color: '#F1C40F', count: 7 },
-  { emoji: '🙂', key: 'journal.moodGood', color: '#4A90D9', count: 14 },
-  { emoji: '🔥', key: 'journal.moodFire', color: '#E74C3C', count: 9 },
+  { Icon: Moon, key: 'journal.moodTired', color: '#6b7280', count: 3 },
+  { Icon: Meh, key: 'journal.moodNeutral', color: '#F1C40F', count: 7 },
+  { Icon: Smile, key: 'journal.moodGood', color: '#4A90D9', count: 14 },
+  { Icon: Flame, key: 'journal.moodFire', color: '#E74C3C', count: 9 },
 ];
+
+/** One mood drawn as the Journal page draws it (index into MOODS). */
+function MoodGlyph({ mood, size = 15 }) {
+  const m = MOODS[mood];
+  return <m.Icon size={size} color={m.color} aria-hidden="true" />;
+}
 
 export function ScreenJournal({ t }) {
   const subjects = subjectsOf(t);
@@ -1198,12 +1275,14 @@ export function ScreenJournal({ t }) {
         <div style={{ textAlign: 'center', padding: 10, background: 'var(--accent-subtle)',
           border: '1px solid var(--accent-glow)', borderRadius: 12 }}>
           <div style={{ fontSize: '1.4rem', fontWeight: 900, color: 'var(--xp-color)' }}>14</div>
-          <div style={{ fontSize: '.6rem', color: 'var(--text-muted)', marginTop: 2 }}>🔥 {t('journal.streakDays')}</div>
+          <div style={{ fontSize: '.6rem', color: 'var(--text-muted)', marginTop: 2 }}>
+            <IL icon={Flame} size={10} gap={3}>{t('journal.streakDays')}</IL>
+          </div>
         </div>
-        {MOODS.map(m => (
-          <div key={m.emoji} style={{ textAlign: 'center', padding: 10, background: `${m.color}10`,
+        {MOODS.map((m, i) => (
+          <div key={m.key} style={{ textAlign: 'center', padding: 10, background: `${m.color}10`,
             border: `1px solid ${m.color}25`, borderRadius: 12 }}>
-            <div style={{ fontSize: '1.1rem' }}>{m.emoji}</div>
+            <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 2 }}><MoodGlyph mood={i} size={18} /></div>
             <div style={{ fontSize: '1rem', fontWeight: 800, color: m.color }}>{m.count}</div>
             <div style={{ fontSize: '.55rem', color: 'var(--text-muted)' }}>{t(m.key)}</div>
           </div>
@@ -1211,7 +1290,7 @@ export function ScreenJournal({ t }) {
       </div>
 
       <Card pad="1.4rem">
-        <H2 style={{ margin: '0 0 14px' }}>✏️ {t('journal.newEntry')}</H2>
+        <H2 icon={Pencil} style={{ margin: '0 0 14px' }}>{t('journal.newEntry')}</H2>
         <div style={{ display: 'flex', gap: 8, marginBottom: 12, alignItems: 'center' }}>
           <div style={{ flex: 1, padding: '7px 10px', borderRadius: 8, border: '1px solid var(--border-strong)',
             background: 'var(--bg-input)', color: 'var(--text-primary)', fontSize: '.82rem' }}>
@@ -1219,11 +1298,11 @@ export function ScreenJournal({ t }) {
           </div>
           <div style={{ display: 'flex', gap: 4 }}>
             {MOODS.map((m, i) => (
-              <div key={m.emoji} style={{ width: 38, height: 38, borderRadius: 10,
+              <div key={m.key} style={{ width: 38, height: 38, borderRadius: 10,
                 border: `2px solid ${i === 2 ? m.color : 'var(--border)'}`,
-                background: i === 2 ? `${m.color}20` : 'transparent', fontSize: '1.1rem',
+                background: i === 2 ? `${m.color}20` : 'transparent',
                 display: 'flex', alignItems: 'center', justifyContent: 'center',
-                transform: i === 2 ? 'scale(1.15)' : 'none' }}>{m.emoji}</div>
+                transform: i === 2 ? 'scale(1.15)' : 'none' }}><MoodGlyph mood={i} size={18} /></div>
             ))}
           </div>
         </div>
@@ -1249,7 +1328,7 @@ export function ScreenJournal({ t }) {
               <span style={{ fontSize: '.64rem', color: 'var(--text-muted)' }}>
                 {['12 oct.', '11 oct.', '10 oct.'][i]} · {subjects[i % 5].name}
               </span>
-              <span style={{ fontSize: '.85rem' }}>{['🔥', '🙂', '😐'][i]}</span>
+              <span style={{ display: 'flex' }}><MoodGlyph mood={[3, 2, 1][i]} /></span>
             </div>
             <p style={{ fontSize: '.76rem', color: 'var(--text-secondary)', lineHeight: 1.5, margin: 0 }}>{text}</p>
           </motion.div>
@@ -1284,11 +1363,7 @@ export function ScreenWhoarewe({ t }) {
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 16 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, background: 'var(--bg-card)',
             border: '1px solid var(--border)', borderRadius: 20, padding: '7px 14px' }}>
-            <div style={{ display: 'flex', gap: 2 }}>
-              {[1, 2, 3, 4, 5].map(s => (
-                <span key={s} style={{ fontSize: '.95rem', filter: s <= 5 ? 'none' : 'grayscale(1) opacity(.3)' }}>⭐</span>
-              ))}
-            </div>
+            <StarRow value={5} size={15} />
             <span style={{ fontSize: '.85rem', fontWeight: 800, color: 'var(--text-primary)' }}>4.8</span>
             <span style={{ fontSize: '.7rem', color: 'var(--text-muted)' }}>· {t('whoarewe.reviewCount', { count: 27 })}</span>
           </div>
@@ -1299,7 +1374,7 @@ export function ScreenWhoarewe({ t }) {
       </div>
 
       <Card pad="1.4rem">
-        <H2 style={{ margin: '0 0 4px' }}>✨ {t('whoarewe.featuresTitle')}</H2>
+        <H2 icon={Sparkles} style={{ margin: '0 0 4px' }}>{t('whoarewe.featuresTitle')}</H2>
         <p style={{ fontSize: '.72rem', color: 'var(--text-muted)', margin: '0 0 14px' }}>{t('whoarewe.featuresSubtitle')}</p>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: 10 }}>
           {FEATURE_KEYS.map(([lk, dk], i) => (
@@ -1320,9 +1395,9 @@ export function ScreenWhoarewe({ t }) {
 /* ── 14 · Mode Étude ─────────────────────────────────────────────────────── */
 
 const SOUNDS = [
-  { emoji: '🔇', key: 'study.soundNone' }, { emoji: '🌧️', key: 'study.soundRain' },
-  { emoji: '🌊', key: 'study.soundWaves' }, { emoji: '🔥', key: 'study.soundFire' },
-  { emoji: '🌿', key: 'study.soundForest' }, { emoji: '🧠', key: 'study.soundAlpha' },
+  { Icon: VolumeX, key: 'study.soundNone' }, { Icon: CloudRain, key: 'study.soundRain' },
+  { Icon: Waves, key: 'study.soundWaves' }, { Icon: Flame, key: 'study.soundFire' },
+  { Icon: Trees, key: 'study.soundForest' }, { Icon: Brain, key: 'study.soundAlpha' },
 ];
 
 export function ScreenStudy({ t }) {
@@ -1356,7 +1431,8 @@ export function ScreenStudy({ t }) {
             ))}
             <span style={{ flex: 1, padding: '6px 0', borderRadius: 8, textAlign: 'center',
               border: '1px solid var(--border)', background: 'var(--bg-card)',
-              color: 'var(--text-muted)', fontSize: '.75rem' }}>⚙️</span>
+              color: 'var(--text-muted)', fontSize: '.75rem',
+              display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Settings size={13} aria-hidden="true" /></span>
           </div>
 
           <div style={{ position: 'relative', background: 'var(--bg-card)',
@@ -1389,7 +1465,10 @@ export function ScreenStudy({ t }) {
             <div style={{ display: 'flex', gap: 10, width: '100%' }}>
               <span style={{ flex: 1, padding: 13, borderRadius: 14, textAlign: 'center',
                 background: 'rgba(231,76,60,.7)', color: '#fff', fontSize: '.9rem', fontWeight: 800,
-                boxShadow: '0 4px 20px rgba(231,76,60,.25)' }}>⏸ {t('study.pause')}</span>
+                boxShadow: '0 4px 20px rgba(231,76,60,.25)',
+                display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 7 }}>
+                <Pause size={16} fill="currentColor" aria-hidden="true" /> {t('study.pause')}
+              </span>
               <span style={{ width: 46, height: 46, borderRadius: 14, border: '1px solid var(--border)',
                 background: 'var(--bg-card-hover)', color: 'var(--text-muted)', fontSize: '1.1rem',
                 display: 'flex', alignItems: 'center', justifyContent: 'center' }}>↺</span>
@@ -1398,7 +1477,7 @@ export function ScreenStudy({ t }) {
             <span style={{ width: '100%', padding: 9, borderRadius: 10, textAlign: 'center',
               border: '1px solid rgba(74,144,217,.2)', background: 'rgba(74,144,217,.02)',
               color: 'var(--accent)', opacity: .7, fontSize: '.78rem', letterSpacing: '.04em' }}>
-              🎯 {t('study.focusMode')}
+              <IL icon={Crosshair} size={14} gap={6}>{t('study.focusMode')}</IL>
             </span>
           </div>
         </div>
@@ -1434,14 +1513,14 @@ export function ScreenStudy({ t }) {
                   border: `1px solid ${i === 4 ? 'var(--accent)' : 'var(--border)'}`,
                   background: i === 4 ? 'var(--accent-subtle)' : 'var(--bg-card-hover)',
                   display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
-                  <span style={{ fontSize: '1.15rem', filter: i === 4 ? 'none' : 'grayscale(0.3) opacity(0.6)' }}>{s.emoji}</span>
+                  <s.Icon size={18} color={i === 4 ? 'var(--accent)' : 'var(--text-muted)'} aria-hidden="true" />
                   <span style={{ fontSize: '.6rem', fontWeight: i === 4 ? 600 : 400,
                     color: i === 4 ? 'var(--accent)' : 'var(--text-muted)' }}>{t(s.key)}</span>
                 </div>
               ))}
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <span style={{ fontSize: '.7rem' }}>🔈</span>
+              <Volume1 size={14} color="var(--text-muted)" aria-hidden="true" />
               <div style={{ flex: 1, position: 'relative', height: 18, display: 'flex', alignItems: 'center' }}>
                 <div style={{ position: 'absolute', left: 0, right: 0, height: 3, background: 'var(--border)', borderRadius: 4 }} />
                 <div style={{ position: 'absolute', left: 0, height: 3, background: 'var(--accent)', borderRadius: 4,

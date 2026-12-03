@@ -1,22 +1,26 @@
 /**
  * GroupSessionPanel — the live session UI inside a group.
  * --------------------------------------------------------------------------
- * Three pieces:
+ * The pieces:
  *   - <NewSessionModal>  : the host configures work / break / rounds + title
  *   - <GroupSessionBar>  : the sticky live bar above the conversation
  *   - <SessionSpotlight> : the floating reminder in the middle of the chat
- *   - <SessionFullscreen>: the immersive view, same dial as the study timer
+ *   - <SessionFocusView> : full screen, the solo timer's focus view
+ *   - <SessionFullscreen>: full screen, the classic view (dial, participants,
+ *                          host controls); the two switch into each other
  *
  * The countdown is derived from the session's absolute timestamps against the
  * shared server clock, so the number on screen is the same for everyone — no
  * counter is ever sent over the wire. See `lib/groupSession.js`.
  */
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
-import { Play, Pause, SkipForward, Square, Maximize2, Minimize2, LogOut, Users, X } from 'lucide-react';
+import { Play, Pause, SkipForward, Square, Maximize2, Minimize2, LogOut, Users, X, Focus } from 'lucide-react';
 import { Ring } from './Ring';
 import { Button } from './ui';
+import FocusFullscreen from './FocusFullscreen';
+import { isFullscreen } from '../lib/fullscreen';
 import { useTranslation } from '../i18n';
 import { fmtLeft } from '../focus/useGroupSession';
 import { SESSION_LIMITS, normalizeProgramme, totalMs } from '../lib/groupSession';
@@ -371,18 +375,71 @@ export function SessionSpotlight({ session, phase, round, leftMs, paused, joined
   );
 }
 
-// ── Immersive view ──────────────────────────────────────────────────────────
+// ── Immersive views ─────────────────────────────────────────────────────────
+// Two ways to show a session full screen, switchable at any time (the choice
+// is remembered on this device, see PageGroups): the focus view — the solo
+// timer's FocusFullscreen, nothing but the countdown — and the classic view,
+// with the dial, everyone in the session and the host's controls.
 
 /**
- * Full-screen countdown, mirroring the study timer's focus mode, with the
- * participant list underneath so the room still feels shared.
+ * The focus view of a session: the countdown fills the screen, its border
+ * the colour of the phase. Only the host can pause, resume or launch it;
+ * skip and end stay in the classic view (onSwitchView).
+ */
+export function SessionFocusView({
+  session, participants, phase, round, leftMs, phaseMs, paused, isHost,
+  onStart, onPause, onResume, onExit, onSwitchView,
+}) {
+  const { t } = useTranslation();
+  if (!session) return null;
+  const over = phase === 'done';
+  const waiting = phase === 'lobby';
+  const workSec = session.workMin * 60;
+  const status = waiting ? t('groups.sessionWaitingStart')
+    : over ? phaseLabel(phase, t)
+    : `${paused ? t('groups.sessionPausedBy') : phaseLabel(phase, t)} · ${t('groups.sessionRoundOf', { round, total: session.rounds })}`;
+  const toggle = !isHost || over ? null : waiting ? onStart : paused ? onResume : onPause;
+  return (
+    <FocusFullscreen
+      timeLeft={over ? 0 : waiting ? workSec : Math.ceil(leftMs / 1000)}
+      totalTime={waiting ? workSec : Math.round(phaseMs / 1000)}
+      running={!paused && !over && !waiting}
+      color={phaseColor(phase, false)}
+      subject={{ name: session.title || t('groups.sessionLive'), color: phaseColor(phase, paused) }}
+      detail={`${status} · ${t('groups.sessionInFocus', { count: Object.keys(participants || {}).length })}`}
+      onToggle={toggle} toggleLabel={waiting ? t('groups.sessionLaunch') : undefined}
+      onExit={onExit} onSwitchView={onSwitchView} switchLabel={t('groups.sessionViewClassic')}
+      label={t('groups.sessionFullscreen')} zIndex={4000} />
+  );
+}
+
+/**
+ * The classic view: full-screen countdown on the study timer's dial, with the
+ * participant list underneath so the room still feels shared. Leaving the
+ * browser's full screen (Esc, back gesture) closes it, like the focus view.
  */
 export function SessionFullscreen({
   session, participants, phase, round, leftMs, remainingPct, paused, isHost, ringStyle,
-  myFocusMs, onExit, onStart, onPause, onResume, onSkip, onEnd,
+  myFocusMs, onExit, onStart, onPause, onResume, onSkip, onEnd, onSwitchView,
 }) {
   const { t } = useTranslation();
   const [size] = useState(computeFocusSize);
+  const exitRef = useRef(onExit);
+  useEffect(() => { exitRef.current = onExit; });
+  useEffect(() => {
+    let wasFull = isFullscreen();
+    function onChange() {
+      const full = isFullscreen();
+      if (wasFull && !full) exitRef.current();
+      wasFull = full;
+    }
+    document.addEventListener('fullscreenchange', onChange);
+    document.addEventListener('webkitfullscreenchange', onChange);
+    return () => {
+      document.removeEventListener('fullscreenchange', onChange);
+      document.removeEventListener('webkitfullscreenchange', onChange);
+    };
+  }, []);
   if (!session) return null;
 
   const color = phaseColor(phase, paused);
@@ -430,6 +487,7 @@ export function SessionFullscreen({
         {isHost && !over && !waiting && (
           <HostControls paused={paused} onPause={onPause} onResume={onResume} onSkip={onSkip} onEnd={onEnd} size="md" />
         )}
+        {onSwitchView && <Button size="md" icon={Focus} onClick={onSwitchView}>{t('groups.sessionViewFocus')}</Button>}
         <Button size="md" icon={Minimize2} onClick={onExit}>{t('groups.sessionExitFullscreen')}</Button>
       </div>
     </motion.div>

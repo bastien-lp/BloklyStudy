@@ -1,10 +1,16 @@
 import { useLayoutEffect, useEffect, useMemo, useRef, useState } from 'react';
 import { gsap } from 'gsap';
+import { Pencil, Trash2 } from 'lucide-react';
+import { useTranslation } from '../i18n';
 import './Masonry.css';
+
+/** The small square action buttons on a card, centred on their icon. */
+const ACTION_BTN = { width: 24, height: 24, padding: 0, borderRadius: 6, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' };
 
 const statusColor = ok => ok===true?'#27AE60':ok===false?'#E74C3C':'var(--border-strong)';
 
 export default function FlashcardMasonry({ cards, onEdit, onDelete }) {
+  const { t } = useTranslation();
   const containerRef = useRef(null);
   const [cols, setCols] = useState(3);
   const [width, setWidth] = useState(0);
@@ -60,10 +66,14 @@ export default function FlashcardMasonry({ cards, onEdit, onDelete }) {
         <div key={item.i} data-fcid={item.i} className="masonry-item" style={{ position:'absolute', padding:6 }}>
           <div className="masonry-card" style={{ borderLeft:`3px solid ${statusColor(item.ok)}`, height:'100%' }}>
             <div className="card-actions">
-              <button onClick={e=>{e.stopPropagation();onEdit(item)}}
-                style={{ width:24,height:24,borderRadius:6,border:'1px solid var(--border)',background:'var(--bg-input)',color:'var(--text-secondary)',fontSize:'.7rem',cursor:'pointer' }}>✏️</button>
-              <button onClick={e=>{e.stopPropagation();onDelete(item.i)}}
-                style={{ width:24,height:24,borderRadius:6,border:'1px solid rgba(231,76,60,.2)',background:'rgba(231,76,60,.08)',color:'#E74C3C',fontSize:'.7rem',cursor:'pointer' }}>🗑</button>
+              <button onClick={e=>{e.stopPropagation();onEdit(item)}} aria-label={t('common.edit')} title={t('common.edit')}
+                style={{ ...ACTION_BTN, border:'1px solid var(--border)', background:'var(--bg-input)', color:'var(--text-secondary)' }}>
+                <Pencil size={12} strokeWidth={2.2} />
+              </button>
+              <button onClick={e=>{e.stopPropagation();onDelete(item.i)}} aria-label={t('common.delete')} title={t('common.delete')}
+                style={{ ...ACTION_BTN, border:'1px solid rgba(231,76,60,.2)', background:'rgba(231,76,60,.08)', color:'#E74C3C' }}>
+                <Trash2 size={12} strokeWidth={2.2} />
+              </button>
             </div>
             <div style={{ width:8,height:8,borderRadius:'50%',background:statusColor(item.ok),alignSelf:'flex-end',flexShrink:0 }} />
             <div className="card-question">{item.q}</div>

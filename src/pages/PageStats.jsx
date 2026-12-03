@@ -23,7 +23,8 @@ import { db } from '../firebase/config';
 import UserProfileModal from '../components/UserProfileModal';
 import { BADGES } from '../data/badges';
 import { useTranslation } from '../i18n';
-import { Zap, Crown, Medal } from 'lucide-react';
+import { Zap, Crown, Medal, Trophy } from 'lucide-react';
+import BadgeIcon from '../components/BadgeIcon';
 import { GuidedTour, useGuidedTour, TourButton } from '../components/GuidedTour';
 import { dayKey, weekKey } from '../lib/dayKeys';
 import { reportSaveError } from '../lib/notify';
@@ -407,7 +408,9 @@ function BadgesSection({ earnedBadges = [] }) {
                 background: isEarned ? 'rgba(87,255,43,.06)' : 'var(--bg-card)',
                 border: isEarned ? '1px solid rgba(87,255,43,.2)' : '1px solid var(--border)',
                 opacity: isEarned ? 1 : .45 }}>
-              <div style={{ fontSize: '1.4rem', marginBottom: 4 }}>{isEarned ? b.ico : '🔒'}</div>
+              <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 6 }}>
+                <BadgeIcon id={b.id} size={36} locked={!isEarned} />
+              </div>
               <div style={{ fontSize: '.58rem', color: isEarned ? 'var(--text-primary)' : 'var(--text-muted)',
                 fontWeight: isEarned ? 600 : 400, lineHeight: 1.2 }}>{t('badges.' + b.id + '_name')}</div>
               {b.xp > 0 && isEarned && <div style={{ fontSize: '.52rem', color: 'var(--xp-color)', marginTop: 2 }}>+{b.xp} XP</div>}
@@ -436,7 +439,9 @@ function BadgesSection({ earnedBadges = [] }) {
                 style={{ background: 'var(--bg-modal)', border: `1px solid ${earnedSet.has(active) ? 'rgba(87,255,43,.3)' : 'var(--border-strong)'}`,
                   borderRadius: 24, padding: '2.5rem', width: 280, maxWidth: '90vw', boxSizing: 'border-box', textAlign: 'center', pointerEvents: 'auto',
                   boxShadow: earnedSet.has(active) ? '0 0 40px var(--accent-glow)' : 'var(--card-shadow)' }}>
-                <div style={{ fontSize: '3.5rem', marginBottom: 12 }}>{earnedSet.has(active) ? activeBadge.ico : '🔒'}</div>
+                <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 14 }}>
+                  <BadgeIcon id={activeBadge.id} size={76} locked={!earnedSet.has(active)} />
+                </div>
                 <div style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--text-primary)', marginBottom: 8 }}>{t('badges.' + activeBadge.id + '_name')}</div>
                 <div style={{ fontSize: '.82rem', color: 'var(--text-secondary)', lineHeight: 1.5, marginBottom: 12 }}>{t('badges.' + activeBadge.id + '_desc')}</div>
                 {activeBadge.xp > 0 && earnedSet.has(active) && (
@@ -504,7 +509,9 @@ export default function PageStats({ user, onOpenConv }) {
 
       {/* ── Badges ── */}
       <section data-tour="tour-stats-badges" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 16, padding: '1.5rem' }}>
-        <h2 style={{ fontSize: '.9rem', fontWeight: 700, color: 'var(--text-primary)', margin: '0 0 6px' }}>🏆 {t('stats.badgesTitle')}</h2>
+        <h2 style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: '.9rem', fontWeight: 700, color: 'var(--text-primary)', margin: '0 0 6px' }}>
+          <Trophy size={16} strokeWidth={2.2} color="var(--accent)" aria-hidden="true" /> {t('stats.badgesTitle')}
+        </h2>
         <p style={{ fontSize: '.72rem', color: 'var(--text-muted)', margin: '0 0 14px' }}>{t('stats.badgeHint')}</p>
         <BadgesSection earnedBadges={earnedBadges} />
       </section>

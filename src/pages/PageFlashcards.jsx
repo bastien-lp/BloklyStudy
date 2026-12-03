@@ -39,7 +39,14 @@ import { useTranslation } from '../i18n';
 import { useFeature } from '../lib/appConfig';
 import { GuidedTour, useGuidedTour, TourButton } from '../components/GuidedTour';
 import { reportSaveError } from '../lib/notify';
-import { Sparkles, X } from 'lucide-react';
+import {
+  Sparkles, X, Pencil, Layers, Download, Send, Copy, Check, Search, Heart, Eye, Trash2, Repeat,
+  BookOpen, Globe, Link2, Lock, Plus,
+} from 'lucide-react';
+import { EmptyState } from '../components/ui';
+
+/** Icon + text on one line, for buttons and titles that used to lead with an emoji. */
+const WITH_ICON = { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6 };
 import {
   generateAiFlashcards, isAiFlashcardsAvailable,
   AI_MIN_TEXT_CHARS, AI_MAX_TEXT_CHARS, AI_CARD_COUNTS,
@@ -131,14 +138,17 @@ function CardModal({ user, card, subjects, currentSubjId, currentChapIdx, onSave
       <motion.div initial={{ scale: .92, y: 20 }} animate={{ scale: 1, y: 0 }}
         style={{ background: 'var(--bg-modal)', border: '1px solid var(--border-strong)', borderRadius: 20, padding: '1.5rem', width: 440, maxWidth: '100%', display: 'flex', flexDirection: 'column', gap: 14 }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <h3 style={{ color: 'var(--text-primary)', fontWeight: 800, fontSize: '1rem', margin: 0 }}>{card ? `✏️ ${t('common.edit')}` : `🃏 ${t('flashcards.addCards')}`}</h3>
+          <h3 style={{ ...WITH_ICON, gap: 8, color: 'var(--text-primary)', fontWeight: 800, fontSize: '1rem', margin: 0 }}>
+            {card ? <Pencil size={16} strokeWidth={2.2} color="var(--accent)" /> : <Layers size={16} strokeWidth={2.2} color="var(--accent)" />}
+            {card ? t('common.edit') : t('flashcards.addCards')}
+          </h3>
           <button aria-label="Fermer" onClick={onClose} style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', fontSize: '1.3rem', cursor: 'pointer' }}>×</button>
         </div>
         {!card && (
           <div style={{ display: 'flex', gap: 6, background: 'var(--bg-card)', padding: 4, borderRadius: 10 }}>
             {[
-              { v: 'manual', l: `✏️ ${t('flashcards.manual')}` },
-              { v: 'import', l: `📥 ${t('flashcards.import')}` },
+              { v: 'manual', l: t('flashcards.manual'), icon: Pencil },
+              { v: 'import', l: t('flashcards.import'), icon: Download },
               ...(isAiFlashcardsAvailable() ? [{ v: 'ai', l: t('flashcards.aiTab'), icon: Sparkles }] : []),
             ].map(m => (
               <button key={m.v} onClick={() => setMode(m.v)}
@@ -234,8 +244,9 @@ function CardModal({ user, card, subjects, currentSubjId, currentChapIdx, onSave
         <div style={{ display: 'flex', gap: 8 }}>
           <button onClick={onClose} style={{ flex: 1, padding: '10px', borderRadius: 10, border: '1px solid var(--border)', background: 'transparent', color: 'var(--text-muted)', fontSize: '.83rem', cursor: 'pointer' }}>{t('common.cancel')}</button>
           <motion.button whileHover={{ scale: 1.02 }} whileTap={{ scale: .98 }} onClick={handleSave}
-            style={{ flex: 2, padding: '10px', borderRadius: 10, border: 'none', background: 'linear-gradient(135deg,#4A90D9,#6366f1)', color: '#fff', fontSize: '.83rem', fontWeight: 700, cursor: 'pointer' }}>
-            {mode === 'ai' ? t('flashcards.aiAddBtn', { count: aiCards.length }) : importMode ? `📥 ${t('flashcards.importBtn')}` : card ? `✓ ${t('common.save')}` : `+ ${t('flashcards.addBtn')}`}
+            style={{ ...WITH_ICON, flex: 2, padding: '10px', borderRadius: 10, border: 'none', background: 'linear-gradient(135deg,#4A90D9,#6366f1)', color: '#fff', fontSize: '.83rem', fontWeight: 700, cursor: 'pointer' }}>
+            {mode !== 'ai' && (importMode ? <Download size={14} strokeWidth={2.4} /> : card ? <Check size={14} strokeWidth={2.6} /> : <Plus size={14} strokeWidth={2.6} />)}
+            {mode === 'ai' ? t('flashcards.aiAddBtn', { count: aiCards.length }) : importMode ? t('flashcards.importBtn') : card ? t('common.save') : t('flashcards.addBtn')}
           </motion.button>
         </div>
       </motion.div>
@@ -282,7 +293,9 @@ function PublishModal({ deck, author, user, onClose }) {
       <motion.div initial={{ scale: .92, y: 20 }} animate={{ scale: 1, y: 0 }}
         style={{ background: 'var(--bg-modal)', border: '1px solid var(--border-strong)', borderRadius: 20, padding: '1.6rem', width: 400, maxWidth: '100%', display: 'flex', flexDirection: 'column', gap: 12 }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <h3 style={{ color: 'var(--text-primary)', fontWeight: 800, margin: 0 }}>🚀 {t('flashcards.publishTitle')}</h3>
+          <h3 style={{ ...WITH_ICON, gap: 8, color: 'var(--text-primary)', fontWeight: 800, margin: 0 }}>
+            <Send size={16} strokeWidth={2.2} color="var(--accent)" /> {t('flashcards.publishTitle')}
+          </h3>
           <button aria-label="Fermer" onClick={onClose} style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', fontSize: '1.3rem', cursor: 'pointer' }}>×</button>
         </div>
 
@@ -299,12 +312,14 @@ function PublishModal({ deck, author, user, onClose }) {
             <div>
               <label style={{ fontSize: '.68rem', color: 'var(--text-muted)', display: 'block', marginBottom: 5 }}>{t('flashcards.visibility')}</label>
               <div style={{ display: 'flex', gap: 6 }}>
-                {[{ v: true, l: t('flashcards.visPublic') }, { v: false, l: t('flashcards.visCode') }].map(o => (
+                {[{ v: true, l: t('flashcards.visPublic'), Icon: Globe }, { v: false, l: t('flashcards.visCode'), Icon: Lock }].map(o => (
                   <button key={String(o.v)} onClick={() => setPublic(o.v)}
-                    style={{ flex: 1, padding: '8px', borderRadius: 9, cursor: 'pointer', fontSize: '.76rem', fontWeight: 600,
+                    style={{ ...WITH_ICON, flex: 1, padding: '8px', borderRadius: 9, cursor: 'pointer', fontSize: '.76rem', fontWeight: 600,
                       border: `1px solid ${isPublic === o.v ? 'var(--accent)' : 'var(--border)'}`,
                       background: isPublic === o.v ? 'var(--accent-subtle)' : 'var(--bg-card)',
-                      color: isPublic === o.v ? 'var(--accent)' : 'var(--text-muted)' }}>{o.l}</button>
+                      color: isPublic === o.v ? 'var(--accent)' : 'var(--text-muted)' }}>
+                    <o.Icon size={13} strokeWidth={2.2} /> {o.l}
+                  </button>
                 ))}
               </div>
             </div>
@@ -316,13 +331,16 @@ function PublishModal({ deck, author, user, onClose }) {
           </>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12, alignItems: 'center', textAlign: 'center' }}>
-            <div style={{ fontSize: '.82rem', color: '#27AE60', fontWeight: 700 }}>✓ {t('flashcards.published')}</div>
+            <div style={{ ...WITH_ICON, fontSize: '.82rem', color: '#27AE60', fontWeight: 700 }}>
+              <Check size={15} strokeWidth={2.6} /> {t('flashcards.published')}
+            </div>
             <div style={{ width: '100%', padding: '16px', borderRadius: 14, background: 'rgba(74,144,217,.1)', border: '1px solid rgba(74,144,217,.3)' }}>
               <div style={{ fontSize: '2rem', fontWeight: 900, color: '#4A90D9', letterSpacing: '.2em', fontFamily: 'monospace' }}>{code}</div>
               <div style={{ fontSize: '.65rem', color: 'var(--text-muted)', marginTop: 4 }}>{t('flashcards.shareCode')}</div>
             </div>
-            <button onClick={copy} style={{ width: '100%', padding: '10px', borderRadius: 10, border: `1px solid ${copied ? 'rgba(39,174,96,.3)' : 'var(--border)'}`, background: copied ? 'rgba(39,174,96,.15)' : 'var(--bg-card)', color: copied ? '#27AE60' : 'var(--text-secondary)', cursor: 'pointer', fontWeight: 600 }}>
-              {copied ? `✓ ${t('flashcards.copied')}` : `📋 ${t('flashcards.copyCode')}`}
+            <button onClick={copy} style={{ ...WITH_ICON, width: '100%', padding: '10px', borderRadius: 10, border: `1px solid ${copied ? 'rgba(39,174,96,.3)' : 'var(--border)'}`, background: copied ? 'rgba(39,174,96,.15)' : 'var(--bg-card)', color: copied ? '#27AE60' : 'var(--text-secondary)', cursor: 'pointer', fontWeight: 600 }}>
+              {copied ? <Check size={14} strokeWidth={2.6} /> : <Copy size={14} strokeWidth={2.2} />}
+              {copied ? t('flashcards.copied') : t('flashcards.copyCode')}
             </button>
           </div>
         )}
@@ -346,7 +364,9 @@ function ImportDestModal({ deck, subjects, onConfirm, onClose }) {
       onClick={e => e.target === e.currentTarget && onClose()}>
       <motion.div initial={{ scale: .92, y: 20 }} animate={{ scale: 1, y: 0 }}
         style={{ background: 'var(--bg-modal)', border: '1px solid var(--border-strong)', borderRadius: 20, padding: '1.6rem', width: 380, maxWidth: '100%', display: 'flex', flexDirection: 'column', gap: 12 }}>
-        <h3 style={{ color: 'var(--text-primary)', fontWeight: 800, margin: 0 }}>📥 {t('flashcards.importBtn')} · {deck.title}</h3>
+        <h3 style={{ ...WITH_ICON, gap: 8, justifyContent: 'flex-start', color: 'var(--text-primary)', fontWeight: 800, margin: 0 }}>
+          <Download size={16} strokeWidth={2.2} color="var(--accent)" style={{ flexShrink: 0 }} /> {t('flashcards.importBtn')} · {deck.title}
+        </h3>
         <p style={{ fontSize: '.72rem', color: 'var(--text-muted)', margin: 0 }}>{t('flashcards.importDestHint')}</p>
         {subjects.length === 0 ? (
           <div style={{ fontSize: '.8rem', color: 'var(--text-muted)' }}>{t('flashcards.noSubjectsDeck')}</div>
@@ -433,8 +453,12 @@ function HubView({ onImport, likedDecks, onToggleLike, myUid }) {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
       {/* Search + code import */}
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-        <input value={search} onChange={e => setSearch(e.target.value)} placeholder={`🔍 ${t('common.search')}`}
-          style={{ flex: 2, minWidth: 140, padding: '9px 12px', borderRadius: 10, border: '1px solid var(--border-strong)', background: 'var(--bg-input)', color: 'var(--text-primary)', fontSize: '.83rem' }} />
+        <div style={{ flex: 2, minWidth: 140, position: 'relative', display: 'flex' }}>
+          <Search size={14} strokeWidth={2.2} color="var(--text-muted)" aria-hidden="true"
+            style={{ position: 'absolute', left: 11, top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none' }} />
+          <input value={search} onChange={e => setSearch(e.target.value)} placeholder={t('common.search')} aria-label={t('common.search')}
+            style={{ flex: 1, minWidth: 0, padding: '9px 12px 9px 32px', borderRadius: 10, border: '1px solid var(--border-strong)', background: 'var(--bg-input)', color: 'var(--text-primary)', fontSize: '.83rem' }} />
+        </div>
         <input value={code} onChange={e => setCode(e.target.value)} onKeyDown={e => e.key === 'Enter' && importByCode()} placeholder={t('flashcards.codePlaceholder')}
           style={{ flex: 1, minWidth: 120, padding: '9px 12px', borderRadius: 10, border: '1px solid var(--border-strong)', background: 'var(--bg-input)', color: 'var(--text-primary)', fontSize: '.83rem' }} />
         <button onClick={importByCode} style={{ padding: '9px 16px', borderRadius: 10, border: 'none', background: '#4A90D9', color: '#fff', fontWeight: 700, cursor: 'pointer', fontSize: '.83rem' }}>{t('flashcards.importBtn')}</button>
@@ -500,18 +524,18 @@ function HubView({ onImport, likedDecks, onToggleLike, myUid }) {
                     <button onClick={() => like(deck)}
                       style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '6px 10px', borderRadius: 9, cursor: 'pointer', fontSize: '.72rem', fontWeight: 700,
                         border: `1px solid ${liked ? '#E74C3C' : 'var(--border)'}`, background: liked ? 'rgba(231,76,60,.12)' : 'transparent', color: liked ? '#E74C3C' : 'var(--text-muted)' }}>
-                      {liked ? '❤️' : '🤍'} {deck.likes || 0}
+                      <Heart size={13} strokeWidth={2.2} fill={liked ? 'currentColor' : 'none'} /> {deck.likes || 0}
                     </button>
                     {deck.cards?.length > 0 && (
                       <button onClick={() => setPreview(preview === deck.id ? null : deck.id)}
-                        style={{ padding: '6px 10px', borderRadius: 9, cursor: 'pointer', fontSize: '.72rem', border: '1px solid var(--border)', background: 'transparent', color: 'var(--text-muted)' }}>
-                        👁 {t('flashcards.preview')}
+                        style={{ ...WITH_ICON, gap: 5, padding: '6px 10px', borderRadius: 9, cursor: 'pointer', fontSize: '.72rem', border: '1px solid var(--border)', background: 'transparent', color: 'var(--text-muted)' }}>
+                        <Eye size={13} strokeWidth={2.2} /> {t('flashcards.preview')}
                       </button>
                     )}
                     {deck.authorId === myUid && (
-                      <button onClick={() => setConfirmDel(deck.id)} title={t('flashcards.unpublish')}
-                        style={{ padding: '6px 10px', borderRadius: 9, cursor: 'pointer', fontSize: '.72rem', border: '1px solid rgba(231,76,60,.25)', background: 'rgba(231,76,60,.08)', color: '#E74C3C' }}>
-                        🗑
+                      <button onClick={() => setConfirmDel(deck.id)} title={t('flashcards.unpublish')} aria-label={t('flashcards.unpublish')}
+                        style={{ ...WITH_ICON, padding: '6px 10px', borderRadius: 9, cursor: 'pointer', fontSize: '.72rem', border: '1px solid rgba(231,76,60,.25)', background: 'rgba(231,76,60,.08)', color: '#E74C3C' }}>
+                        <Trash2 size={13} strokeWidth={2.2} />
                       </button>
                     )}
                     <button onClick={() => onImport(deck)}
@@ -773,23 +797,26 @@ export default function PageFlashcards({ user }) {
               padding: '10px 20px', borderRadius: 16, background: 'var(--bg-modal)', border: '1px solid var(--accent-glow)',
               color: 'var(--text-primary)', fontSize: '.82rem', fontWeight: 600, boxShadow: '0 8px 32px rgba(0,0,0,.3)',
               display: 'flex', alignItems: 'center', gap: 8 }}>
-            🔁 {t('flashcards.scheduledReview')}
+            <Repeat size={15} strokeWidth={2.2} color="var(--accent)" /> {t('flashcards.scheduledReview')}
           </motion.div>
         )}
       </AnimatePresence>
 
       {/* Header + tabs */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-        <h1 style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--text-primary)', margin: 0 }}>🃏 {t('flashcards.title')}</h1>
+        <h1 style={{ ...WITH_ICON, gap: 8, fontSize: '1.1rem', fontWeight: 800, color: 'var(--text-primary)', margin: 0 }}>
+          <Layers size={19} strokeWidth={2.2} color="var(--accent)" /> {t('flashcards.title')}
+        </h1>
       </div>
       <TourButton onClick={tour.start} label={t('common.guidedTour')} />
 
       <div data-tour="tour-flash-tabs" style={{ display: 'flex', gap: 4, background: 'var(--bg-card)', padding: 4, borderRadius: 12, alignSelf: 'flex-start' }}>
-        {[{ v: 'mine', l: `📚 ${t('flashcards.myCards')}` }, ...(hubOpen ? [{ v: 'hub', l: `🌍 ${t('flashcards.community')}` }] : [])].map(tb => (
+        {[{ v: 'mine', l: t('flashcards.myCards'), Icon: BookOpen }, ...(hubOpen ? [{ v: 'hub', l: t('flashcards.community'), Icon: Globe }] : [])].map(tb => (
           <button key={tb.v} onClick={() => { setTab(tb.v); setView('grid'); }}
-            style={{ padding: '7px 16px', borderRadius: 9, border: 'none', cursor: 'pointer', fontSize: '.82rem', fontWeight: 700,
+            style={{ ...WITH_ICON, padding: '7px 16px', borderRadius: 9, border: 'none', cursor: 'pointer', fontSize: '.82rem', fontWeight: 700,
               background: tab === tb.v ? 'var(--accent-subtle)' : 'transparent',
               color: tab === tb.v ? 'var(--accent)' : 'var(--text-muted)', transition: 'all .15s' }}>
+            <tb.Icon size={14} strokeWidth={2.2} />
             {tb.l}
           </button>
         ))}
@@ -884,7 +911,9 @@ export default function PageFlashcards({ user }) {
                 <motion.button whileHover={{ scale: 1.03 }} whileTap={{ scale: .97 }} onClick={() => setShowCardModal(true)}
                   style={{ padding: '8px 14px', borderRadius: 9, border: 'none', background: 'var(--accent)', color: 'var(--bg-base)', fontSize: '.8rem', fontWeight: 700, cursor: 'pointer' }}>+ {t('flashcards.card')}</motion.button>
                 <motion.button whileHover={{ scale: 1.03 }} whileTap={{ scale: .97 }} onClick={() => setShowShare(true)}
-                  style={{ padding: '8px 12px', borderRadius: 9, border: '1px solid var(--border)', background: 'var(--bg-card)', color: 'var(--text-secondary)', fontSize: '.8rem', cursor: 'pointer' }}>🔗 {t('flashcards.share')}</motion.button>
+                  style={{ ...WITH_ICON, padding: '8px 12px', borderRadius: 9, border: '1px solid var(--border)', background: 'var(--bg-card)', color: 'var(--text-secondary)', fontSize: '.8rem', cursor: 'pointer' }}>
+                  <Link2 size={14} strokeWidth={2.2} /> {t('flashcards.share')}
+                </motion.button>
               </div>
 
               {/* Review type: flashcards or multiple-choice questions */}
@@ -912,7 +941,9 @@ export default function PageFlashcards({ user }) {
               {/* Unified review bar */}
               {openCards.length > 0 && (
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 12px', borderRadius: 12, background: 'rgba(39,174,96,.08)', border: '1px solid rgba(39,174,96,.2)', flexWrap: 'wrap' }}>
-                  <span style={{ fontSize: '.82rem', fontWeight: 700, color: '#27AE60', display: 'flex', alignItems: 'center', gap: 6 }}>🎴 {t('flashcards.review')}</span>
+                  <span style={{ fontSize: '.82rem', fontWeight: 700, color: '#27AE60', display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <Layers size={15} strokeWidth={2.2} /> {t('flashcards.review')}
+                  </span>
                   <div style={{ display: 'flex', gap: 6, marginLeft: 'auto', flexWrap: 'wrap' }}>
                     <motion.button whileHover={{ scale: 1.04 }} whileTap={{ scale: .96 }} onClick={() => startQuiz('all')}
                       style={{ padding: '7px 14px', borderRadius: 9, border: 'none', background: '#27AE60', color: '#fff', fontSize: '.78rem', fontWeight: 700, cursor: 'pointer' }}>
@@ -930,13 +961,14 @@ export default function PageFlashcards({ user }) {
 
               {/* Cards */}
               {openCards.length === 0 ? (
-                <div style={{ textAlign: 'center', padding: '4rem 2rem', color: 'var(--text-muted)', background: 'var(--bg-card)', border: '1px dashed var(--border)', borderRadius: 16 }}>
-                  <div style={{ fontSize: '3rem', marginBottom: 12 }}>🃏</div>
-                  <div style={{ marginBottom: 16 }}>{t('flashcards.emptyChapter')}</div>
-                  <button onClick={() => setShowCardModal(true)}
-                    style={{ padding: '10px 24px', borderRadius: 10, border: 'none', background: '#4A90D9', color: '#fff', fontWeight: 700, cursor: 'pointer' }}>
-                    + {t('flashcards.addCards')}
-                  </button>
+                <div style={{ background: 'var(--bg-card)', borderRadius: 16 }}>
+                  <EmptyState icon={Layers} description={t('flashcards.emptyChapter')}
+                    action={(
+                      <button onClick={() => setShowCardModal(true)}
+                        style={{ ...WITH_ICON, padding: '10px 24px', borderRadius: 10, border: 'none', background: '#4A90D9', color: '#fff', fontWeight: 700, cursor: 'pointer' }}>
+                        <Plus size={15} strokeWidth={2.4} /> {t('flashcards.addCards')}
+                      </button>
+                    )} />
                 </div>
               ) : (
                 <FlashcardMasonry

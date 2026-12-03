@@ -12,6 +12,10 @@
  *
  * Clicking a day opens the panel on the right, which is where the full detail
  * and the actions live.
+ *
+ * The month shown is driven by the planner's toolbar (`monthOff`, months from
+ * the current one): the view has no navigation of its own, so the week and
+ * month views share one set of arrows and one "Today" button.
  */
 
 import { useState, useMemo } from 'react';
@@ -63,9 +67,8 @@ function Entry({ color, time, label, done, dashed, title }) {
   );
 }
 
-export default function MonthView({ blocks, subjects, onAddBlock, onToggleBlock, onDeleteBlock, externalEvents = [], calendarColorOf = () => DEFAULT_CALENDAR_COLOR }) {
+export default function MonthView({ blocks, subjects, monthOff = 0, onAddBlock, onToggleBlock, onDeleteBlock, externalEvents = [], calendarColorOf = () => DEFAULT_CALENDAR_COLOR }) {
   const { t, lang, formatDate } = useTranslation();
-  const [monthOff, setMonthOff] = useState(0);
   const [selectedDay, setSelectedDay] = useState(null);
 
   const today = useMemo(() => { const d=new Date(); d.setHours(0,0,0,0); return d; }, []);
@@ -158,38 +161,6 @@ export default function MonthView({ blocks, subjects, onAddBlock, onToggleBlock,
           .month-day { height: 92px !important; }
         }
       `}</style>
-
-      {/* Header mois */}
-      <div style={{ display:'flex', alignItems:'center', justifyContent:'center', gap:10 }}>
-        <motion.button whileHover={{scale:1.05}} whileTap={{scale:.95}}
-          onClick={()=>setMonthOff(m=>m-1)}
-          style={{ width:32,height:32,borderRadius:9,border:'1px solid var(--border)',
-            background:'var(--bg-card)',color:'var(--text-secondary)',cursor:'pointer',
-            display:'flex',alignItems:'center',justifyContent:'center' }}>←</motion.button>
-
-        <div style={{ padding:'6px 20px',borderRadius:10,background:'var(--bg-card)',
-          border:'1px solid var(--border)',minWidth:180,textAlign:'center' }}>
-          <span style={{ fontSize:'.88rem',fontWeight:700,color:'var(--text-primary)',textTransform:'capitalize' }}>
-            {formatDate(monthStart, { month: 'long', year: 'numeric' })}
-          </span>
-        </div>
-
-        <motion.button whileHover={{scale:1.05}} whileTap={{scale:.95}}
-          onClick={()=>setMonthOff(m=>m+1)}
-          style={{ width:32,height:32,borderRadius:9,border:'1px solid var(--border)',
-            background:'var(--bg-card)',color:'var(--text-secondary)',cursor:'pointer',
-            display:'flex',alignItems:'center',justifyContent:'center' }}>→</motion.button>
-
-        <motion.button whileHover={{scale:1.03}} whileTap={{scale:.97}}
-          onClick={()=>setMonthOff(0)}
-          style={{ padding:'6px 12px',borderRadius:9,
-            border:`1px solid ${monthOff===0?'rgba(74,144,217,.4)':'rgba(74,144,217,.2)'}`,
-            background:monthOff===0?'rgba(74,144,217,.15)':'rgba(74,144,217,.06)',
-            color:monthOff===0?'#93c5fd':'rgba(74,144,217,.7)',
-            fontSize:'.75rem',cursor:'pointer',fontWeight:600 }}>
-          📍 {t('common.today')}
-        </motion.button>
-      </div>
 
       <div className="month-layout" style={{ gridTemplateColumns: selectedDay ? '1fr 280px' : '1fr' }}>
 

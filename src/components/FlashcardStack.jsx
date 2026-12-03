@@ -1,6 +1,10 @@
 import { useState } from 'react';
 import { motion, useMotionValue, useTransform, AnimatePresence } from 'motion/react';
+import { CircleHelp, Lightbulb, Pointer, Trophy, TrendingUp, BookOpen, CircleCheck, CircleX } from 'lucide-react';
 import { useTranslation } from '../i18n';
+
+/** Icon + text on one line inside the small labels of a card. */
+const WITH_ICON = { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 5 };
 
 
 function SwipeCard({ card, onSwipe, isTop }) {
@@ -63,15 +67,17 @@ function SwipeCard({ card, onSwipe, isTop }) {
               border:'1px solid var(--border-strong)', borderRadius:24,
               display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center',
               padding:'2rem', boxShadow:'0 4px 24px rgba(0,0,0,.15)' }}>
-              <div style={{ fontSize:'.6rem', fontWeight:700, color:'var(--text-muted)',
+              <div style={{ ...WITH_ICON, fontSize:'.6rem', fontWeight:700, color:'var(--text-muted)',
                 letterSpacing:'.12em', textTransform:'uppercase', marginBottom:16,
-                background:'var(--bg-input)', padding:'4px 12px', borderRadius:20 }}>❓ {t('flashcards.question')}</div>
+                background:'var(--bg-input)', padding:'4px 12px', borderRadius:20 }}>
+                <CircleHelp size={12} strokeWidth={2.4} /> {t('flashcards.question')}
+              </div>
               <div style={{ fontSize:'clamp(1rem,4vw,1.25rem)', fontWeight:700, color:'var(--text-primary)',
                 textAlign:'center', lineHeight:1.5, overflowY:'auto', maxHeight:160 }}>{card.q}</div>
               {isTop && (
                 <div style={{ position:'absolute', bottom:16, fontSize:'.62rem', color:'var(--text-muted)',
                   display:'flex', alignItems:'center', gap:4 }}>
-                  <span>👆</span> {t('flashcards.tapToFlip')}
+                  <Pointer size={12} strokeWidth={2.2} aria-hidden="true" /> {t('flashcards.tapToFlip')}
                 </div>
               )}
             </div>
@@ -82,9 +88,11 @@ function SwipeCard({ card, onSwipe, isTop }) {
               border:'1px solid rgba(39,174,96,.4)', borderRadius:24,
               display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center',
               padding:'2rem', boxShadow:'0 4px 24px rgba(0,0,0,.15)' }}>
-              <div style={{ fontSize:'.6rem', fontWeight:700, color:'#27AE60',
+              <div style={{ ...WITH_ICON, fontSize:'.6rem', fontWeight:700, color:'#27AE60',
                 letterSpacing:'.12em', textTransform:'uppercase', marginBottom:16,
-                background:'rgba(39,174,96,.12)', padding:'4px 12px', borderRadius:20 }}>💡 {t('flashcards.answer')}</div>
+                background:'rgba(39,174,96,.12)', padding:'4px 12px', borderRadius:20 }}>
+                <Lightbulb size={12} strokeWidth={2.4} /> {t('flashcards.answer')}
+              </div>
               <div style={{ fontSize:'clamp(1rem,4vw,1.25rem)', fontWeight:700, color:'var(--text-primary)',
                 textAlign:'center', lineHeight:1.5, overflowY:'auto', maxHeight:160 }}>{card.a}</div>
             </div>
@@ -132,20 +140,29 @@ export default function FlashcardStack({ cards, onDone, initialResults = [], onP
     const dontKnew = results.filter(r => !r.ok).length;
     const score    = Math.round(knew / total * 100);
     const scoreColor = score >= 80 ? '#27AE60' : score >= 50 ? '#F1C40F' : '#E74C3C';
+    // A trophy for a strong round, a rising line for a decent one, the book to reopen otherwise.
+    const ResultIcon = score >= 80 ? Trophy : score >= 50 ? TrendingUp : BookOpen;
     return (
       <motion.div initial={{ opacity:0, scale:.9 }} animate={{ opacity:1, scale:1 }}
         style={{ display:'flex', flexDirection:'column', alignItems:'center', gap:20, padding:'2rem', textAlign:'center' }}>
-        <div style={{ fontSize:'4rem' }}>{score>=80?'🎉':score>=50?'💪':'📚'}</div>
+        <div style={{ width:84, height:84, borderRadius:'50%', display:'flex', alignItems:'center', justifyContent:'center',
+          background:`color-mix(in srgb, ${scoreColor} 16%, transparent)`, color:scoreColor }}>
+          <ResultIcon size={40} strokeWidth={1.8} />
+        </div>
         <div style={{ fontSize:'3rem', fontWeight:900, color:scoreColor }}>{score}%</div>
         <div style={{ fontSize:'1rem', color:'var(--text-secondary)' }}>{t('flashcards.resultMastered', { knew, total })}</div>
         <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:12, width:'100%', maxWidth:300 }}>
           <div style={{ padding:'14px', background:'rgba(39,174,96,.1)', border:'1px solid rgba(39,174,96,.25)', borderRadius:14, textAlign:'center' }}>
             <div style={{ fontSize:'1.8rem', fontWeight:900, color:'#27AE60' }}>{knew}</div>
-            <div style={{ fontSize:'.65rem', color:'var(--text-muted)' }}>✅ {t('flashcards.knew')}</div>
+            <div style={{ ...WITH_ICON, fontSize:'.65rem', color:'var(--text-muted)' }}>
+              <CircleCheck size={12} strokeWidth={2.4} color="#27AE60" /> {t('flashcards.knew')}
+            </div>
           </div>
           <div style={{ padding:'14px', background:'rgba(231,76,60,.1)', border:'1px solid rgba(231,76,60,.25)', borderRadius:14, textAlign:'center' }}>
             <div style={{ fontSize:'1.8rem', fontWeight:900, color:'#E74C3C' }}>{dontKnew}</div>
-            <div style={{ fontSize:'.65rem', color:'var(--text-muted)' }}>❌ {t('flashcards.toReview')}</div>
+            <div style={{ ...WITH_ICON, fontSize:'.65rem', color:'var(--text-muted)' }}>
+              <CircleX size={12} strokeWidth={2.4} color="#E74C3C" /> {t('flashcards.toReview')}
+            </div>
           </div>
         </div>
         <motion.button whileHover={{ scale:1.03 }} whileTap={{ scale:.97 }} onClick={() => onDone(results)}

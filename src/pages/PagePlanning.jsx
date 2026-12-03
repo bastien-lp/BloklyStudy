@@ -13,6 +13,13 @@
  * Imported .ics calendars (`users/{uid}/data/calendars`, fetched through the
  * calendar worker on each open) are overlaid read-only on the week and month views.
  *
+ * Toolbar: two rows with one job each — where you are (arrows, period title,
+ * Today, Week/Month) then what you can do (import a calendar, auto plan,
+ * undo/redo, and a "more" menu for templates, time range and print). The same
+ * arrows drive the week and the month view. While the user has no calendar, a
+ * dismissible invitation to import one sits above the grid (dismissal is kept
+ * in localStorage under PROMO_KEY, device-local, never in Firestore).
+ *
  * Props: { user }
  */
 
@@ -24,9 +31,11 @@ import MonthView from '../components/MonthView';
 import { GuidedTour, useGuidedTour, TourButton } from '../components/GuidedTour';
 import {
   Plus, Pencil, BookOpen, Target, CheckSquare, Square, ArrowDown, Trash2,
-  ClipboardList, Save, MapPin, Printer, Settings, GraduationCap, Check, RotateCcw, Undo2, Redo2, Wand2,
-  CalendarPlus, Gauge,
+  ClipboardList, Save, Printer, GraduationCap, Check, RotateCcw, Undo2, Redo2, Wand2,
+  CalendarPlus, Gauge, ChevronLeft, ChevronRight, MoreHorizontal, Clock, X,
 } from 'lucide-react';
+import { Button } from '../components/ui';
+import { RADIUS } from '../components/ui/scale';
 import { useTranslation } from '../i18n';
 import { formatDuration } from '../lib/duration';
 import { inkOn } from '../lib/contrast';
@@ -36,7 +45,7 @@ import { weekDateStrings } from '../lib/weeklyRecap';
 import AutoPlanModal from '../components/AutoPlanModal';
 import { useFeature } from '../lib/appConfig';
 import { reportSaveError } from '../lib/notify';
-import { CalendarsModal, ExternalEventBlock, AllDayEventChips } from '../components/ExternalCalendars';
+import { CalendarsModal, CalendarPromo, ExternalEventBlock, AllDayEventChips } from '../components/ExternalCalendars';
 import {
   subscribeCalendars, saveCalendars, fetchExternalEvents, eventsForDay, DEFAULT_CALENDAR_COLOR, isCalendarWorkerAvailable,
 } from '../lib/externalCalendars';
@@ -47,6 +56,32 @@ const HEAD_H   = 46;   // sticky day-header row of the desktop grid
 const LOAD_H   = 22;   // sticky week-load row, right under the day headers
 const SLOT_H   = 0.25; // planner granularity: blocks snap to quarter hours
 const UNDO_MAX = 50;
+
+// ── Toolbar look ──
+// One height and one shape for every toolbar control: the old header was a
+// row of 30 px icon squares that all looked alike and said nothing.
+const TOOL_H      = 34;
+const ICON_BTN    = { width: TOOL_H, height: TOOL_H, padding: 0 };
+const TEXT_BTN    = { height: TOOL_H, padding: '0 14px' };
+const ACCENT_TINT = { background: 'var(--accent-subtle)', color: 'var(--accent)' };
+
+/** Device-local flag: the user dismissed the "import your schedule" invitation. */
+const PROMO_KEY = 'blokly-planning-calendar-promo';
+
+/**
+ * Exam-day text colour. Raw `--warning` is a pale yellow/orange on the light
+ * themes (≈2:1 on cream), so it is pulled toward the theme's text colour:
+ * darker on light themes, lighter on dark ones, readable on both.
+ */
+const EXAM_INK  = 'color-mix(in srgb, var(--warning) 55%, var(--text-primary))';
+/** Tinted header backgrounds, mixed into the opaque nav colour so the sticky
+ *  header still hides the blocks scrolling underneath it. */
+const EXAM_HEAD  = 'color-mix(in srgb, var(--warning) 16%, var(--bg-nav))';
+const TODAY_HEAD = 'color-mix(in srgb, var(--accent) 14%, var(--bg-nav))';
+
+function readPromoDismissed() {
+  try { return localStorage.getItem(PROMO_KEY) === 'dismissed'; } catch { return false; }
+}
 
 function getWeekStart(offset = 0) {
   const today = new Date(); today.setHours(0, 0, 0, 0);
@@ -699,6 +734,68 @@ function usePointerDrag(startHRef, onDropRef) {
   return { drag, startDrag };
 }
 
+// ── "More" menu ──
+/**
+ * The toolbar's overflow menu: the occasional tools (templates, time range,
+ * print) get a label here instead of being one more unexplained icon.
+ * Closes on outside click, Escape, or after picking an item.
+ *
+ * @param items [{ Icon, label, onSelect, active? }]
+ */
+function MoreMenu({ items }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef(null);
+  const firstItemRef = useRef(null);
+
+  useEffect(() => {
+    if (!open) return;
+    function onDown(e) { if (wrapRef.current && !wrapRef.current.contains(e.target)) setOpen(false); }
+    function onKey(e) { if (e.key === 'Escape') setOpen(false); }
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('touchstart', onDown);
+    document.addEventListener('keydown', onKey);
+    firstItemRef.current?.focus();
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('touchstart', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+
+  return (
+    <div ref={wrapRef} style={{ position: 'relative' }}>
+      <Button icon={MoreHorizontal} onClick={() => setOpen(o => !o)}
+        aria-label={t('planning.moreTools')} title={t('planning.moreTools')}
+        aria-haspopup="menu" aria-expanded={open}
+        style={{ ...ICON_BTN, ...(open ? ACCENT_TINT : null) }} />
+      <AnimatePresence>
+        {open && (
+          <motion.div role="menu" aria-label={t('planning.moreTools')}
+            initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }}
+            transition={{ duration: .15, ease: 'easeOut' }}
+            style={{ position: 'absolute', top: TOOL_H + 6, right: 0, zIndex: 50, minWidth: 220,
+              padding: 6, borderRadius: RADIUS.md, background: 'var(--bg-modal)',
+              border: '1px solid var(--border)', boxShadow: 'var(--card-shadow)' }}>
+            {items.map(({ Icon, label, onSelect, active }, i) => (
+              <button key={label} ref={i === 0 ? firstItemRef : undefined} role="menuitem" className="plan-menu-item"
+                onClick={() => { setOpen(false); onSelect(); }}
+                style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', padding: '9px 10px',
+                  borderRadius: RADIUS.sm, border: 'none', cursor: 'pointer', textAlign: 'left',
+                  fontSize: '.8rem', fontWeight: 600, fontFamily: 'var(--font-family)',
+                  color: active ? 'var(--accent)' : 'var(--text-primary)' }}>
+                <Icon size={15} strokeWidth={2.2} aria-hidden="true"
+                  style={{ flexShrink: 0, color: active ? 'var(--accent)' : 'var(--text-secondary)' }} />
+                {label}
+              </button>
+            ))}
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
 // ── Page ──
 export default function PagePlanning({ user }) {
   const { t, lang, formatDate } = useTranslation();
@@ -707,6 +804,7 @@ export default function PagePlanning({ user }) {
   const [blocks, setBlocks]     = useState([]);
   const [loading, setLoading]   = useState(true);
   const [wkOff, setWkOff]       = useState(0);
+  const [monthOff, setMonthOff] = useState(0); // month view: months from the current one
   const [view, setView]         = useState('week');
 
   // Time-window settings.
@@ -717,6 +815,7 @@ export default function PagePlanning({ user }) {
   // Undo/redo.
   const undoStack = useRef([]);
   const redoStack = useRef([]);
+  const [history, setHistory] = useState({ canUndo: false, canRedo: false });
 
   // Drag & drop.
   // Modals.
@@ -731,6 +830,10 @@ export default function PagePlanning({ user }) {
 
   // Imported (.ics) calendars — read-only overlay, never merged into `blocks`.
   const [calendars, setCalendars]           = useState([]);
+  // False until the first snapshot: without it the "import your schedule"
+  // invitation flashed for users who already have calendars.
+  const [calendarsReady, setCalendarsReady] = useState(false);
+  const [promoDismissed, setPromoDismissed] = useState(readPromoDismissed);
   const [externalEvents, setExternalEvents] = useState([]);
   const [calendarErrors, setCalendarErrors] = useState({});
   const [calendarServiceDown, setCalendarServiceDown] = useState(false);
@@ -770,8 +873,13 @@ export default function PagePlanning({ user }) {
 
   useEffect(() => {
     if (!user || !isCalendarWorkerAvailable()) return;
-    return subscribeCalendars(user.uid, setCalendars);
+    return subscribeCalendars(user.uid, list => { setCalendars(list); setCalendarsReady(true); });
   }, [user]);
+
+  function dismissPromo() {
+    setPromoDismissed(true);
+    try { localStorage.setItem(PROMO_KEY, 'dismissed'); } catch { /* private mode: hidden for this visit only */ }
+  }
 
   // Refetch events whenever the set of feeds changes (not on a color change),
   // which also covers "every time the page opens". No cache, by design.
@@ -818,16 +926,23 @@ export default function PagePlanning({ user }) {
 
   function snapshot() { return JSON.parse(JSON.stringify(blocks)); }
 
+  /** Mirror the stacks' emptiness into state, so the buttons never read a ref during render. */
+  function syncHistory() {
+    setHistory({ canUndo: undoStack.current.length > 0, canRedo: redoStack.current.length > 0 });
+  }
+
   function pushUndo() {
     undoStack.current.push(snapshot());
     if (undoStack.current.length > UNDO_MAX) undoStack.current.shift();
     redoStack.current = [];
+    syncHistory();
   }
 
   function undo() {
     if (!undoStack.current.length) return;
     redoStack.current.push(snapshot());
     const snap = undoStack.current.pop();
+    syncHistory();
     setBlocks(snap); save(snap);
   }
 
@@ -835,6 +950,7 @@ export default function PagePlanning({ user }) {
     if (!redoStack.current.length) return;
     undoStack.current.push(snapshot());
     const snap = redoStack.current.pop();
+    syncHistory();
     setBlocks(snap); save(snap);
   }
 
@@ -986,81 +1102,123 @@ export default function PagePlanning({ user }) {
 
   const sidebarInline = !isMobile;
 
+  // ── Toolbar state ──
+  // The arrows and "Today" act on whichever view is shown.
+  const calendarFeature   = isCalendarWorkerAvailable() && calendarOpen;
+  const showCalendarPromo = calendarFeature && calendarsReady && calendars.length === 0 && !promoDismissed;
+  const atCurrentPeriod   = view === 'month' ? monthOff === 0 : wkOff === 0;
+  const thisMonth   = new Date();
+  const periodTitle = view === 'month'
+    ? formatDate(new Date(thisMonth.getFullYear(), thisMonth.getMonth() + monthOff, 1), { month: 'long', year: 'numeric' })
+    : `${fmtRange(weekStart)} – ${fmtRange(weekEnd)}`;
+  const shiftPeriod = step => (view === 'month' ? setMonthOff(m => m + step) : setWkOff(w => w + step));
+  const goToToday   = () => (view === 'month' ? setMonthOff(0) : setWkOff(0));
+  function switchView(v) {
+    if (v === view) return;
+    if (v === 'month') setMonthOff(0); // the month view always opened on the current month
+    setView(v);
+  }
+  const moreItems = [
+    { Icon: ClipboardList, label: t('planning.templatesTitle'), onSelect: () => setShowTemplates(true) },
+    { Icon: Clock, label: t('planning.settingsTitle'), onSelect: () => setShowSettings(s => !s), active: showSettings },
+    { Icon: Printer, label: t('planning.printTitle'), onSelect: printPlanning },
+  ];
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12, fontFamily: 'var(--font-family)', color: 'var(--text-primary)' }}>
 
-      {/* ── Header ── */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', flexWrap: 'wrap', gap: 8 }}>
-        {/* View */}
-        <div data-tour="tour-planning-view" style={{ display: 'flex', background: 'var(--bg-card)', padding: 3, borderRadius: 10, border: '1px solid var(--border)' }}>
-          {[{ v: 'week', l: t('planning.week') }, { v: 'month', l: t('planning.month') }].map(({ v, l }) => (
-            <button key={v} onClick={() => setView(v)}
-              style={{ padding: '6px 14px', borderRadius: 8, border: 'none', cursor: 'pointer', fontSize: '.78rem', fontWeight: 600,
-                background: view === v ? 'var(--accent-alpha, rgba(74,144,217,.18))' : 'transparent',
-                color: view === v ? 'var(--accent, #93c5fd)' : 'var(--text-secondary)',
-                boxShadow: view === v ? 'inset 0 0 0 1px var(--accent-border, rgba(74,144,217,.35))' : 'none', transition: 'all .2s' }}>
-              {l}
-            </button>
-          ))}
-        </div>
+      {/* ── Toolbar ── */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
 
-        {/* Week navigation */}
-        <div data-tour="tour-planning-nav" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <motion.button whileHover={{ scale: 1.05 }} whileTap={{ scale: .95 }} onClick={() => setWkOff(w => w - 1)}
-            style={{ width: 30, height: 30, borderRadius: 8, border: '1px solid var(--border)', background: 'var(--bg-card)', color: 'var(--text-secondary)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>←</motion.button>
-          <div style={{ padding: '5px 12px', borderRadius: 8, background: 'var(--bg-card)', border: '1px solid var(--border)', minWidth: 140, textAlign: 'center' }}>
-            <span style={{ fontSize: '.8rem', color: 'var(--text-primary)', fontWeight: 600 }}>
-              {fmtRange(weekStart)} – {fmtRange(weekEnd)}
-            </span>
+        {/* Row 1 — where you are: the period in the middle (between its
+            arrows), "today" on the left, the view on the right. On a phone the
+            period takes a line of its own, centred, above the other two. */}
+        <div style={{ display: 'grid', alignItems: 'center', gap: 10,
+          gridTemplateColumns: isMobile ? '1fr auto' : '1fr auto 1fr',
+          gridTemplateAreas: isMobile ? '"nav nav" "today view"' : '"today nav view"' }}>
+          <div style={{ gridArea: 'today', justifySelf: 'start' }}>
+            <Button variant={atCurrentPeriod ? 'ghost' : 'secondary'} onClick={goToToday} style={TEXT_BTN}>
+              {t('common.today')}
+            </Button>
           </div>
-          <motion.button whileHover={{ scale: 1.05 }} whileTap={{ scale: .95 }} onClick={() => setWkOff(w => w + 1)}
-            style={{ width: 30, height: 30, borderRadius: 8, border: '1px solid var(--border)', background: 'var(--bg-card)', color: 'var(--text-secondary)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>→</motion.button>
-          <motion.button whileHover={{ scale: 1.03 }} whileTap={{ scale: .97 }} onClick={() => setWkOff(0)}
-            style={{ padding: '5px 10px', borderRadius: 8,
-              border: `1px solid ${wkOff === 0 ? 'rgba(74,144,217,.5)' : 'rgba(74,144,217,.2)'}`,
-              background: wkOff === 0 ? 'rgba(74,144,217,.15)' : 'rgba(74,144,217,.06)',
-              color: wkOff === 0 ? '#93c5fd' : 'rgba(74,144,217,.6)', fontSize: '.72rem', cursor: 'pointer', fontWeight: 600 }}>
-            <MapPin size={14} strokeWidth={2.4} />
-          </motion.button>
+
+          <div data-tour="tour-planning-nav"
+            style={{ gridArea: 'nav', justifySelf: 'center', display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+            <Button icon={ChevronLeft} onClick={() => shiftPeriod(-1)} style={ICON_BTN}
+              aria-label={t('planning.prevPeriod')} title={t('planning.prevPeriod')} />
+            <h2 aria-live="polite"
+              style={{ margin: '0 8px', fontSize: isMobile ? '1rem' : '1.12rem', fontWeight: 800, color: 'var(--text-primary)',
+                whiteSpace: 'nowrap', textAlign: 'center', fontVariantNumeric: 'tabular-nums',
+                textTransform: view === 'month' ? 'capitalize' : 'none' }}>
+              {periodTitle}
+            </h2>
+            <Button icon={ChevronRight} onClick={() => shiftPeriod(1)} style={ICON_BTN}
+              aria-label={t('planning.nextPeriod')} title={t('planning.nextPeriod')} />
+          </div>
+
+          <div style={{ gridArea: 'view', justifySelf: 'end', display: 'flex', alignItems: 'center', gap: 8 }}>
+            <div data-tour="tour-planning-view"
+              style={{ display: 'flex', gap: 2, padding: 3, height: TOOL_H, boxSizing: 'border-box',
+                borderRadius: RADIUS.pill, background: 'var(--bg-card-hover)' }}>
+              {[{ v: 'week', l: t('planning.week') }, { v: 'month', l: t('planning.month') }].map(({ v, l }) => (
+                <button key={v} onClick={() => switchView(v)} aria-pressed={view === v} className="plan-seg"
+                  style={{ padding: '0 16px', borderRadius: RADIUS.pill, border: 'none', cursor: 'pointer',
+                    fontSize: '.78rem', fontWeight: 700, fontFamily: 'var(--font-family)', transition: 'background .2s, color .2s',
+                    background: view === v ? 'var(--bg-modal)' : 'transparent',
+                    color: view === v ? 'var(--accent)' : 'var(--text-secondary)',
+                    boxShadow: view === v ? 'var(--card-shadow)' : 'none' }}>
+                  {l}
+                </button>
+              ))}
+            </div>
+            <TourButton onClick={tour.start} label={t('common.guidedTour')} />
+          </div>
         </div>
 
-        {/* Tools */}
-        <div data-tour="tour-planning-tools" style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
-          <motion.button aria-label={t('a11y.undo')} whileHover={{ scale: 1.05 }} whileTap={{ scale: .95 }} onClick={undo}
-            disabled={!undoStack.current.length} title={t('planning.undoTitle')}
-            style={{ width: 30, height: 30, borderRadius: 8, border: '1px solid var(--border)', background: 'var(--bg-card)', color: 'var(--text-secondary)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '.85rem', opacity: undoStack.current.length ? 1 : .4 }}><Undo2 size={15} strokeWidth={2} /></motion.button>
-          <motion.button aria-label={t('a11y.redo')} whileHover={{ scale: 1.05 }} whileTap={{ scale: .95 }} onClick={redo}
-            disabled={!redoStack.current.length} title={t('planning.redoTitle')}
-            style={{ width: 30, height: 30, borderRadius: 8, border: '1px solid var(--border)', background: 'var(--bg-card)', color: 'var(--text-secondary)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '.85rem', opacity: redoStack.current.length ? 1 : .4 }}><Redo2 size={15} strokeWidth={2} /></motion.button>
-          {autoPlanOpen && <motion.button whileHover={{ scale: 1.05 }} whileTap={{ scale: .95 }} onClick={() => setShowAutoPlan(true)}
-            title={t('autoPlan.title')} aria-label={t('autoPlan.title')}
-            style={{ height: 30, padding: '0 10px', borderRadius: 8, border: '1px solid var(--accent)', background: 'var(--accent-subtle)', color: 'var(--text-primary)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, fontSize: '.74rem', fontWeight: 700 }}><Wand2 size={15} strokeWidth={2} /><span className="hide-mobile">{t('autoPlan.button')}</span></motion.button>}
-          <motion.button whileHover={{ scale: 1.05 }} whileTap={{ scale: .95 }} onClick={() => setShowTemplates(true)}
-            title={t('planning.templatesTitleShort')}
-            style={{ width: 30, height: 30, borderRadius: 8, border: '1px solid var(--border)', background: 'var(--bg-card)', color: 'var(--text-secondary)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '.82rem' }}><ClipboardList size={15} strokeWidth={2} /></motion.button>
-          {isCalendarWorkerAvailable() && calendarOpen && (
-          <motion.button whileHover={{ scale: 1.05 }} whileTap={{ scale: .95 }} onClick={() => setShowCalendars(true)}
-            title={t('planning.calendarsButton')} aria-label={t('planning.calendarsButton')}
-            style={{ width: 30, height: 30, borderRadius: 8, border: '1px solid var(--border)', background: 'var(--bg-card)', color: 'var(--text-secondary)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '.82rem' }}><CalendarPlus size={15} strokeWidth={2} /></motion.button>
-          )}
-          <motion.button whileHover={{ scale: 1.05 }} whileTap={{ scale: .95 }} onClick={printPlanning}
-            title={t('planning.printTitle')}
-            style={{ width: 30, height: 30, borderRadius: 8, border: '1px solid var(--border)', background: 'var(--bg-card)', color: 'var(--text-secondary)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '.82rem' }}><Printer size={15} strokeWidth={2} /></motion.button>
-          <motion.button whileHover={{ scale: 1.05 }} whileTap={{ scale: .95 }} onClick={() => setShowSettings(s => !s)}
-            title={t('planning.settingsTitle')}
-            style={{ width: 30, height: 30, borderRadius: 8, border: '1px solid var(--border)',
-              background: showSettings ? 'var(--accent-subtle)' : 'var(--bg-card)',
-              color: showSettings ? 'var(--accent)' : 'var(--text-secondary)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '.82rem' }}><Settings size={15} strokeWidth={2} /></motion.button>
-          <TourButton onClick={tour.start} label={t('common.guidedTour')} />
+        {/* Row 2 — what you can do. Labelled actions first; undo/redo and the
+            occasional tools on the right. */}
+        <div data-tour="tour-planning-tools" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            {calendarFeature && (
+              <Button icon={CalendarPlus} onClick={() => setShowCalendars(true)} title={t('planning.calendarsTitle')}
+                // Highlighted while nothing is imported: that is the moment the
+                // feature needs to be noticed.
+                style={{ ...TEXT_BTN, ...(calendars.length === 0 ? ACCENT_TINT : null) }}>
+                {calendars.length > 0
+                  ? t('planning.calendarsManage', { count: calendars.length })
+                  : isMobile ? t('planning.calendarsShort') : t('planning.calendarsButton')}
+              </Button>
+            )}
+            {autoPlanOpen && (
+              <Button icon={Wand2} onClick={() => setShowAutoPlan(true)} title={t('autoPlan.title')}
+                aria-label={isMobile ? t('autoPlan.title') : undefined} style={isMobile ? ICON_BTN : TEXT_BTN}>
+                {!isMobile && t('autoPlan.button')}
+              </Button>
+            )}
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <Button icon={Undo2} onClick={undo} disabled={!history.canUndo} style={ICON_BTN}
+              aria-label={t('a11y.undo')} title={t('planning.undoTitle')} />
+            <Button icon={Redo2} onClick={redo} disabled={!history.canRedo} style={ICON_BTN}
+              aria-label={t('a11y.redo')} title={t('planning.redoTitle')} />
+            <MoreMenu items={moreItems} />
+          </div>
         </div>
       </div>
+
+      {/* Invitation to import a class schedule (no calendar yet) */}
+      <AnimatePresence>
+        {showCalendarPromo && (
+          <CalendarPromo onImport={() => setShowCalendars(true)} onDismiss={dismissPromo} />
+        )}
+      </AnimatePresence>
 
       {/* Time settings */}
       <AnimatePresence>
         {showSettings && (
           <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }}
             style={{ overflow: 'hidden' }}>
-            <div style={{ display: 'flex', gap: 12, alignItems: 'center', padding: '10px 14px', background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 10, flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', gap: 12, alignItems: 'center', padding: '10px 10px 10px 14px', background: 'var(--bg-card-hover)', borderRadius: RADIUS.md, flexWrap: 'wrap' }}>
               <span style={{ fontSize: '.75rem', color: 'var(--text-secondary)', fontWeight: 600 }}>{t('planning.timeRange')}</span>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 <label style={{ fontSize: '.72rem', color: 'var(--text-secondary)' }}>{t('planning.start')}</label>
@@ -1076,6 +1234,9 @@ export default function PagePlanning({ user }) {
                   {Array.from({ length: 24 }, (_, i) => <option key={i + 1} value={i + 1} style={{ background: 'var(--bg-modal)' }}>{fmtH(i + 1, lang)}</option>)}
                 </select>
               </div>
+              <Button variant="ghost" size="sm" icon={X} onClick={() => setShowSettings(false)}
+                aria-label={t('a11y.closeSettings')} title={t('a11y.closeSettings')}
+                style={{ marginLeft: 'auto', width: 28, height: 28, padding: 0 }} />
             </div>
           </motion.div>
         )}
@@ -1083,7 +1244,7 @@ export default function PagePlanning({ user }) {
 
       {/* ── Month view ── */}
       {view === 'month' ? (
-        <MonthView blocks={blocks} subjects={subjects}
+        <MonthView blocks={blocks} subjects={subjects} monthOff={monthOff}
           externalEvents={visibleExternalEvents} calendarColorOf={calendarColorOf}
           onAddBlock={day => {
             const dow = day.getDay();
@@ -1118,7 +1279,7 @@ export default function PagePlanning({ user }) {
                       <span style={{ fontSize: '.6rem', fontWeight: 700, color: mobileDay === i ? 'var(--accent)' : isToday ? 'var(--accent)' : 'var(--text-muted)' }}>
                         {d}
                       </span>
-                      <span style={{ fontSize: '.55rem', color: mobileDay === i ? 'var(--accent)' : 'var(--text-muted)' }}>
+                      <span style={{ fontSize: '.62rem', fontWeight: 600, color: mobileDay === i || isToday ? 'var(--accent)' : 'var(--text-secondary)' }}>
                         {date.getDate()}
                       </span>
                       {hasBlocks && (
@@ -1157,22 +1318,16 @@ export default function PagePlanning({ user }) {
               {/* 1-column grid */}
               <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-strong)', borderRadius: 12, overflow: 'hidden' }}>
                 <div style={{ padding: '10px 14px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <button onClick={() => setMobileDay(d => Math.max(0, d - 1))} disabled={mobileDay === 0}
-                    style={{ width: 28, height: 28, borderRadius: 8, border: '1px solid var(--border)',
-                      background: 'var(--bg-card)', cursor: mobileDay === 0 ? 'not-allowed' : 'pointer',
-                      color: mobileDay === 0 ? 'var(--text-muted)' : 'var(--text-primary)',
-                      display: 'flex', alignItems: 'center', justifyContent: 'center', opacity: mobileDay === 0 ? .4 : 1 }}>←</button>
+                  <Button icon={ChevronLeft} onClick={() => setMobileDay(d => Math.max(0, d - 1))} disabled={mobileDay === 0}
+                    aria-label={t('planning.prevPeriod')} style={{ width: 30, height: 30, padding: 0 }} />
                   <div style={{ textAlign: 'center' }}>
                     <div style={{ fontSize: '.88rem', fontWeight: 700, color: 'var(--text-primary)' }}>{daysFull[mobileDay]}</div>
-                    <div style={{ fontSize: '.62rem', color: 'var(--text-muted)' }}>
+                    <div style={{ fontSize: '.66rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
                       {fmtRange(new Date(weekStart.getTime() + mobileDay * 86400000))}
                     </div>
                   </div>
-                  <button onClick={() => setMobileDay(d => Math.min(6, d + 1))} disabled={mobileDay === 6}
-                    style={{ width: 28, height: 28, borderRadius: 8, border: '1px solid var(--border)',
-                      background: 'var(--bg-card)', cursor: mobileDay === 6 ? 'not-allowed' : 'pointer',
-                      color: mobileDay === 6 ? 'var(--text-muted)' : 'var(--text-primary)',
-                      display: 'flex', alignItems: 'center', justifyContent: 'center', opacity: mobileDay === 6 ? .4 : 1 }}>→</button>
+                  <Button icon={ChevronRight} onClick={() => setMobileDay(d => Math.min(6, d + 1))} disabled={mobileDay === 6}
+                    aria-label={t('planning.nextPeriod')} style={{ width: 30, height: 30, padding: 0 }} />
                 </div>
                 <div style={{ display: 'grid', gridTemplateColumns: '32px 1fr', overflowY: 'auto', maxHeight: '62vh',
                   paddingBottom: 'var(--dock-h, 92px)' }}>
@@ -1189,7 +1344,7 @@ export default function PagePlanning({ user }) {
                       <div key={i} style={{ position: 'absolute', top: i * PX_H, left: 0, right: 0, borderTop: `1px solid ${i % 2 === 0 ? 'var(--border-strong)' : 'var(--border)'}`, pointerEvents: 'none' }} />
                     ))}
                     {dragHover?.day === mobileDay && (
-                      <div style={{ position: 'absolute', top: (dragHover.hour - startH) * PX_H, left: 2, right: 2, height: 2 * PX_H, background: 'rgba(74,144,217,.12)', border: '2px dashed rgba(74,144,217,.4)', borderRadius: 8, pointerEvents: 'none', zIndex: 1 }} />
+                      <div style={{ position: 'absolute', top: (dragHover.hour - startH) * PX_H, left: 2, right: 2, height: 2 * PX_H, background: 'var(--accent-subtle)', border: '2px dashed var(--accent-glow)', borderRadius: 8, pointerEvents: 'none', zIndex: 1 }} />
                     )}
                     <AllDayEventChips events={mobileDayExternal.allDay} colorOf={calendarColorOf} />
                     {mobileDayExternal.timed.map(ev => (
@@ -1293,19 +1448,21 @@ export default function PagePlanning({ user }) {
                   });
                   return (
                     <div key={i} style={{
-                      background: examSubj ? 'rgba(241,196,15,.18)' : isToday ? 'var(--accent-subtle)' : 'var(--bg-nav)',
+                      background: examSubj ? EXAM_HEAD : isToday ? TODAY_HEAD : 'var(--bg-nav)',
                       borderRight: '1px solid var(--border)', borderBottom: '1px solid var(--border)',
                       textAlign: 'center', padding: '6px 2px', height: HEAD_H,
                       display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
                       position: 'sticky', top: 0, zIndex: 9, backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)' }}>
-                      <div style={{ fontSize: '.74rem', fontWeight: isToday ? 800 : 600, color: isToday ? 'var(--accent)' : examSubj ? '#F1C40F' : 'var(--text-primary)' }}>
+                      <div style={{ fontSize: '.74rem', fontWeight: isToday ? 800 : 600, color: isToday ? 'var(--accent)' : examSubj ? EXAM_INK : 'var(--text-primary)' }}>
                         {d}
                       </div>
-                      <div style={{ fontSize: '.58rem', color: isToday ? '#4A90D9' : examSubj ? '#F1C40F' : 'rgba(255,255,255,.4)', marginTop: 1 }}>
+                      {/* The date follows the theme's text colour: it was a
+                          fixed translucent white, invisible on light themes. */}
+                      <div style={{ fontSize: '.6rem', fontWeight: 600, color: isToday ? 'var(--accent)' : examSubj ? EXAM_INK : 'var(--text-secondary)', marginTop: 1 }}>
                         {fmtRange(date)}
                       </div>
                       {examSubj && (
-                        <div style={{ fontSize: '.5rem', color: '#F1C40F', fontWeight: 700, background: 'rgba(241,196,15,.2)', borderRadius: 4, padding: '1px 4px', marginTop: 1 }}>
+                        <div style={{ fontSize: '.5rem', color: EXAM_INK, fontWeight: 700, background: 'color-mix(in srgb, var(--warning) 22%, transparent)', borderRadius: 4, padding: '1px 4px', marginTop: 1 }}>
                           <GraduationCap size={9} strokeWidth={2.6} style={{ verticalAlign: '-1px' }} /> {examSubj.name.slice(0, 8)}
                         </div>
                       )}
@@ -1373,8 +1530,9 @@ export default function PagePlanning({ user }) {
                   return (
                     <div key={dayIdx} data-plan-day={dayIdx}
                       style={{ position: 'relative', height: GRID_H,
-                        borderRight: '1px solid rgba(255,255,255,.07)',
-                        background: examSubj ? 'rgba(241,196,15,.04)' : isToday ? 'rgba(74,144,217,.025)' : 'transparent' }}>
+                        borderRight: '1px solid var(--border)',
+                        background: examSubj ? 'color-mix(in srgb, var(--warning) 5%, transparent)'
+                          : isToday ? 'color-mix(in srgb, var(--accent) 4%, transparent)' : 'transparent' }}>
 
                       {/* Hour lines */}
                       {Array.from({ length: TOTAL_H }, (_, i) => (
@@ -1391,7 +1549,7 @@ export default function PagePlanning({ user }) {
                         <div style={{ position: 'absolute',
                           top: (dragHover.hour - startH) * PX_H, left: 2, right: 2,
                           height: (dragSrc?.type === 'block' ? blocks.find(b => b.id === dragSrc.id)?.dur || 2 : 2) * PX_H,
-                          background: 'rgba(74,144,217,.12)', border: '2px dashed rgba(74,144,217,.4)', borderRadius: 8, pointerEvents: 'none', zIndex: 1 }} />
+                          background: 'var(--accent-subtle)', border: '2px dashed var(--accent-glow)', borderRadius: 8, pointerEvents: 'none', zIndex: 1 }} />
                       )}
 
                       {/* Current-time line */}
@@ -1590,6 +1748,9 @@ export default function PagePlanning({ user }) {
             -webkit-print-color-adjust: exact; print-color-adjust: exact; }
         }
         div[style*="add-btn-hover"]:hover { opacity:1 !important; }
+        .plan-menu-item { background: transparent; transition: background .15s; }
+        .plan-menu-item:hover, .plan-menu-item:focus-visible { background: var(--bg-card-hover); outline: none; }
+        .plan-seg:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
       `}</style>
     </div>
   );

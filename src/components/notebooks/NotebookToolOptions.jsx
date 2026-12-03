@@ -3,28 +3,32 @@
  * --------------------------------------------------------------------------
  * What the current tool can change:
  *   pen          style, colour (15 toolbar colours + the full palette), thickness,
- *                dashes (on / off, dash length, spacing), smoothing
+ *                dashes (on / off, dash length, spacing)
  *   highlighter  colour, thickness
  *   eraser       precise / whole strokes, size
  *   shape        type, fill, dashes, colour, thickness
- *   text         font, bold, italic, underline, alignment, highlight, colour, size
+ *   text         font, bold, italic, underline, alignment, highlight, the
+ *                mathematical symbols (lib/mathSymbols), colour, size
  *   lasso        free loop or rectangle; with a selection: colour, thickness,
- *                dashes, shape type / fill, text formatting, duplicate,
- *                delete, deselect.
+ *                dashes, shape type / fill, text formatting, lock, duplicate,
+ *                delete, deselect. A locked selection only offers to unlock
+ *                it (or to let it go).
  * The bar is marked `data-text-tools`: a text box being typed in stays open
  * while these controls change it (see NotebookPage's TextEditor), and its
  * buttons do not take the focus away from it.
  *
- * Props: { tool, settings, onSettings(updater), pxPerUnit, selection, onSelection }
+ * Props: { tool, settings, onSettings(updater), pxPerUnit, selection, onSelection, onSymbol(symbol) }
  *   selection: what is selected (NotebookEditor's selectionInfo) or null;
- *   onSelection: { recolor, size, shape, fill, dash, text, textSize, duplicate, remove, clear }.
+ *   onSelection: { recolor, size, shape, fill, dash, text, textSize, lock(on), duplicate, remove, clear }.
  */
 
+import { useState } from 'react';
 import {
   Copy, Trash2, X, Bold, Italic, Underline, TextAlignStart, TextAlignCenter, TextAlignEnd, PaintBucket, Lasso,
-  SquareDashed, Spline, Ban,
+  SquareDashed, Ban, Lock, LockOpen, Sigma,
 } from 'lucide-react';
 import { useTranslation } from '../../i18n';
+import { MATH_SYMBOL_GROUPS, symbolLabel } from '../../lib/mathSymbols';
 import { PEN_STYLE_IDS, SIZE_RANGE, dashOf } from '../../lib/ink';
 import { SHAPE_TYPES } from '../../lib/shapes';
 import { TEXT_FONTS } from '../../lib/notebookItems';
@@ -69,6 +73,45 @@ function DashControl({ on, pattern, onChange }) {
             <line x1="12" y1="11" x2="238" y2="11" stroke="var(--text-primary)" strokeWidth="4" strokeLinecap="round"
               strokeDasharray={on ? dashOf({ dash: pattern, size: 4 }) : undefined} />
           </svg>
+        </div>
+      )}
+    </PopoverButton>
+  );
+}
+
+/**
+ * The mathematical symbols, by group: a tap types one where the text box's
+ * caret is (or in a new box, see NotebookEditor.insertSymbol). The panel
+ * stays open, so several can follow one another.
+ */
+function MathSymbols({ onSymbol }) {
+  const { t } = useTranslation();
+  const [groupId, setGroupId] = useState(MATH_SYMBOL_GROUPS[0].id);
+  const group = MATH_SYMBOL_GROUPS.find(g => g.id === groupId);
+  return (
+    <PopoverButton icon={Sigma} label={t('notebooks.mathSymbols')}>
+      {() => (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10, width: 316 }}>
+          <div role="tablist" aria-label={t('notebooks.mathSymbols')} style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+            {MATH_SYMBOL_GROUPS.map(g => (
+              <button key={g.id} role="tab" aria-selected={g.id === groupId} onClick={() => setGroupId(g.id)}
+                style={{ ...iconBtn(g.id === groupId), width: 'auto', height: 28, padding: '0 10px', fontSize: '.72rem', fontWeight: 700 }}>
+                {t(g.key)}
+              </button>
+            ))}
+          </div>
+          <div role="tabpanel" style={{ display: 'grid', gridTemplateColumns: 'repeat(8, 1fr)', gap: 4 }}>
+            {group.symbols.map(s => (
+              <button key={s} onClick={() => onSymbol(s)} aria-label={s} title={s}
+                style={{ height: 36, borderRadius: 9, border: 'none', cursor: 'pointer', padding: 0,
+                  background: 'var(--bg-card-hover)', color: 'var(--text-primary)',
+                  // Superscripts and subscripts are small glyphs: shown larger to be told apart.
+                  fontSize: group.id === 'scripts' ? '1.5rem' : '1.1rem',
+                  fontFamily: 'Cambria Math, STIX Two Math, Latin Modern Math, serif' }}>
+                {symbolLabel(s)}
+              </button>
+            ))}
+          </div>
         </div>
       )}
     </PopoverButton>
@@ -144,7 +187,7 @@ function TextFormat({ format, onChange }) {
   );
 }
 
-export default function NotebookToolOptions({ tool, settings, onSettings, pxPerUnit, selection, onSelection }) {
+export default function NotebookToolOptions({ tool, settings, onSettings, pxPerUnit, selection, onSelection, onSymbol }) {
   const { t } = useTranslation();
   // Shapes and text use the pen's colour; text has its own size (the font size).
   const colorTool = tool === 'highlighter' ? 'highlighter' : ['pen', 'shape', 'text'].includes(tool) ? 'pen' : null;
@@ -197,6 +240,7 @@ export default function NotebookToolOptions({ tool, settings, onSettings, pxPerU
         {tool === 'text' && (
           <>
             <TextFormat format={settings.text} onChange={patch => onSettings(s => ({ ...s, text: { ...s.text, ...patch } }))} />
+            <MathSymbols onSymbol={onSymbol} />
             <Divider />
           </>
         )}
@@ -208,7 +252,23 @@ export default function NotebookToolOptions({ tool, settings, onSettings, pxPerU
               <Toggle on={settings.selectRect} onClick={() => set('selectRect', true)} label={t('notebooks.selectRect')} Icon={SquareDashed} />
             </Group>
             <Divider />
-            {selection ? (
+            {selection?.locked ? (
+              <>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '.78rem', fontWeight: 600,
+                  color: 'var(--text-secondary)', marginRight: 4 }}>
+                  <Lock size={15} strokeWidth={2.2} aria-hidden="true" />
+                  {t('notebooks.lockedHint')}
+                </span>
+                <button onClick={() => onSelection.lock(false)}
+                  style={{ ...iconBtn(true), width: 'auto', height: 34, padding: '0 12px', gap: 6, fontSize: '.76rem', fontWeight: 700 }}>
+                  <LockOpen size={16} strokeWidth={2.2} />
+                  {t('notebooks.unlock')}
+                </button>
+                <button onClick={onSelection.clear} aria-label={t('notebooks.deselect')} title={t('notebooks.deselect')} style={iconBtn(false)}>
+                  <X size={17} strokeWidth={2} />
+                </button>
+              </>
+            ) : selection ? (
               <>
                 <span style={{ fontSize: '.78rem', fontWeight: 600, color: 'var(--text-secondary)', marginRight: 4 }}>
                   {t('notebooks.selected', { count: selection.count })}
@@ -243,6 +303,9 @@ export default function NotebookToolOptions({ tool, settings, onSettings, pxPerU
                   </>
                 )}
                 <Divider />
+                <button onClick={() => onSelection.lock(true)} aria-label={t('notebooks.lock')} title={t('notebooks.lockHint')} style={iconBtn(false)}>
+                  <Lock size={17} strokeWidth={2} />
+                </button>
                 <button onClick={onSelection.duplicate} aria-label={t('notebooks.duplicate')} title={t('notebooks.duplicate')} style={iconBtn(false)}>
                   <Copy size={17} strokeWidth={2} />
                 </button>
@@ -287,17 +350,6 @@ export default function NotebookToolOptions({ tool, settings, onSettings, pxPerU
             color={sizeKey === 'eraser' ? 'var(--text-muted)' : settings.color[colorTool]}
             label={t(sizeKey === 'text' ? 'notebooks.textSize' : 'notebooks.size')}
             onChange={v => onSettings(s => ({ ...s, size: { ...s.size, [sizeKey]: v } }))} />
-        )}
-
-        {tool === 'pen' && (
-          <label title={t('notebooks.smoothingHint')} style={{ display: 'inline-flex', alignItems: 'center', gap: 8, marginLeft: 6,
-            fontSize: '.72rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
-            <Spline size={17} strokeWidth={2} aria-hidden="true" />
-            {t('notebooks.smoothing')}
-            <input type="range" min="0" max="100" value={Math.round(settings.stabilization * 100)}
-              aria-label={t('notebooks.smoothing')} onChange={e => set('stabilization', Number(e.target.value) / 100)}
-              style={{ width: 100, accentColor: 'var(--accent)' }} />
-          </label>
         )}
       </div>
     </div>

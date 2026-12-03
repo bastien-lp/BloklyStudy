@@ -1,7 +1,11 @@
 /**
  * ExternalCalendars — UI for imported (.ics) calendars in the Planning page.
  * --------------------------------------------------------------------------
- * - `CalendarsModal`: add / recolor / remove the user's feeds.
+ * - `CalendarsModal`: add / recolor / remove the user's feeds, with a short
+ *   per-provider guide to finding the .ics link (most students have never
+ *   seen one, which is what kept the feature unused).
+ * - `CalendarPromo`: the dismissible invitation shown on the planner while the
+ *   user has no calendar yet.
  * - `ExternalEventBlock`: a read-only timed event on the week grid.
  * - `AllDayEventChips`: read-only all-day events pinned to the top of a day column.
  *
@@ -11,8 +15,10 @@
 
 import { useState } from 'react';
 import { motion } from 'motion/react';
-import { CalendarPlus, Trash2, Lock } from 'lucide-react';
+import { CalendarPlus, Trash2, Lock, ChevronDown } from 'lucide-react';
 import { useTranslation } from '../i18n';
+import { Button } from './ui';
+import { RADIUS } from './ui/scale';
 import {
   MAX_CALENDARS, DEFAULT_CALENDAR_COLOR, normalizeIcsUrl, newCalendarId, formatEventTime,
 } from '../lib/externalCalendars';
@@ -35,6 +41,82 @@ const colorInputStyle = { width: 40, height: 32, borderRadius: 8, border: 'none'
 /** Hostname only — the full URL carries a private token and is never displayed. */
 function feedHost(url) {
   try { return new URL(url).hostname; } catch { return ''; }
+}
+
+/** Where to find the .ics link, per source. Order = how common the source is. */
+const HELP_SOURCES = ['School', 'Google', 'Outlook', 'Apple'];
+
+/**
+ * "Where do I find my .ics link?" — a disclosure with one short recipe per
+ * source. Open by default for a user with no calendar yet, since that is the
+ * person who does not know what a .ics link is.
+ */
+function IcsLinkHelp({ defaultOpen }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(defaultOpen);
+  const [source, setSource] = useState(HELP_SOURCES[0]);
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <button type="button" onClick={() => setOpen(o => !o)} aria-expanded={open} aria-controls="ics-help-panel"
+        style={{ display: 'flex', alignItems: 'center', gap: 6, padding: 0, border: 'none', background: 'transparent',
+          color: 'var(--accent)', fontSize: '.8rem', fontWeight: 700, cursor: 'pointer', textAlign: 'left' }}>
+        <ChevronDown size={15} strokeWidth={2.4} aria-hidden="true"
+          style={{ flexShrink: 0, transition: 'transform .2s', transform: open ? 'none' : 'rotate(-90deg)' }} />
+        {t('planning.calendarHelpTitle')}
+      </button>
+      {open && (
+        <div id="ics-help-panel" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div role="group" aria-label={t('planning.calendarHelpTitle')} style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+            {HELP_SOURCES.map(s => (
+              <button key={s} type="button" onClick={() => setSource(s)} aria-pressed={source === s}
+                style={{ padding: '5px 12px', borderRadius: RADIUS.pill, border: 'none', cursor: 'pointer',
+                  fontSize: '.74rem', fontWeight: 700,
+                  background: source === s ? 'var(--accent-subtle)' : 'var(--bg-card-hover)',
+                  color: source === s ? 'var(--accent)' : 'var(--text-secondary)' }}>
+                {t(`planning.calendarHelp${s}Label`)}
+              </button>
+            ))}
+          </div>
+          <p style={{ margin: 0, fontSize: '.78rem', lineHeight: 1.6, color: 'var(--text-secondary)' }}>
+            {t(`planning.calendarHelp${source}`)}
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Invitation to import a class schedule, shown above the planner while the
+ * user has no calendar. One soft surface, no border: it should read as a
+ * suggestion, not as another frame around the grid.
+ */
+export function CalendarPromo({ onImport, onDismiss }) {
+  const { t } = useTranslation();
+  return (
+    <motion.div initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }}
+      transition={{ duration: .25, ease: 'easeOut' }}
+      style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '10px 14px',
+        padding: '12px 14px', borderRadius: RADIUS.lg, background: 'var(--accent-subtle)' }}>
+      <span aria-hidden="true" style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+        width: 38, height: 38, borderRadius: '50%', flexShrink: 0, background: 'var(--bg-modal)', color: 'var(--accent)' }}>
+        <CalendarPlus size={19} strokeWidth={2} />
+      </span>
+      <div style={{ flex: '1 1 260px', minWidth: 0 }}>
+        <div style={{ fontSize: '.86rem', fontWeight: 800, color: 'var(--text-primary)' }}>{t('planning.calendarPromoTitle')}</div>
+        <div style={{ fontSize: '.76rem', lineHeight: 1.5, color: 'var(--text-secondary)', marginTop: 2 }}>{t('planning.calendarPromoText')}</div>
+      </div>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+        <Button variant="ghost" size="sm" onClick={onDismiss}>{t('planning.calendarPromoLater')}</Button>
+        {/* Text on the accent fill uses --bg-base, never white (see the
+            contrast rule: on light or grey accents white is unreadable). */}
+        <Button variant="primary" size="sm" icon={CalendarPlus} onClick={onImport} style={{ color: 'var(--bg-base)' }}>
+          {t('planning.calendarPromoCta')}
+        </Button>
+      </div>
+    </motion.div>
+  );
 }
 
 /**
@@ -119,6 +201,8 @@ export function CalendarsModal({ calendars, errors, serviceDown, onSave, onClose
             </div>
           ))}
         </div>
+
+        {!full && <IcsLinkHelp defaultOpen={calendars.length === 0} />}
 
         {/* Add form */}
         {full ? (

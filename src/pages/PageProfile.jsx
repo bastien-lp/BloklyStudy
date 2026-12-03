@@ -18,7 +18,9 @@
  */
 
 import { useState, useEffect, useRef } from 'react';
-import { X } from 'lucide-react';
+import {
+  X, Camera, Flame, User, Users, Bell, Pencil, Lock, Eye, Save, Search, Zap, MessageCircle,
+} from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   doc, getDocs, deleteDoc, updateDoc,
@@ -49,6 +51,20 @@ const YEARS = [
 
 import { HOUSE_VISIBILITY, DEFAULT_HOUSE_VISIBILITY } from '../lib/houseVisit';
 import { PAGE_MAX_W } from '../components/ui/scale';
+import { EmptyState } from '../components/ui';
+
+/** Icon + text on one line, where the labels used to lead with an emoji. */
+const WITH_ICON = { display: 'inline-flex', alignItems: 'center', gap: 6 };
+
+/** A card heading with its icon. */
+function CardTitle({ icon: Icon, children }) {
+  return (
+    <h3 style={{ ...WITH_ICON, gap: 7, fontSize: '.85rem', fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>
+      <Icon size={15} strokeWidth={2.2} color="var(--accent)" style={{ flexShrink: 0 }} />
+      {children}
+    </h3>
+  );
+}
 
 const DEFAULT_PRIVACY = {
   public: true, stats: true, badges: true, leaderboard: true, online: true,
@@ -292,10 +308,11 @@ export default function PageProfile({ user, onOpenConv }) {
           )}
           <motion.button whileHover={{ scale: 1.1 }} whileTap={{ scale: .95 }}
             onClick={() => fileRef.current?.click()} disabled={uploading}
-            style={{ position: 'absolute', bottom: 0, right: 0, width: 22, height: 22, borderRadius: '50%',
+            aria-label={t('profile.changePhoto')} title={t('profile.changePhoto')}
+            style={{ position: 'absolute', bottom: 0, right: 0, width: 22, height: 22, borderRadius: '50%', padding: 0,
               border: '2px solid var(--bg-base)', background: 'var(--accent)', color: 'var(--bg-base)',
               fontSize: '.65rem', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-            {uploading ? '…' : '📷'}
+            {uploading ? '…' : <Camera size={11} strokeWidth={2.4} aria-hidden="true" />}
           </motion.button>
           {photoURL && !uploading && (
             <button onClick={handlePhotoRemove} aria-label={t('profile.removePhoto')} title={t('profile.removePhoto')}
@@ -313,13 +330,14 @@ export default function PageProfile({ user, onOpenConv }) {
           <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
             {[
               { v: formatNumber(xp), l: 'XP', c: 'var(--xp-color)' },
-              { v: streak,           l: `🔥 ${t('profile.streak')}`, c: '#F1C40F' },
+              { v: streak,           l: t('profile.streak'), c: '#F1C40F', Icon: Flame },
               { v: hours,            l: t('profile.hFocus'), c: 'var(--accent)' },
               { v: badges.length,    l: t('profile.badges'), c: '#9B59B6' },
             ].map((s, i) => (
-              <div key={i}>
+              <div key={i} style={{ ...WITH_ICON, gap: 3, alignItems: 'baseline' }}>
                 <span style={{ fontSize: '.95rem', fontWeight: 900, color: s.c }}>{s.v}</span>
-                <span style={{ fontSize: '.6rem', color: 'var(--text-muted)', marginLeft: 3 }}>{s.l}</span>
+                {s.Icon && <s.Icon size={11} strokeWidth={2.4} color={s.c} style={{ alignSelf: 'center' }} aria-hidden="true" />}
+                <span style={{ fontSize: '.6rem', color: 'var(--text-muted)' }}>{s.l}</span>
               </div>
             ))}
           </div>
@@ -329,15 +347,16 @@ export default function PageProfile({ user, onOpenConv }) {
       {/* ── Tabs ── */}
       <div style={{ display: 'flex', gap: 4, background: 'var(--bg-card)', padding: 4, borderRadius: 12 }}>
         {[
-          { v: 'profile', l: `👤 ${t('profile.tabProfile')}` },
-          { v: 'friends', l: `👥 ${t('profile.tabFriends')} (${friends.length})` },
-          { v: 'notifs',  l: `🔔 ${t('profile.tabNotifs')}${pendingCount > 0 ? ` (${pendingCount})` : ''}`, badge: pendingCount > 0 },
+          { v: 'profile', l: t('profile.tabProfile'), Icon: User },
+          { v: 'friends', l: `${t('profile.tabFriends')} (${friends.length})`, Icon: Users },
+          { v: 'notifs',  l: `${t('profile.tabNotifs')}${pendingCount > 0 ? ` (${pendingCount})` : ''}`, Icon: Bell, badge: pendingCount > 0 },
         ].map(tt => (
           <button key={tt.v} onClick={() => setTab(tt.v)}
-            style={{ flex: 1, padding: '8px', borderRadius: 8, border: 'none', cursor: 'pointer',
+            style={{ ...WITH_ICON, justifyContent: 'center', flex: 1, padding: '8px', borderRadius: 8, border: 'none', cursor: 'pointer',
               fontSize: '.78rem', fontWeight: 500, position: 'relative',
               background: tab === tt.v ? 'var(--accent-subtle)' : 'transparent',
               color: tab === tt.v ? 'var(--text-primary)' : 'var(--text-muted)' }}>
+            <tt.Icon size={14} strokeWidth={2.2} aria-hidden="true" />
             {tt.l}
             {tt.badge && (
               <span style={{ position: 'absolute', top: 4, right: 4, width: 7, height: 7, borderRadius: '50%',
@@ -356,7 +375,7 @@ export default function PageProfile({ user, onOpenConv }) {
             {notificationsOpen && <NotificationSettings user={user} />}
 
             <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 14, padding: '1.2rem', display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <h3 style={{ fontSize: '.85rem', fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>✏️ {t('profile.infoTitle')}</h3>
+              <CardTitle icon={Pencil}>{t('profile.infoTitle')}</CardTitle>
               <div>
                 <label style={lbl}>{t('profile.pseudo')} *</label>
                 <input value={pseudo} onChange={e => setPseudo(e.target.value)} style={inp} placeholder={t('profile.pseudoPlaceholder')} />
@@ -387,7 +406,7 @@ export default function PageProfile({ user, onOpenConv }) {
 
             {/* Privacy */}
             <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 14, padding: '1.2rem', display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <h3 style={{ fontSize: '.85rem', fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>🔒 {t('profile.privacyTitle')}</h3>
+              <CardTitle icon={Lock}>{t('profile.privacyTitle')}</CardTitle>
               {privacyOptions.map(p => (
                 <div key={p.k} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
                   <div>
@@ -434,19 +453,20 @@ export default function PageProfile({ user, onOpenConv }) {
                 padding: '12px', borderRadius: 12, cursor: 'pointer',
                 background: 'var(--bg-card)', border: '1px dashed var(--border-strong)',
                 color: 'var(--text-secondary)', fontSize: '.82rem', fontWeight: 600 }}>
-              👁 {t('profile.viewPublic')}
+              <Eye size={15} strokeWidth={2.2} aria-hidden="true" /> {t('profile.viewPublic')}
             </button>
             <div style={{ fontSize: '.66rem', color: 'var(--text-muted)', textAlign: 'center', marginTop: -6 }}>
               {t('profile.previewNote')}
             </div>
 
             <motion.button whileHover={{ scale: 1.02 }} whileTap={{ scale: .98 }} onClick={saveProfile} disabled={saving}
-              style={{ padding: '12px', borderRadius: 12, border: 'none',
+              style={{ ...WITH_ICON, justifyContent: 'center', padding: '12px', borderRadius: 12, border: 'none',
                 background: saved ? 'linear-gradient(135deg,#27AE60,#1abc9c)' : 'linear-gradient(135deg,var(--accent),#6366f1)',
                 color: '#fff', fontWeight: 700, fontSize: '.88rem', cursor: 'pointer',
                 boxShadow: saved ? '0 4px 20px rgba(39,174,96,.3)' : '0 4px 20px var(--accent-glow)',
                 transition: 'background .3s, box-shadow .3s' }}>
-              {saving ? t('profile.saving') : saved ? t('profile.saved') : `💾 ${t('profile.save')}`}
+              {!saving && !saved && <Save size={15} strokeWidth={2.2} aria-hidden="true" />}
+              {saving ? t('profile.saving') : saved ? t('profile.saved') : t('profile.save')}
             </motion.button>
           </motion.div>
         )}
@@ -457,7 +477,7 @@ export default function PageProfile({ user, onOpenConv }) {
             style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
 
             <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 14, padding: '1.2rem', display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <h3 style={{ fontSize: '.85rem', fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>🔍 {t('profile.searchFriend')}</h3>
+              <CardTitle icon={Search}>{t('profile.searchFriend')}</CardTitle>
               <div style={{ display: 'flex', gap: 8 }}>
                 <input value={searchQuery} onChange={e => setSearchQuery(e.target.value)}
                   onKeyDown={e => e.key === 'Enter' && searchFriend()}
@@ -476,7 +496,11 @@ export default function PageProfile({ user, onOpenConv }) {
                     <Avatar name={searchResult.pseudo} size={36} color={`hsl(${(searchResult.uid?.charCodeAt(0) * 47 || 0) % 360},60%,50%)`} />
                     <div style={{ flex: 1 }}>
                       <div style={{ fontSize: '.85rem', fontWeight: 700, color: 'var(--text-primary)' }}>{searchResult.pseudo}</div>
-                      <div style={{ fontSize: '.65rem', color: 'var(--text-muted)' }}>{t('profile.lvl')} {searchResult.level} · ⚡{formatNumber(searchResult.xp || 0)} XP</div>
+                      <div style={{ ...WITH_ICON, gap: 3, fontSize: '.65rem', color: 'var(--text-muted)' }}>
+                        {t('profile.lvl')} {searchResult.level} ·
+                        <Zap size={10} strokeWidth={2.4} color="var(--xp-color)" aria-hidden="true" />
+                        {formatNumber(searchResult.xp || 0)} XP
+                      </div>
                     </div>
                     {friends.some(f => f.uid === searchResult.uid) ? (
                       <span style={{ fontSize: '.72rem', color: '#27AE60', fontWeight: 600 }}>{t('profile.friend')}</span>
@@ -499,12 +523,9 @@ export default function PageProfile({ user, onOpenConv }) {
             </div>
 
             <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 14, padding: '1.2rem', display: 'flex', flexDirection: 'column', gap: 8 }}>
-              <h3 style={{ fontSize: '.85rem', fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>👥 {t('profile.myFriends')} ({friends.length})</h3>
+              <CardTitle icon={Users}>{t('profile.myFriends')} ({friends.length})</CardTitle>
               {friends.length === 0 ? (
-                <div style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)', fontSize: '.82rem' }}>
-                  <div style={{ fontSize: '2rem', marginBottom: 8 }}>👥</div>
-                  {t('profile.noFriends')}
-                </div>
+                <EmptyState icon={Users} description={t('profile.noFriends')} style={{ padding: '1.5rem 1rem' }} />
               ) : friends.map(f => {
                 const online = !!friendsOnline[f.uid];
                 const fColor = `hsl(${(f.uid?.charCodeAt(0) * 47 || 0) % 360},60%,50%)`;
@@ -516,17 +537,19 @@ export default function PageProfile({ user, onOpenConv }) {
                     <Avatar name={f.pseudo} size={38} color={fColor} online={online} photoURL={f.photoURL || null} />
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div style={{ fontSize: '.84rem', fontWeight: 600, color: 'var(--text-primary)' }}>{f.pseudo}</div>
-                      <div style={{ fontSize: '.62rem', color: online ? '#27AE60' : 'var(--text-muted)' }}>
-                        {online ? `🟢 ${t('profile.online')}` : `⚫ ${t('profile.offline')}`}
+                      <div style={{ ...WITH_ICON, gap: 5, fontSize: '.62rem', color: online ? '#27AE60' : 'var(--text-muted)' }}>
+                        <span aria-hidden="true" style={{ width: 7, height: 7, borderRadius: '50%', flexShrink: 0,
+                          background: online ? '#27AE60' : 'var(--text-muted)', opacity: online ? 1 : .6 }} />
+                        {online ? t('profile.online') : t('profile.offline')}
                       </div>
                     </div>
                     {onOpenConv && (
                       <motion.button whileHover={{ scale: 1.05 }} whileTap={{ scale: .95 }}
                         onClick={() => onOpenConv({ uid: f.uid, pseudo: f.pseudo, photoURL: f.photoURL || null })}
-                        style={{ padding: '5px 10px', borderRadius: 8, border: '1px solid var(--accent)',
+                        style={{ ...WITH_ICON, padding: '5px 10px', borderRadius: 8, border: '1px solid var(--accent)',
                           background: 'var(--accent-subtle)', color: 'var(--accent)', fontSize: '.8rem', cursor: 'pointer' }}
-                        title={t('profile.writeTo', { name: f.pseudo })}>
-                        💬
+                        title={t('profile.writeTo', { name: f.pseudo })} aria-label={t('profile.writeTo', { name: f.pseudo })}>
+                        <MessageCircle size={14} strokeWidth={2.2} aria-hidden="true" />
                       </motion.button>
                     )}
                     <motion.button whileHover={{ scale: 1.05 }} whileTap={{ scale: .95 }}
@@ -536,9 +559,10 @@ export default function PageProfile({ user, onOpenConv }) {
                       {t('profile.profileBtn')}
                     </motion.button>
                     <button onClick={() => removeFriend(f.uid)}
-                      style={{ width: 28, height: 28, borderRadius: 8, border: '1px solid rgba(231,76,60,.2)',
-                        background: 'rgba(231,76,60,.06)', color: '#E74C3C', fontSize: '.7rem', cursor: 'pointer' }}>
-                      ✕
+                      style={{ width: 28, height: 28, padding: 0, borderRadius: 8, border: '1px solid rgba(231,76,60,.2)',
+                        background: 'rgba(231,76,60,.06)', color: '#E74C3C', cursor: 'pointer',
+                        display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
+                      <X size={13} strokeWidth={2.4} aria-hidden="true" />
                     </button>
                   </motion.div>
                 );
@@ -553,8 +577,8 @@ export default function PageProfile({ user, onOpenConv }) {
             style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
 
             <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 14, padding: '1.2rem', display: 'flex', flexDirection: 'column', gap: 8 }}>
-              <h3 style={{ fontSize: '.85rem', fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>
-                🔔 {t('profile.friendRequests')}
+              <h3 style={{ ...WITH_ICON, gap: 7, fontSize: '.85rem', fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>
+                <Bell size={15} strokeWidth={2.2} color="var(--accent)" aria-hidden="true" /> {t('profile.friendRequests')}
                 {pendingCount > 0 && (
                   <span style={{ marginLeft: 8, padding: '2px 8px', borderRadius: 10,
                     background: 'rgba(231,76,60,.15)', color: '#E74C3C', fontSize: '.7rem', fontWeight: 700 }}>
@@ -564,10 +588,7 @@ export default function PageProfile({ user, onOpenConv }) {
               </h3>
 
               {requests.length === 0 ? (
-                <div style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)', fontSize: '.82rem' }}>
-                  <div style={{ fontSize: '2rem', marginBottom: 8 }}>🔔</div>
-                  {t('profile.noRequests')}
-                </div>
+                <EmptyState icon={Bell} description={t('profile.noRequests')} style={{ padding: '1.5rem 1rem' }} />
               ) : requests.map(req => {
                 const rColor = `hsl(${(req.from?.charCodeAt(0) * 47 || 0) % 360},60%,50%)`;
                 return (

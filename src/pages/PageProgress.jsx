@@ -25,7 +25,11 @@ import { subjectCounts, bumpSubject, bumpChapter, askMode } from '../data/revTra
 import { startOfWeek, weekDateStrings } from '../lib/weeklyRecap';
 import { shortDayName } from '../lib/dayNames';
 import { reportSaveError } from '../lib/notify';
-import { Repeat, ChevronDown, Plus, Minus } from 'lucide-react';
+import {
+  Repeat, ChevronDown, Plus, Minus, Rocket, TrendingUp, ChartLine, Zap, Flame, Target, Trophy,
+  CalendarDays, ChartPie, ListTodo, PartyPopper,
+} from 'lucide-react';
+import { EmptyState } from '../components/ui';
 import { PAGE_MAX_W } from '../components/ui/scale';
 
 // ── Pure helpers ─────────────────────────────────────────────────────────────
@@ -65,15 +69,15 @@ function dayShort(formatDate, i) {
   // "Lun" on one page and "lun." on the next.
   return shortDayName(formatDate, i);
 }
-/** Motivation message (i18n key + emoji) for a completion percentage. */
+/** Motivation message (i18n key + icon) for a completion percentage. */
 function getMotivation(pct) {
-  if (pct === 0)  return { key: 'progress.motiv0', emoji: '🚀' };
-  if (pct < 20)   return { key: 'progress.motiv1', emoji: '💪' };
-  if (pct < 40)   return { key: 'progress.motiv2', emoji: '📈' };
-  if (pct < 60)   return { key: 'progress.motiv3', emoji: '⚡' };
-  if (pct < 80)   return { key: 'progress.motiv4', emoji: '🔥' };
-  if (pct < 100)  return { key: 'progress.motiv5', emoji: '🎯' };
-  return            { key: 'progress.motiv6', emoji: '🏆' };
+  if (pct === 0)  return { key: 'progress.motiv0', Icon: Rocket };
+  if (pct < 20)   return { key: 'progress.motiv1', Icon: TrendingUp };
+  if (pct < 40)   return { key: 'progress.motiv2', Icon: ChartLine };
+  if (pct < 60)   return { key: 'progress.motiv3', Icon: Zap };
+  if (pct < 80)   return { key: 'progress.motiv4', Icon: Flame };
+  if (pct < 100)  return { key: 'progress.motiv5', Icon: Target };
+  return            { key: 'progress.motiv6', Icon: Trophy };
 }
 
 // ── Mini week calendar ───────────────────────────────────────────────────────
@@ -594,7 +598,7 @@ export default function PageProgress({ user, onTuto }) {
         {/* Text + bar + stats */}
         <div style={{ flex: 1, minWidth: 200, display: 'flex', flexDirection: 'column', gap: 8 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-            <span style={{ fontSize: '1rem' }}>{motivation.emoji}</span>
+            <motivation.Icon size={17} strokeWidth={2.2} color={globalColor} aria-hidden="true" style={{ flexShrink: 0 }} />
             <span style={{ fontSize: '.85rem', fontWeight: 600, color: 'var(--text-primary)' }}>{t(motivation.key)}</span>
           </div>
           <div style={{ height: 6, background: 'var(--border)', borderRadius: 8, overflow: 'hidden' }}>
@@ -630,7 +634,7 @@ export default function PageProgress({ user, onTuto }) {
         <div data-tour="tour-progress-week" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 16, padding: '1rem' }}>
           <h2 style={{ fontSize: '.82rem', fontWeight: 700, color: 'var(--text-primary)', margin: '0 0 12px',
             display: 'flex', alignItems: 'center', gap: 6 }}>
-            📅 {t('progress.thisWeek')}
+            <CalendarDays size={15} strokeWidth={2.2} color="var(--accent)" aria-hidden="true" /> {t('progress.thisWeek')}
             <span style={{ fontSize: '.65rem', color: 'var(--text-muted)', fontWeight: 400, marginLeft: 'auto' }}>
               {weekDone}/{weekBlocks.length} {t('progress.blocks')}
             </span>
@@ -639,8 +643,9 @@ export default function PageProgress({ user, onTuto }) {
         </div>
 
         <div data-tour="tour-progress-pie" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 16, padding: '1rem' }}>
-          <h2 style={{ fontSize: '.82rem', fontWeight: 700, color: 'var(--text-primary)', margin: '0 0 12px' }}>
-            🥧 {t('progress.distribution')}
+          <h2 style={{ fontSize: '.82rem', fontWeight: 700, color: 'var(--text-primary)', margin: '0 0 12px',
+            display: 'flex', alignItems: 'center', gap: 6 }}>
+            <ChartPie size={15} strokeWidth={2.2} color="var(--accent)" aria-hidden="true" /> {t('progress.distribution')}
           </h2>
           <PieChart subjects={subjects} blocks={blocks} />
         </div>
@@ -652,7 +657,7 @@ export default function PageProgress({ user, onTuto }) {
         <div data-tour="tour-progress-agenda" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 16, padding: '1rem' }}>
           <h2 style={{ fontSize: '.82rem', fontWeight: 700, color: 'var(--text-primary)', margin: '0 0 12px',
             display: 'flex', alignItems: 'center', gap: 6 }}>
-            📋 {t('progress.todo')}
+            <ListTodo size={15} strokeWidth={2.2} color="var(--accent)" aria-hidden="true" /> {t('progress.todo')}
             {agenda.length > 0 && (
               <span style={{ fontSize: '.65rem', padding: '2px 8px', borderRadius: 10,
                 background: 'rgba(231,76,60,.15)', color: '#E74C3C', fontWeight: 700, border: '1px solid rgba(231,76,60,.25)' }}>
@@ -661,10 +666,7 @@ export default function PageProgress({ user, onTuto }) {
             )}
           </h2>
           {agenda.length === 0 ? (
-            <div style={{ textAlign: 'center', padding: '1.5rem', color: 'var(--text-muted)' }}>
-              <div style={{ fontSize: '1.8rem', marginBottom: 6 }}>🎉</div>
-              <div style={{ fontSize: '.82rem' }}>{t('progress.allDone')}</div>
-            </div>
+            <EmptyState icon={PartyPopper} description={t('progress.allDone')} style={{ padding: '1.5rem 1rem' }} />
           ) : (
             <div style={{ maxHeight: 420, overflowY: 'auto', scrollbarWidth: 'none' }}>
               <AgendaSection title={t('progress.overdue')}  color="var(--danger)" items={agendaOverdue} subjects={subjects} onToggle={toggleBlock} />

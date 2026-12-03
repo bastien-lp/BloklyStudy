@@ -6,7 +6,8 @@
  * erased, recoloured, selected and moved like any line — nothing special to
  * maintain. `a` and `b` are the two corners dragged out by the user. A shape
  * can be redrawn as another type in the same place (reshape), or reshaped by
- * dragging its points (shapeHandles, moveShapeHandle).
+ * dragging its points (shapeHandles, moveShapeHandle); a selected circle or
+ * ellipse also shows its centre (shapeCenter).
  */
 
 export const SHAPE_TYPES = ['line', 'arrow', 'rect', 'circle', 'ellipse', 'triangle', 'rightTriangle'];
@@ -77,6 +78,17 @@ export function shapeHandles(stroke) {
   }
   if (POLYGONS.includes(stroke.shape) && isClosed(p) && p.length - 1 <= MAX_VERTICES) return p.slice(0, -1).map(xy);
   return null;
+}
+
+/**
+ * The centre of a circle or an ellipse that can still be reshaped (see
+ * shapeHandles), in page units; null for any other stroke.
+ */
+export function shapeCenter(stroke) {
+  if (stroke?.tool !== 'shape' || (stroke.shape !== 'circle' && stroke.shape !== 'ellipse')) return null;
+  const p = stroke.points;
+  if (p.length !== ELLIPSE_POINTS || !isClosed(p)) return null;
+  return [(p[0][0] + p[2 * QUARTER][0]) / 2, (p[0][1] + p[2 * QUARTER][1]) / 2];
 }
 
 /**

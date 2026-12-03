@@ -18,19 +18,40 @@
 import { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { doc, onSnapshot, updateDoc } from 'firebase/firestore';
-import { X, Plus } from 'lucide-react';
+import {
+  X, Plus, Pencil, Trash2, TriangleAlert, Repeat, CalendarDays, Sparkles, Flame, Search, Inbox,
+} from 'lucide-react';
 import { db } from '../firebase/config';
 import { useTranslation } from '../i18n';
 import { GuidedTour, useGuidedTour, TourButton } from '../components/GuidedTour';
+import { EmptyState } from '../components/ui';
 import { reportSaveError } from '../lib/notify';
 import { PAGE_MAX_W } from '../components/ui/scale';
 
 // Priority definitions. `labelKey` is resolved at render time.
 const P = {
-  high:   { labelKey: 'todo.prioHigh',   color: '#ff4d6d', glow: 'rgba(255,77,109,.3)', icon: '🔴', bg: 'rgba(255,77,109,.08)' },
-  medium: { labelKey: 'todo.prioMedium', color: '#f4a261', glow: 'rgba(244,162,97,.2)', icon: '🟡', bg: 'rgba(244,162,97,.06)' },
-  low:    { labelKey: 'todo.prioLow',    color: '#52b788', glow: 'rgba(82,183,136,.2)', icon: '🟢', bg: 'rgba(82,183,136,.06)' },
+  high:   { labelKey: 'todo.prioHigh',   color: '#ff4d6d', glow: 'rgba(255,77,109,.3)', bg: 'rgba(255,77,109,.08)' },
+  medium: { labelKey: 'todo.prioMedium', color: '#f4a261', glow: 'rgba(244,162,97,.2)', bg: 'rgba(244,162,97,.06)' },
+  low:    { labelKey: 'todo.prioLow',    color: '#52b788', glow: 'rgba(82,183,136,.2)', bg: 'rgba(82,183,136,.06)' },
 };
+
+/** Icon + text on one line, for buttons and chips that used to lead with an emoji. */
+const WITH_ICON = { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 5 };
+
+/** A priority's colour as a small dot, where an emoji circle used to be. */
+function PriorityDot({ color, size = 8 }) {
+  return <span aria-hidden="true" style={{ width: size, height: size, borderRadius: '50%', background: color, flexShrink: 0 }} />;
+}
+
+/** The due date, with a warning sign when it has passed. */
+function DueLabel({ label, overdue, fontSize }) {
+  return (
+    <span style={{ ...WITH_ICON, gap: 3, fontSize, color: overdue ? '#ff4d6d' : 'var(--text-muted)', fontWeight: overdue ? 700 : 400 }}>
+      {overdue && <TriangleAlert size={11} strokeWidth={2.4} />}
+      {label}
+    </span>
+  );
+}
 
 // Auto-delete delays (ms) by preference value.
 const AUTO_DELETE_MS = { off: Infinity, '1h': 3600000, '24h': 86400000, '48h': 172800000 };
@@ -142,7 +163,7 @@ function UrgentCard({ todo, subjects, onToggle, onDelete, onEdit, onToggleSubtas
               {t(p.labelKey)}
             </span>
             {subj && <span style={{ fontSize: '.62rem', padding: '2px 7px', borderRadius: 20, background: `${subj.color}22`, color: subj.color, fontWeight: 600 }}>{subj.name}</span>}
-            {dateLabel && <span style={{ fontSize: '.62rem', color: overdue ? '#ff4d6d' : 'var(--text-muted)', fontWeight: overdue ? 700 : 400 }}>{overdue ? '⚠️ ' : ''}{dateLabel}</span>}
+            {dateLabel && <DueLabel label={dateLabel} overdue={overdue} fontSize=".62rem" />}
             <SubtaskBadge subtasks={todo.subtasks} />
           </div>
           <SubtaskList subtasks={todo.subtasks} color={p.color} onToggle={i => onToggleSubtask(todo.id, i)} />
@@ -151,9 +172,13 @@ function UrgentCard({ todo, subjects, onToggle, onDelete, onEdit, onToggleSubtas
 
       <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
         <button onClick={() => onEdit(todo)}
-          style={{ padding: '4px 10px', borderRadius: 6, border: '1px solid var(--border)', background: 'var(--bg-card)', color: 'var(--text-secondary)', fontSize: '.7rem', cursor: 'pointer' }}>✏️ {t('common.edit')}</button>
+          style={{ ...WITH_ICON, padding: '4px 10px', borderRadius: 6, border: '1px solid var(--border)', background: 'var(--bg-card)', color: 'var(--text-secondary)', fontSize: '.7rem', cursor: 'pointer' }}>
+          <Pencil size={12} strokeWidth={2.2} /> {t('common.edit')}
+        </button>
         <button onClick={() => onDelete(todo.id)}
-          style={{ padding: '4px 10px', borderRadius: 6, border: '1px solid rgba(255,77,109,.2)', background: 'rgba(255,77,109,.08)', color: '#ff4d6d', fontSize: '.7rem', cursor: 'pointer' }}>🗑 {t('todo.deleteShort')}</button>
+          style={{ ...WITH_ICON, padding: '4px 10px', borderRadius: 6, border: '1px solid rgba(255,77,109,.2)', background: 'rgba(255,77,109,.08)', color: '#ff4d6d', fontSize: '.7rem', cursor: 'pointer' }}>
+          <Trash2 size={12} strokeWidth={2.2} /> {t('todo.deleteShort')}
+        </button>
       </div>
     </motion.div>
   );
@@ -189,16 +214,20 @@ function CompactRow({ todo, subjects, onToggle, onDelete, onEdit, onToggleSubtas
           {(subj || dateLabel || hasSubs) && (
             <div style={{ display: 'flex', gap: 5, marginTop: 2, alignItems: 'center' }}>
               {subj && <span style={{ fontSize: '.58rem', padding: '1px 5px', borderRadius: 6, background: `${subj.color}20`, color: subj.color }}>{subj.name}</span>}
-              {dateLabel && <span style={{ fontSize: '.58rem', color: overdue ? '#ff4d6d' : 'var(--text-muted)', fontWeight: overdue ? 700 : 400 }}>{overdue ? '⚠️ ' : ''}{dateLabel}</span>}
+              {dateLabel && <DueLabel label={dateLabel} overdue={overdue} fontSize=".58rem" />}
               <SubtaskBadge subtasks={todo.subtasks} />
             </div>
           )}
         </div>
         <div style={{ display: 'flex', gap: 4, opacity: hover ? 1 : 0, transition: 'opacity .15s' }}>
-          <button onClick={() => onEdit(todo)}
-            style={{ width: 24, height: 24, borderRadius: 6, border: '1px solid var(--border)', background: 'var(--bg-card)', color: 'var(--text-secondary)', fontSize: '.65rem', cursor: 'pointer' }}>✏️</button>
-          <button onClick={() => onDelete(todo.id)}
-            style={{ width: 24, height: 24, borderRadius: 6, border: '1px solid rgba(255,77,109,.2)', background: 'rgba(255,77,109,.08)', color: '#ff4d6d', fontSize: '.65rem', cursor: 'pointer' }}>🗑</button>
+          <button onClick={() => onEdit(todo)} aria-label={t('common.edit')} title={t('common.edit')}
+            style={{ ...WITH_ICON, width: 24, height: 24, padding: 0, borderRadius: 6, border: '1px solid var(--border)', background: 'var(--bg-card)', color: 'var(--text-secondary)', cursor: 'pointer' }}>
+            <Pencil size={12} strokeWidth={2.2} />
+          </button>
+          <button onClick={() => onDelete(todo.id)} aria-label={t('todo.deleteShort')} title={t('todo.deleteShort')}
+            style={{ ...WITH_ICON, width: 24, height: 24, padding: 0, borderRadius: 6, border: '1px solid rgba(255,77,109,.2)', background: 'rgba(255,77,109,.08)', color: '#ff4d6d', cursor: 'pointer' }}>
+            <Trash2 size={12} strokeWidth={2.2} />
+          </button>
         </div>
       </div>
       {hasSubs && (
@@ -237,8 +266,8 @@ function TodoModal({ todo, subjects, onSave, onClose }) {
 
   const recurOptions = [
     { v: '', l: t('todo.recurNever') },
-    { v: 'daily', l: `🔄 ${t('todo.recurDaily')}` },
-    { v: 'weekly', l: `📅 ${t('todo.recurWeekly')}` },
+    { v: 'daily', l: t('todo.recurDaily'), Icon: Repeat },
+    { v: 'weekly', l: t('todo.recurWeekly'), Icon: CalendarDays },
   ];
 
   return (
@@ -249,8 +278,9 @@ function TodoModal({ todo, subjects, onSave, onClose }) {
         style={{ background: 'var(--bg-modal)', border: '1px solid var(--border-strong)', borderRadius: 20, padding: '1.8rem', width: 420, maxWidth: '100%', display: 'flex', flexDirection: 'column', gap: 16 }}>
 
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <h3 style={{ fontSize: '1.05rem', fontWeight: 800, color: 'var(--text-primary)', margin: 0 }}>
-            {todo ? `✏️ ${t('common.edit')}` : `✨ ${t('todo.modalNew')}`}
+          <h3 style={{ ...WITH_ICON, gap: 8, fontSize: '1.05rem', fontWeight: 800, color: 'var(--text-primary)', margin: 0 }}>
+            {todo ? <Pencil size={17} strokeWidth={2.2} color="var(--accent)" /> : <Sparkles size={17} strokeWidth={2.2} color="var(--accent)" />}
+            {todo ? t('common.edit') : t('todo.modalNew')}
           </h3>
           <button aria-label="Fermer" onClick={onClose} style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', fontSize: '1.2rem', cursor: 'pointer', lineHeight: 1 }}>×</button>
         </div>
@@ -268,8 +298,8 @@ function TodoModal({ todo, subjects, onSave, onClose }) {
           <div style={{ display: 'flex', gap: 8 }}>
             {Object.entries(P).map(([k, v]) => (
               <button key={k} onClick={() => setPriority(k)}
-                style={{ flex: 1, padding: '7px 0', borderRadius: 10, border: `1px solid ${priority === k ? v.color : 'var(--border)'}`, background: priority === k ? v.bg : 'var(--bg-card)', color: priority === k ? v.color : 'var(--text-secondary)', fontSize: '.75rem', fontWeight: 600, cursor: 'pointer', transition: 'all .15s' }}>
-                {v.icon} {t(v.labelKey)}
+                style={{ ...WITH_ICON, gap: 6, flex: 1, padding: '7px 0', borderRadius: 10, border: `1px solid ${priority === k ? v.color : 'var(--border)'}`, background: priority === k ? v.bg : 'var(--bg-card)', color: priority === k ? v.color : 'var(--text-secondary)', fontSize: '.75rem', fontWeight: 600, cursor: 'pointer', transition: 'all .15s' }}>
+                <PriorityDot color={v.color} /> {t(v.labelKey)}
               </button>
             ))}
           </div>
@@ -294,7 +324,8 @@ function TodoModal({ todo, subjects, onSave, onClose }) {
           <div style={{ display: 'flex', gap: 6 }}>
             {recurOptions.map(opt => (
               <button key={opt.v} onClick={() => setRecur(opt.v)}
-                style={{ flex: 1, padding: '6px 0', borderRadius: 8, border: `1px solid ${recur === opt.v ? 'var(--accent)' : 'var(--border)'}`, background: recur === opt.v ? 'var(--accent-subtle)' : 'var(--bg-card)', color: recur === opt.v ? 'var(--accent)' : 'var(--text-secondary)', fontSize: '.72rem', cursor: 'pointer', transition: 'all .15s' }}>
+                style={{ ...WITH_ICON, flex: 1, padding: '6px 0', borderRadius: 8, border: `1px solid ${recur === opt.v ? 'var(--accent)' : 'var(--border)'}`, background: recur === opt.v ? 'var(--accent-subtle)' : 'var(--bg-card)', color: recur === opt.v ? 'var(--accent)' : 'var(--text-secondary)', fontSize: '.72rem', cursor: 'pointer', transition: 'all .15s' }}>
+                {opt.Icon && <opt.Icon size={12} strokeWidth={2.2} />}
                 {opt.l}
               </button>
             ))}
@@ -331,8 +362,9 @@ function TodoModal({ todo, subjects, onSave, onClose }) {
             {t('common.cancel')}
           </button>
           <button onClick={submit}
-            style={{ flex: 2, padding: '10px', borderRadius: 10, border: 'none', background: title.trim() ? `linear-gradient(135deg,var(--accent),#6366f1)` : 'var(--bg-card)', color: title.trim() ? '#fff' : 'var(--text-muted)', fontSize: '.83rem', fontWeight: 700, cursor: title.trim() ? 'pointer' : 'default', transition: 'background .2s' }}>
-            {todo ? t('common.save') : `✨ ${t('todo.addTask')}`}
+            style={{ ...WITH_ICON, gap: 6, flex: 2, padding: '10px', borderRadius: 10, border: 'none', background: title.trim() ? `linear-gradient(135deg,var(--accent),#6366f1)` : 'var(--bg-card)', color: title.trim() ? '#fff' : 'var(--text-muted)', fontSize: '.83rem', fontWeight: 700, cursor: title.trim() ? 'pointer' : 'default', transition: 'background .2s' }}>
+            {!todo && <Plus size={15} strokeWidth={2.4} />}
+            {todo ? t('common.save') : t('todo.addTask')}
           </button>
         </div>
       </motion.div>
@@ -489,8 +521,8 @@ export default function PageTodo({ user, onNavigate }) {
     { v: 'all',  l: t('todo.filterAll') },
     { v: 'todo', l: t('todo.statTodo') },
     { v: 'done', l: t('todo.filterDone') },
-    { v: 'high', l: `🔴 ${t('todo.filterHigh')}` },
-    ...(overdue > 0 ? [{ v: 'overdue', l: `⚠️ ${t('todo.filterOverdue')}` }] : []),
+    { v: 'high', l: t('todo.filterHigh'), lead: <PriorityDot color={P.high.color} size={7} /> },
+    ...(overdue > 0 ? [{ v: 'overdue', l: t('todo.filterOverdue'), lead: <TriangleAlert size={12} strokeWidth={2.4} /> }] : []),
   ];
 
   return (
@@ -502,13 +534,17 @@ export default function PageTodo({ user, onNavigate }) {
           <h1 style={{ fontSize: '1.4rem', fontWeight: 900, color: 'var(--text-primary)', margin: 0, letterSpacing: '-.02em' }}>{t('todo.pageTitle')}</h1>
           {todayDone > 0 && (
             <motion.div initial={{ scale: 0, rotate: -10 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: 'spring', damping: 10 }}
-              style={{ padding: '3px 12px', borderRadius: 20, background: 'rgba(87,255,43,.12)', border: '1px solid rgba(87,255,43,.25)', fontSize: '.7rem', fontWeight: 700, color: '#57FF2B' }}>
-              🔥 {t('todo.doneToday', { count: todayDone })}
+              style={{ ...WITH_ICON, padding: '3px 12px', borderRadius: 20, fontSize: '.7rem', fontWeight: 700,
+                background: 'color-mix(in srgb, var(--success) 14%, transparent)',
+                color: 'color-mix(in srgb, var(--success) 70%, var(--text-primary))' }}>
+              <Flame size={13} strokeWidth={2.2} /> {t('todo.doneToday', { count: todayDone })}
             </motion.div>
           )}
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <span style={{ fontSize: '.7rem', color: 'var(--text-muted)' }}>🗑 {t('todo.autoDelete')}</span>
+          <span style={{ ...WITH_ICON, fontSize: '.7rem', color: 'var(--text-muted)' }}>
+            <Trash2 size={12} strokeWidth={2} /> {t('todo.autoDelete')}
+          </span>
           <select value={autoDelete} onChange={e => setAutoDelete(e.target.value)}
             style={{ padding: '5px 8px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--bg-card)', color: 'var(--text-primary)', fontSize: '.75rem', cursor: 'pointer' }}>
             <option value="off">{t('todo.autoNever')}</option>
@@ -518,8 +554,8 @@ export default function PageTodo({ user, onNavigate }) {
           </select>
         </div>
         <motion.button onClick={() => setModal('add')} whileHover={{ scale: 1.04 }} whileTap={{ scale: .97 }}
-          style={{ padding: '9px 22px', borderRadius: 12, border: 'none', background: 'var(--accent)', color: 'var(--bg-base)', fontSize: '.85rem', fontWeight: 700, cursor: 'pointer', boxShadow: '0 4px 20px var(--accent-glow)' }}>
-          + {t('todo.modalNew')}
+          style={{ ...WITH_ICON, gap: 6, padding: '9px 22px', borderRadius: 12, border: 'none', background: 'var(--accent)', color: 'var(--bg-base)', fontSize: '.85rem', fontWeight: 700, cursor: 'pointer', boxShadow: '0 4px 20px var(--accent-glow)' }}>
+          <Plus size={15} strokeWidth={2.4} /> {t('todo.modalNew')}
         </motion.button>
       </div>
 
@@ -556,10 +592,10 @@ export default function PageTodo({ user, onNavigate }) {
       {srDue.length > 0 && (
         <motion.div initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }}
           style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 14px',
-            background: 'rgba(74,144,217,.06)', border: '1px solid rgba(74,144,217,.2)', borderRadius: 12 }}>
-          <span style={{ fontSize: '1.2rem', flexShrink: 0 }}>🔁</span>
+            background: 'var(--accent-subtle)', borderRadius: 12 }}>
+          <Repeat size={19} strokeWidth={2} color="var(--accent)" style={{ flexShrink: 0 }} />
           <div style={{ flex: 1 }}>
-            <div style={{ fontSize: '.82rem', fontWeight: 700, color: '#93c5fd', marginBottom: 2 }}>
+            <div style={{ fontSize: '.82rem', fontWeight: 700, color: 'var(--text-primary)', marginBottom: 2 }}>
               {t('todo.srBanner', { count: srDue.length })}
             </div>
             <div style={{ fontSize: '.68rem', color: 'var(--text-muted)' }}>
@@ -569,7 +605,7 @@ export default function PageTodo({ user, onNavigate }) {
           </div>
           <button onClick={() => onNavigate?.('repetition')}
             style={{ padding: '5px 12px', borderRadius: 8, border: 'none',
-              background: 'rgba(74,144,217,.15)', color: '#93c5fd',
+              background: 'var(--accent)', color: 'var(--bg-base)',
               fontSize: '.72rem', fontWeight: 700, cursor: 'pointer', flexShrink: 0 }}>
             {t('todo.see')} →
           </button>
@@ -580,9 +616,10 @@ export default function PageTodo({ user, onNavigate }) {
       <div data-tour="tour-todo-filters" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
         {filterPills.map(f => (
           <button key={f.v} onClick={() => setFilter(f.v)}
-            style={{ padding: '5px 14px', borderRadius: 20, border: `1px solid ${filter === f.v ? 'var(--accent)' : 'var(--border)'}`,
+            style={{ ...WITH_ICON, gap: 6, padding: '5px 14px', borderRadius: 20, border: `1px solid ${filter === f.v ? 'var(--accent)' : 'var(--border)'}`,
               background: filter === f.v ? 'var(--accent-subtle)' : 'transparent',
               color: filter === f.v ? 'var(--accent)' : 'var(--text-muted)', fontSize: '.75rem', cursor: 'pointer', transition: 'all .15s', fontWeight: filter === f.v ? 600 : 400 }}>
+            {f.lead}
             {f.l}
           </button>
         ))}
@@ -593,9 +630,11 @@ export default function PageTodo({ user, onNavigate }) {
             {subjects.map(s => <option key={s.id} value={String(s.id)}>{s.name}</option>)}
           </select>
         )}
-        <div style={{ marginLeft: 'auto' }}>
-          <input value={search} onChange={e => setSearch(e.target.value)} placeholder={`🔍 ${t('common.search')}`}
-            style={{ padding: '5px 12px', borderRadius: 20, border: '1px solid var(--border)', background: 'var(--bg-input)', color: 'var(--text-primary)', fontSize: '.75rem', width: 160 }} />
+        <div style={{ marginLeft: 'auto', position: 'relative' }}>
+          <Search size={13} strokeWidth={2.2} color="var(--text-muted)" aria-hidden="true"
+            style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none' }} />
+          <input value={search} onChange={e => setSearch(e.target.value)} placeholder={t('common.search')} aria-label={t('common.search')}
+            style={{ padding: '5px 12px 5px 29px', borderRadius: 20, border: '1px solid var(--border)', background: 'var(--bg-input)', color: 'var(--text-primary)', fontSize: '.75rem', width: 160 }} />
         </div>
       </div>
 
@@ -603,9 +642,8 @@ export default function PageTodo({ user, onNavigate }) {
       <div data-tour="tour-todo-list">
       {filtered.length === 0 ? (
         <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }}
-          style={{ textAlign: 'center', padding: '4rem 2rem', color: 'var(--text-muted)', background: 'var(--bg-card)', border: '1px dashed var(--border)', borderRadius: 16 }}>
-          <div style={{ fontSize: '3rem', marginBottom: 12 }}>📭</div>
-          <div style={{ fontSize: '.9rem' }}>{todos.length === 0 ? t('todo.emptyAll') : t('todo.emptyFiltered')}</div>
+          style={{ background: 'var(--bg-card)', borderRadius: 16 }}>
+          <EmptyState icon={Inbox} description={todos.length === 0 ? t('todo.emptyAll') : t('todo.emptyFiltered')} />
         </motion.div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -614,7 +652,9 @@ export default function PageTodo({ user, onNavigate }) {
           {urgent.length > 0 && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
-                <span style={{ fontSize: '.7rem', fontWeight: 700, color: '#ff4d6d', letterSpacing: '.06em', textTransform: 'uppercase' }}>🔴 {t('todo.filterHigh')}</span>
+                <span style={{ ...WITH_ICON, gap: 7, fontSize: '.7rem', fontWeight: 700, color: '#ff4d6d', letterSpacing: '.06em', textTransform: 'uppercase' }}>
+                  <PriorityDot color={P.high.color} /> {t('todo.filterHigh')}
+                </span>
                 <div style={{ flex: 1, height: 1, background: 'rgba(255,77,109,.2)' }} />
                 <span style={{ fontSize: '.65rem', color: 'rgba(255,77,109,.5)' }}>{urgent.length}</span>
               </div>

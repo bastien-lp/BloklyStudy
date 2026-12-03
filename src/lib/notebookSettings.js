@@ -1,14 +1,14 @@
 /**
  * notebookSettings — the notebook tools as the user left them.
  * --------------------------------------------------------------------------
- * Pen style, stabilisation and dashes, shape (type, fill, dashes), the dash
- * spacing, colour and size of each tool, eraser and selection modes, text
- * formatting, the writing gestures (scribble to erase, hold for a perfect
- * shape), the colours of the toolbar (15 per tool, which the user can change
- * or remove) and the user's own colours, picked from the full spectrum with
- * the system colour picker. Remembered in this browser only (localStorage) —
- * preferences, not notes. Every field is checked on load, so settings saved
- * by an older version still load.
+ * Pen style and dashes, shape (type, fill, dashes), the dash spacing, colour
+ * and size of each tool, eraser and selection modes, text formatting, the
+ * writing gestures (scribble to erase, hold for a perfect shape), the colours
+ * of the toolbar (15 per tool, which the user can change or remove) and the
+ * user's own colours, mixed from the full spectrum in the app's colour mixer.
+ * Remembered in this browser only (localStorage) — preferences, not notes.
+ * Every field is checked on load, so settings saved by an older version still
+ * load (fields no longer used, like the old stabilisation, are dropped).
  */
 
 import { PEN_STYLE_IDS, SIZE_RANGE } from './ink';
@@ -33,9 +33,6 @@ export const TEXT_HIGHLIGHTS = ['#FFD84D', '#7CF29C', '#7CC8FF', '#FF9ED2', '#FF
 /** Dash and gap lengths, in multiples of the line's thickness (see ink.dashPattern). */
 export const DASH_RANGE = { dash: [0.5, 10], gap: [0.5, 10] };
 
-/** Stabilisation 0..1 → how far the line trails the pen (perfect-freehand's streamline). */
-export const streamlineOf = stabilization => 0.05 + 0.75 * stabilization;
-
 const DEFAULTS = {
   penStyle: 'fountain',
   shapeType: 'rect',
@@ -47,7 +44,6 @@ const DEFAULTS = {
   size: { pen: 3.5, highlighter: 24, eraser: 14, text: 22 },
   eraserPrecise: true,
   selectRect: false,          // lasso: free loop (false) or rectangle (true)
-  stabilization: 0.4,         // 0 = raw, 1 = very smooth
   scribbleErase: true,
   holdToShape: true,
   text: { font: 'system', bold: false, italic: false, underline: false, align: 'left', highlight: null },
@@ -105,7 +101,6 @@ export function loadSettings() {
     },
     eraserPrecise: bool(s.eraserPrecise, DEFAULTS.eraserPrecise),
     selectRect: bool(s.selectRect, DEFAULTS.selectRect),
-    stabilization: inRange(s.stabilization, [0, 1], DEFAULTS.stabilization),
     scribbleErase: bool(s.scribbleErase, DEFAULTS.scribbleErase),
     holdToShape: bool(s.holdToShape, DEFAULTS.holdToShape),
     text: {

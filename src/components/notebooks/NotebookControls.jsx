@@ -6,11 +6,13 @@
  *   SizeSlider    thickness on a logarithmic scale, with a true-size preview
  *   PopoverButton an icon button opening a panel (closed by a press outside)
  *   ColorPicker   the full palette: the toolbar's colours and the user's own
- *                 (both can be changed and removed), presets, any colour
+ *                 (both can be changed and removed), presets, and any colour
+ *                 from the app's own mixer (square + hue bar + hex code),
+ *                 which works the same with a finger, a pen or a mouse
  *   Switch        an on / off row of a settings panel
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { Palette, Plus, X, Check, Pencil } from 'lucide-react';
 import { useTranslation } from '../../i18n';
 import {
@@ -79,7 +81,117 @@ export function PopoverButton({ icon: Icon, content, label, active = false, chil
   );
 }
 
-/** A colour of an editable list: a tap changes it (system picker), the cross removes it. */
+/* ---------------------------------------------------------------- colours */
+
+const sameColor = (a, b) => typeof a === 'string' && typeof b === 'string' && a.toLowerCase() === b.toLowerCase();
+const HEX = /^#?([0-9a-f]{6})$/i;
+
+/** '#rrggbb' → [hue 0..360, saturation 0..1, value 0..1]. */
+function hexToHsv(hex) {
+  const m = HEX.exec(hex || '');
+  if (!m) return [210, 0.8, 0.85];
+  const n = parseInt(m[1], 16);
+  const r = (n >> 16) / 255, g = ((n >> 8) & 255) / 255, b = (n & 255) / 255;
+  const max = Math.max(r, g, b), d = max - Math.min(r, g, b);
+  let h = 0;
+  if (d) h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return [(h * 60 + 360) % 360, max ? d / max : 0, max];
+}
+
+/** [hue, saturation, value] → '#RRGGBB'. */
+function hsvToHex([h, s, v]) {
+  const f = k => {
+    const x = (k + h / 60) % 6;
+    return Math.round(255 * (v - v * s * Math.max(0, Math.min(x, 4 - x, 1))));
+  };
+  return `#${[f(5), f(3), f(1)].map(c => c.toString(16).padStart(2, '0')).join('')}`.toUpperCase();
+}
+
+const MIXER_W = 230;
+
+/**
+ * A pad a finger, a pen or a mouse drags on (the colour square, the hue bar):
+ * `onMove(x, y)` gets the position as fractions 0..1 of its size.
+ */
+function DragPad({ onMove, label, style, children }) {
+  const at = e => {
+    const r = e.currentTarget.getBoundingClientRect();
+    onMove(clamp((e.clientX - r.left) / r.width, 0, 1), clamp((e.clientY - r.top) / r.height, 0, 1));
+  };
+  return (
+    <div role="presentation" aria-label={label}
+      onPointerDown={e => { e.currentTarget.setPointerCapture(e.pointerId); at(e); }}
+      onPointerMove={e => { if (e.currentTarget.hasPointerCapture(e.pointerId)) at(e); }}
+      style={{ position: 'relative', touchAction: 'none', cursor: 'crosshair', ...style }}>
+      {children}
+    </div>
+  );
+}
+
+const knob = { position: 'absolute', width: 18, height: 18, borderRadius: '50%', transform: 'translate(-50%, -50%)',
+  border: '3px solid #fff', boxShadow: '0 0 0 1px rgba(0,0,0,.35), 0 2px 6px rgba(0,0,0,.35)', pointerEvents: 'none' };
+
+/**
+ * The colour mixer, drawn by the app itself (the system picker cannot be
+ * relied on with a finger or a pen on a tablet): a saturation / brightness
+ * square, a hue bar and the hex code. `onDone(hex)` or `onCancel()`.
+ */
+function ColorMixer({ initial, title, doneLabel, onDone, onCancel }) {
+  const { t } = useTranslation();
+  const [hsv, setHsv] = useState(() => hexToHsv(initial));
+  const [typed, setTyped] = useState(null); // the hex field while it is typed in
+  const hex = hsvToHex(hsv);
+  const [h, s, v] = hsv;
+  const typedValid = typed === null || HEX.test(typed);
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 12, width: MIXER_W }}>
+      <span style={smallHeading}>{title}</span>
+      <DragPad label={t('notebooks.mixerShade')} onMove={(x, y) => { setTyped(null); setHsv([h, x, 1 - y]); }}
+        style={{ height: 150, borderRadius: 12,
+          background: `linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, transparent), hsl(${h}, 100%, 50%)` }}>
+        <span style={{ ...knob, left: `${s * 100}%`, top: `${(1 - v) * 100}%`, background: hex }} />
+      </DragPad>
+      <DragPad label={t('notebooks.mixerHue')} onMove={x => { setTyped(null); setHsv([x * 359.9, s, v]); }}
+        style={{ height: 18, borderRadius: 9, margin: '0 9px',
+          background: 'linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00)' }}>
+        <span style={{ ...knob, left: `${(h / 360) * 100}%`, top: '50%', background: `hsl(${h}, 100%, 50%)` }} />
+      </DragPad>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+        <span aria-hidden="true" style={{ display: 'flex', borderRadius: 10, overflow: 'hidden', flexShrink: 0,
+          boxShadow: 'inset 0 0 0 1px var(--border-strong)' }}>
+          <span title={t('notebooks.mixerBefore')} style={{ width: 22, height: 34, background: initial || hex }} />
+          <span style={{ width: 34, height: 34, background: hex }} />
+        </span>
+        <input value={typed ?? hex} maxLength={7} spellCheck={false} autoCapitalize="characters" aria-label={t('notebooks.mixerHex')}
+          aria-invalid={!typedValid}
+          onChange={e => {
+            const text = e.target.value.trim();
+            setTyped(text);
+            if (HEX.test(text)) setHsv(hexToHsv(text.startsWith('#') ? text : `#${text}`));
+          }}
+          onBlur={() => setTyped(null)}
+          style={{ flex: 1, minWidth: 0, height: 34, padding: '0 10px', borderRadius: 10, fontSize: '.84rem', fontWeight: 600,
+            fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', letterSpacing: '.04em',
+            background: 'var(--bg-input)', color: 'var(--text-primary)',
+            border: `1px solid ${typedValid ? 'var(--border-strong)' : 'var(--danger)'}`, outline: 'none' }} />
+      </div>
+      <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+        <button onClick={onCancel}
+          style={{ ...iconBtn(false), width: 'auto', height: 34, padding: '0 14px', fontSize: '.78rem', fontWeight: 700 }}>
+          {t('common.cancel')}
+        </button>
+        <button onClick={() => onDone(hex)}
+          style={{ ...iconBtn(true), width: 'auto', height: 34, padding: '0 14px', gap: 6, fontSize: '.78rem', fontWeight: 700 }}>
+          <Check size={15} strokeWidth={2.6} />
+          {doneLabel}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** A colour of an editable list: a tap changes it (in the mixer), the cross removes it. */
 function EditableSwatch({ color, onChange, onRemove }) {
   const { t } = useTranslation();
   return (
@@ -97,61 +209,53 @@ function EditableSwatch({ color, onChange, onRemove }) {
 
 /**
  * The content of the colour panel (see ColorPicker): the toolbar's colours,
- * the presets and the user's own colours. In edit mode a colour of the
- * toolbar or of the user's own changes on a tap and goes with its cross.
+ * the presets the toolbar does not already show and the user's own colours.
+ * In edit mode a colour of the toolbar or of the user's own changes on a tap
+ * and goes with its cross. New and changed colours come from the ColorMixer,
+ * shown in the same panel in place of the grids.
  */
 function PaletteGrid({ tool, settings, onSettings, current, onPick }) {
   const { t } = useTranslation();
   const [editing, setEditing] = useState(false);
-  const pickerRef = useRef(null);   // "any colour": added to the user's colours, and picked
-  const changeRef = useRef(null);   // changes (or adds) a colour of a list
-  const target = useRef(null);      // what changeRef is for: { list: 'bar' | 'custom', index } or { list, add: true }
+  // What the mixer is open for: { kind: 'pick' } (a new colour of the user's,
+  // picked at once), { kind: 'add', list } or { kind: 'change', list, index }.
+  const [mixing, setMixing] = useState(null);
 
-  // The native `change` event fires once the system picker closes (React's
-  // onChange would fire for every colour crossed on the way).
-  useEffect(() => {
-    const el = pickerRef.current;
-    const onChange = () => {
-      onSettings(s => (onPick ? addCustomColor(s, el.value) : pickColor(addCustomColor(s, el.value), tool, el.value)));
-      onPick?.(el.value);
+  const choose = c => (onPick ? onPick(c) : onSettings(s => pickColor(s, tool, c)));
+
+  if (mixing) {
+    const done = c => {
+      if (mixing.kind === 'pick') {
+        onSettings(s => (onPick ? addCustomColor(s, c) : pickColor(addCustomColor(s, c), tool, c)));
+        onPick?.(c);
+      } else if (mixing.kind === 'add') {
+        onSettings(s => appendColor(s, tool, mixing.list, c));
+      } else {
+        onSettings(s => replaceColor(s, tool, mixing.list, mixing.index, c));
+      }
+      setMixing(null);
     };
-    el.addEventListener('change', onChange);
-    return () => el.removeEventListener('change', onChange);
-  }, [tool, onSettings, onPick]);
-
-  useEffect(() => {
-    const el = changeRef.current;
-    const onChange = () => {
-      const to = target.current;
-      target.current = null;
-      if (!to) return;
-      onSettings(s => (to.add ? appendColor(s, tool, to.list, el.value) : replaceColor(s, tool, to.list, to.index, el.value)));
-    };
-    el.addEventListener('change', onChange);
-    return () => el.removeEventListener('change', onChange);
-  }, [tool, onSettings]);
-
-  /** Opens the system picker to change colour `index` of a list (or to add one). */
-  const openPicker = (to, color) => {
-    target.current = to;
-    changeRef.current.value = color || '#000000';
-    changeRef.current.click();
-  };
+    return (
+      <ColorMixer initial={mixing.from || current} onDone={done} onCancel={() => setMixing(null)}
+        title={t(mixing.kind === 'change' ? 'notebooks.changeColor' : 'notebooks.addColor')}
+        doneLabel={t(mixing.kind === 'change' ? 'notebooks.mixerApply' : 'notebooks.mixerAdd')} />
+    );
+  }
 
   const grid = { display: 'grid', gridTemplateColumns: 'repeat(7, 26px)', gap: 8 };
-  const choose = c => (onPick ? onPick(c) : onSettings(s => pickColor(s, tool, c)));
   const bar = settings.recent[tool];
-  const addButton = list => (
-    <button onClick={() => openPicker({ list, add: true }, current)} aria-label={t('notebooks.addColor')} title={t('notebooks.addColor')}
+  const presets = COLOR_PRESETS[tool].filter(c => !bar.some(b => sameColor(b, c)));
+  const addButton = (onClick, label) => (
+    <button onClick={onClick} aria-label={label} title={label}
       style={{ width: 26, height: 26, borderRadius: '50%', border: '1.5px dashed var(--border-strong)', background: 'transparent',
         cursor: 'pointer', color: 'var(--text-secondary)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: 0 }}>
       <Plus size={13} strokeWidth={2.6} />
     </button>
   );
   const list = (name, colors) => colors.map((c, i) => (editing
-    ? <EditableSwatch key={`${c}-${i}`} color={c} onChange={() => openPicker({ list: name, index: i }, c)}
+    ? <EditableSwatch key={`${c}-${i}`} color={c} onChange={() => setMixing({ kind: 'change', list: name, index: i, from: c })}
         onRemove={() => onSettings(s => removeColor(s, tool, name, i))} />
-    : <Swatch key={`${c}-${i}`} color={c} selected={c === current} onClick={() => choose(c)} />));
+    : <Swatch key={`${c}-${i}`} color={c} selected={sameColor(c, current)} onClick={() => choose(c)} />));
 
   return (
     <>
@@ -163,32 +267,34 @@ function PaletteGrid({ tool, settings, onSettings, current, onPick }) {
           {editing ? t('notebooks.paletteDone') : t('notebooks.paletteEdit')}
         </button>
       </div>
-      {editing && <span style={{ fontSize: '.7rem', color: 'var(--text-muted)', maxWidth: 240 }}>{t('notebooks.paletteEditHint')}</span>}
+      {editing && <span style={{ fontSize: '.7rem', color: 'var(--text-muted)', maxWidth: MIXER_W }}>{t('notebooks.paletteEditHint')}</span>}
       <div style={grid}>
         {list('bar', bar)}
-        {editing && bar.length < RECENT_MAX && addButton('bar')}
+        {editing && bar.length < RECENT_MAX && addButton(() => setMixing({ kind: 'add', list: 'bar' }), t('notebooks.addColor'))}
       </div>
-      <span style={smallHeading}>{t('notebooks.presetColors')}</span>
-      <div style={grid}>
-        {COLOR_PRESETS[tool].map(c => <Swatch key={c} color={c} selected={c === current} onClick={() => choose(c)} />)}
-      </div>
+      {presets.length > 0 && (
+        <>
+          <span style={smallHeading}>{t('notebooks.presetColors')}</span>
+          <div style={grid}>
+            {presets.map(c => <Swatch key={c} color={c} selected={sameColor(c, current)} onClick={() => choose(c)} />)}
+          </div>
+        </>
+      )}
       <span style={smallHeading}>{t('notebooks.myColors')}</span>
       <div style={grid}>
         {list('custom', settings.custom)}
-        <label title={t('notebooks.anyColor')} aria-label={t('notebooks.anyColor')}
-          style={{ position: 'relative', width: 26, height: 26, borderRadius: '50%', cursor: 'pointer', display: 'inline-flex',
+        <button onClick={() => setMixing({ kind: 'pick' })} title={t('notebooks.anyColor')} aria-label={t('notebooks.anyColor')}
+          style={{ width: 26, height: 26, borderRadius: '50%', border: 'none', padding: 0, cursor: 'pointer', display: 'inline-flex',
             alignItems: 'center', justifyContent: 'center', color: 'var(--text-secondary)',
             background: 'conic-gradient(#f44, #fd4, #4d4, #4dd, #44f, #d4d, #f44)' }}>
           <span style={{ width: 16, height: 16, borderRadius: '50%', background: 'var(--bg-modal)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
             <Plus size={12} strokeWidth={3} />
           </span>
-          <input ref={pickerRef} type="color" defaultValue={current || '#000000'}
-            style={{ position: 'absolute', inset: 0, opacity: 0, width: '100%', height: '100%', cursor: 'pointer' }} />
-        </label>
+        </button>
       </div>
-      {/* Changes a colour of a list; opened by a tap on it (kept in the page, so the system picker can open). */}
-      <input ref={changeRef} type="color" tabIndex={-1} aria-hidden="true"
-        style={{ position: 'absolute', left: 12, bottom: 12, width: 1, height: 1, opacity: 0, pointerEvents: 'none' }} />
+      {settings.custom.length === 0 && (
+        <span style={{ fontSize: '.7rem', color: 'var(--text-muted)', maxWidth: MIXER_W, marginTop: -4 }}>{t('notebooks.myColorsHint')}</span>
+      )}
     </>
   );
 }

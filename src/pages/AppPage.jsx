@@ -23,7 +23,7 @@ import {
   CalendarDays, CheckSquare, TrendingUp, Star, FileText,
   Layers, RefreshCw, CalendarClock, BarChart2, Users,
   BookOpen, HandMetal, Power, Zap, Play,
-  LibraryBig, Palette, TreePine, Wrench, NotebookPen,
+  LibraryBig, Palette, TreePine, Wrench, NotebookPen, ChevronRight, Settings, Pencil, Trash2,
 } from 'lucide-react';
 import { useTranslation } from '../i18n';
 import { isDue } from '../data/repetition';
@@ -184,7 +184,9 @@ function ChaptersEditor({ subject, onEdit }) {
       <button onClick={() => setOpen(o => !o)}
         style={{ width: '100%', padding: '6px 12px', background: 'transparent', border: 'none',
           cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6, color: 'var(--text-secondary)', fontSize: '.72rem' }}>
-        <motion.span animate={{ rotate: open ? 90 : 0 }} style={{ display: 'inline-block' }}>▶</motion.span>
+        <motion.span animate={{ rotate: open ? 90 : 0 }} style={{ display: 'inline-flex' }}>
+          <ChevronRight size={13} strokeWidth={2.4} aria-hidden="true" />
+        </motion.span>
         {t('app.chaptersManage', { count: chapters.length })}
       </button>
       <AnimatePresence>
@@ -274,17 +276,21 @@ function SubjectModal({ onAdd, onDelete, onEdit, subjects, onClose }) {
 
         {/* Header */}
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <h3 style={{ color: 'var(--text-primary)', fontWeight: 800, fontSize: '1rem', margin: 0 }}>📚 {t('app.subjectsTitle')}</h3>
+          <h3 style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--text-primary)', fontWeight: 800, fontSize: '1rem', margin: 0 }}>
+            <LibraryBig size={17} strokeWidth={2.2} color="var(--accent)" aria-hidden="true" /> {t('app.subjectsTitle')}
+          </h3>
           <button aria-label="Fermer" onClick={onClose} style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', fontSize: '1.3rem', cursor: 'pointer' }}>×</button>
         </div>
 
         {/* Tabs */}
         <div style={{ display: 'flex', gap: 4, background: 'var(--bg-card)', padding: 4, borderRadius: 10 }}>
-          {[{ v: 'add', l: t('app.tabAdd') }, { v: 'manage', l: `⚙️ ${t('app.tabManage')} (${subjects.length})` }].map(tt => (
+          {[{ v: 'add', l: t('app.tabAdd') }, { v: 'manage', l: `${t('app.tabManage')} (${subjects.length})`, Icon: Settings }].map(tt => (
             <button key={tt.v} onClick={() => setTab(tt.v)}
               style={{ flex: 1, padding: '7px', borderRadius: 7, border: 'none', cursor: 'pointer', fontSize: '.78rem', fontWeight: 500,
+                display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6,
                 background: tab === tt.v ? 'var(--accent-subtle)' : 'transparent',
                 color: tab === tt.v ? 'var(--text-primary)' : 'var(--text-muted)' }}>
+              {tt.Icon && <tt.Icon size={13} strokeWidth={2.2} aria-hidden="true" />}
               {tt.l}
             </button>
           ))}
@@ -421,10 +427,14 @@ function SubjectModal({ onAdd, onDelete, onEdit, subjects, onClose }) {
                         )}
                       </span>
                       {s.date && <span style={{ fontSize: '.65rem', color: 'var(--text-muted)' }}>{formatDate(s.date, { day: 'numeric', month: 'short' })}</span>}
-                      <button onClick={() => startEdit(s)}
-                        style={{ width: 28, height: 28, borderRadius: 7, border: '1px solid var(--border)', background: 'transparent', color: 'var(--text-secondary)', fontSize: '.8rem', cursor: 'pointer' }}>✏️</button>
-                      <button onClick={() => setConfirmDel(s.id)}
-                        style={{ width: 28, height: 28, borderRadius: 7, border: '1px solid rgba(231,76,60,.2)', background: 'rgba(231,76,60,.08)', color: '#E74C3C', fontSize: '.8rem', cursor: 'pointer' }}>🗑</button>
+                      <button onClick={() => startEdit(s)} aria-label={t('common.edit')} title={t('common.edit')}
+                        style={{ width: 28, height: 28, padding: 0, borderRadius: 7, border: '1px solid var(--border)', background: 'transparent', color: 'var(--text-secondary)', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
+                        <Pencil size={13} strokeWidth={2.2} aria-hidden="true" />
+                      </button>
+                      <button onClick={() => setConfirmDel(s.id)} aria-label={t('common.delete')} title={t('common.delete')}
+                        style={{ width: 28, height: 28, padding: 0, borderRadius: 7, border: '1px solid rgba(231,76,60,.2)', background: 'rgba(231,76,60,.08)', color: '#E74C3C', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
+                        <Trash2 size={13} strokeWidth={2.2} aria-hidden="true" />
+                      </button>
                     </div>
                     {/* Chapters */}
                     {s.chapters?.length > 0 && (
@@ -1082,7 +1092,7 @@ export default function AppPage({ user, prefs, setPrefs, setUserXp, devUnlocked,
             onClick={e => e.target === e.currentTarget && setShowDevCode(false)}>
             <motion.div initial={{ scale: .9, y: 20 }} animate={{ scale: 1, y: 0 }}
               style={{ background: '#0a0a18', border: '1px solid rgba(255,100,0,.3)', borderRadius: 16, padding: '2rem', width: 300, maxWidth: '100%', boxSizing: 'border-box', display: 'flex', flexDirection: 'column', gap: 12, alignItems: 'center' }}>
-              <div style={{ fontSize: '1.5rem' }}>🛠️</div>
+              <Wrench size={24} strokeWidth={2} color="#ff8a3d" aria-hidden="true" />
               <div style={{ fontSize: '.85rem', color: 'var(--text-secondary)', textAlign: 'center' }}>
                 {t('app.devCodePrompt')}
               </div>

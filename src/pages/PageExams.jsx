@@ -21,6 +21,12 @@ import { useTranslation } from '../i18n';
 import { GuidedTour, useGuidedTour, TourButton } from '../components/GuidedTour';
 import { reportSaveError, reportError } from '../lib/notify';
 import { PAGE_MAX_W } from '../components/ui/scale';
+import { EmptyState } from '../components/ui';
+import { CalendarDays, CalendarClock, Radar, Target, ClipboardCopy, CalendarX } from 'lucide-react';
+
+/** A section heading with its icon, where the titles used to lead with an emoji. */
+const HEADING_ICON = { size: 16, strokeWidth: 2.2, color: 'var(--accent)', 'aria-hidden': true, style: { flexShrink: 0 } };
+const HEADING = { display: 'flex', alignItems: 'center', gap: 7, fontSize: '.95rem', fontWeight: 700, color: 'var(--text-primary)', margin: 0 };
 
 // ── Pure helpers ─────────────────────────────────────────────────────────────
 function daysUntil(dateStr) {
@@ -173,7 +179,12 @@ function ExamCountdownCard({ subject, index }) {
           </div>
         </div>
         <div style={{ flex: 1 }}>
-          {subject.date && <div style={{ fontSize: '.65rem', color: 'var(--text-muted)', marginBottom: 5 }}>📅 {formatDate(subject.date, { day: '2-digit', month: '2-digit', year: 'numeric' })}</div>}
+          {subject.date && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: '.65rem', color: 'var(--text-muted)', marginBottom: 5 }}>
+              <CalendarDays size={11} strokeWidth={2.2} aria-hidden="true" />
+              {formatDate(subject.date, { day: '2-digit', month: '2-digit', year: 'numeric' })}
+            </div>
+          )}
           <div style={{ height: 4, background: 'var(--border)', borderRadius: 10, overflow: 'hidden', marginBottom: 2 }}>
             <motion.div initial={{ width: 0 }} animate={{ width: `${progPct}%` }} transition={{ duration: .8, delay: index * .06 + .5 }}
               style={{ height: '100%', background: color, borderRadius: 10 }} />
@@ -506,7 +517,7 @@ export default function PageExams({ user }) {
       {/* ── Countdown cards ── */}
       <section data-tour="tour-exams-cards">
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
-          <h2 style={{ fontSize: '.95rem', fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>📆 {t('exams.examsTitle')}</h2>
+          <h2 style={HEADING}><CalendarClock {...HEADING_ICON} /> {t('exams.examsTitle')}</h2>
           <div style={{ height: 1, flex: 1, background: 'var(--border)' }} />
           <span style={{ fontSize: '.68rem', color: 'var(--text-muted)', marginRight: 4 }}>{t('exams.dateCount', { count: withDate.length })}</span>
           <motion.button onClick={() => setCountdownOpen(o => !o)} whileTap={{ scale: .92 }}
@@ -522,8 +533,8 @@ export default function PageExams({ user }) {
               exit={{ height: 0, opacity: 0 }} transition={{ duration: .25 }}
               style={{ overflow: 'hidden' }}>
               {withDate.length === 0
-                ? <div style={{ textAlign: 'center', padding: '2.5rem', color: 'var(--text-muted)', fontSize: '.82rem', background: 'var(--bg-card)', border: '1px dashed var(--border)', borderRadius: 14 }}>
-                    📭 {t('exams.noExams')}
+                ? <div style={{ background: 'var(--bg-card)', borderRadius: 14 }}>
+                    <EmptyState icon={CalendarX} description={t('exams.noExams')} style={{ padding: '2rem 1.5rem' }} />
                   </div>
                 : <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(185px,1fr))', gap: 10 }}>
                     {withDate.map((s, i) => <ExamCountdownCard key={s.id} subject={s} index={i} />)}
@@ -536,7 +547,7 @@ export default function PageExams({ user }) {
       {/* ── Radar ── */}
       {subjects.filter(s => calcNote(s.epreuves, simMode) !== null).length >= 3 && (
         <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 14, padding: '1.5rem', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-          <h3 style={{ fontSize: '.95rem', fontWeight: 700, color: 'var(--text-primary)', marginBottom: 12 }}>🕸️ {t('exams.radarTitle')}</h3>
+          <h3 style={{ ...HEADING, marginBottom: 12 }}><Radar {...HEADING_ICON} /> {t('exams.radarTitle')}</h3>
           <RadarChart subjects={subjects} simMode={simMode} />
         </div>
       )}
@@ -544,7 +555,7 @@ export default function PageExams({ user }) {
       {/* ── Grade calculator ── */}
       <section data-tour="tour-exams-epreuves">
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
-          <h2 style={{ fontSize: '.95rem', fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>🎯 {t('exams.gradesTitle')}</h2>
+          <h2 style={HEADING}><Target {...HEADING_ICON} /> {t('exams.gradesTitle')}</h2>
           <div style={{ height: 1, flex: 1, background: 'var(--border)' }} />
           <span style={{ fontSize: '.68rem', color: 'var(--text-muted)' }}>{t('exams.clickHint')}</span>
         </div>
@@ -556,10 +567,11 @@ export default function PageExams({ user }) {
               ))}
         </div>
         <button onClick={copyRecap}
-          style={{ width: '100%', padding: '9px', border: '1px dashed var(--border)', borderRadius: 10, background: 'transparent', color: 'var(--text-muted)', fontSize: '.78rem', cursor: 'pointer', transition: 'all .2s' }}
+          style={{ width: '100%', padding: '9px', border: '1px dashed var(--border)', borderRadius: 10, background: 'transparent', color: 'var(--text-muted)', fontSize: '.78rem', cursor: 'pointer', transition: 'all .2s',
+            display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
           onMouseEnter={e => { e.currentTarget.style.borderColor = 'var(--accent)'; e.currentTarget.style.color = 'var(--accent)'; e.currentTarget.style.background = 'var(--accent-subtle)'; }}
           onMouseLeave={e => { e.currentTarget.style.borderColor = 'var(--border)'; e.currentTarget.style.color = 'var(--text-muted)'; e.currentTarget.style.background = 'transparent'; }}>
-          📋 {t('exams.copyRecap')}
+          <ClipboardCopy size={14} strokeWidth={2.2} aria-hidden="true" /> {t('exams.copyRecap')}
         </button>
       </section>
 

@@ -93,7 +93,11 @@ export default function LanguageSwitcher({ lang, onChange, variant = 'app' }) {
                     fontSize: '.8rem', fontWeight: active ? 700 : 500,
                     fontFamily: 'inherit', textAlign: 'left',
                   }}>
-                  <span style={{ fontSize: '1rem', lineHeight: 1 }}>{l.flag}</span>
+                  <span aria-hidden="true" style={{ width: 24, padding: '2px 0', borderRadius: 5, flexShrink: 0,
+                    border: '1px solid currentColor', opacity: .75, textAlign: 'center',
+                    fontSize: '.6rem', fontWeight: 800, letterSpacing: '.04em', lineHeight: 1.2 }}>
+                    {l.code.toUpperCase()}
+                  </span>
                   <span style={{ flex: 1 }}>{l.label}</span>
                   {active && <Check size={13} strokeWidth={2.6} />}
                 </button>

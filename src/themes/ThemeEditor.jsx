@@ -1,5 +1,9 @@
 import { useState } from 'react';
 import { motion } from 'motion/react';
+import {
+  Lock, Check, Zap, Palette, Type, Sprout, PanelsTopLeft, SlidersHorizontal, Sparkles, CalendarDays,
+  AppWindow, RectangleHorizontal,
+} from 'lucide-react';
 import { useTranslation } from '../i18n';
 import { PLANT_SPECIES } from '../lib/plantSpecies';
 import { GardenPlant } from '../components/GardenScene';
@@ -47,7 +51,8 @@ function ThemePreview({ vars }) {
         <span style={{ fontSize:'.74rem',fontWeight:800,color:'var(--text-primary)' }}>Blokly</span>
         <span style={{ marginLeft:'auto', padding:'2px 8px', borderRadius:12,
           background:'var(--bg-card)', border:'1px solid var(--border)',
-          fontSize:'.58rem',fontWeight:800,color:'var(--xp-color)' }}>⚡ 1 250 XP</span>
+          fontSize:'.58rem',fontWeight:800,color:'var(--xp-color)',
+          display:'inline-flex',alignItems:'center',gap:3 }}><Zap size={9} aria-hidden="true" /> 1 250 XP</span>
         <span style={{ width:18,height:18,borderRadius:'50%', background:'var(--accent)' }}/>
       </div>
 
@@ -130,7 +135,7 @@ function ThemeCard({ theme, selected, userXp, onClick }) {
       whileHover={!locked ? {scale:1.04, y:-2} : {}}
       whileTap={!locked ? {scale:.97} : {}}
       onClick={() => !locked && onClick(theme.id)}
-      title={locked ? `🔒 ${t('themeEditor.unlockAtLevel', { level: unlockLevelOf(theme) })}` : theme.desc}
+      title={locked ? t('themeEditor.unlockAtLevel', { level: unlockLevelOf(theme) }) : theme.desc}
       style={{
         padding:0, borderRadius:12, border:'none', cursor:locked?'not-allowed':'pointer',
         outline: active ? '2px solid #4A90D9' : '1px solid rgba(255,255,255,.1)',
@@ -177,11 +182,11 @@ function ThemeCard({ theme, selected, userXp, onClick }) {
         <span style={{ fontSize:'.58rem', fontWeight:700,
           color:vars['--text-primary'], overflow:'hidden', textOverflow:'ellipsis',
           whiteSpace:'nowrap', maxWidth:60 }}>
-          {theme.emoji} {theme.name}
+          {theme.name}
         </span>
         {locked && (
-          <span style={{ fontSize:'.5rem', color:vars['--text-muted'] }}>
-            🔒 {t('themeEditor.lockedAt', { level: unlockLevelOf(theme) })}
+          <span style={{ fontSize:'.5rem', color:vars['--text-muted'], display:'inline-flex', alignItems:'center', gap:2 }}>
+            <Lock size={8} aria-hidden="true" /> {t('themeEditor.lockedAt', { level: unlockLevelOf(theme) })}
           </span>
         )}
       </div>
@@ -190,7 +195,7 @@ function ThemeCard({ theme, selected, userXp, onClick }) {
         <div style={{ position:'absolute', top:4, right:4, width:14, height:14,
           borderRadius:'50%', background:'#4A90D9', border:'2px solid #fff',
           display:'flex', alignItems:'center', justifyContent:'center',
-          fontSize:'.5rem', color:'#fff', fontWeight:700 }}>✓</div>
+          color:'#fff' }}><Check size={8} strokeWidth={3.5} aria-hidden="true" /></div>
       )}
     </motion.button>
   );
@@ -222,8 +227,8 @@ function FontCard({ font, selected, userXp, onClick }) {
         {font.name}
       </span>
       {locked && (
-        <span style={{ fontSize:'.5rem', color:'var(--text-muted)' }}>
-          🔒 {t('themeEditor.lockedAt', { level: unlockLevelOf(font) })}
+        <span style={{ fontSize:'.5rem', color:'var(--text-muted)', display:'inline-flex', alignItems:'center', gap:2 }}>
+          <Lock size={8} aria-hidden="true" /> {t('themeEditor.lockedAt', { level: unlockLevelOf(font) })}
         </span>
       )}
     </motion.button>
@@ -266,8 +271,8 @@ function PlantCard({ species, selected, userXp, onClick }) {
         </span>
       </span>
       {locked && (
-        <span style={{ fontSize:'.52rem', fontWeight:700, color:SCENE.ink }}>
-          🔒 {t('themeEditor.lockedAt', { level: unlockLevelOf(species) })}
+        <span style={{ fontSize:'.52rem', fontWeight:700, color:SCENE.ink, display:'inline-flex', alignItems:'center', gap:2 }}>
+          <Lock size={9} aria-hidden="true" /> {t('themeEditor.lockedAt', { level: unlockLevelOf(species) })}
         </span>
       )}
     </motion.button>
@@ -338,7 +343,6 @@ function OptionChip({ item, selected, onClick, previewType }) {
       {previewType==='radius'  && <RadiusPreview  radiusId={item.id} />}
       {previewType==='density' && <DensityPreview densityId={item.id} />}
       {previewType==='anim'    && <AnimPreview    animId={item.id} />}
-      {!previewType && <span style={{ fontSize:'1.1rem' }}>{item.emoji}</span>}
       <span style={{ fontSize:'.65rem', color:active?'var(--accent)':'var(--text-muted)',
         fontWeight:active?700:400 }}>{item.name}</span>
       {item.desc && (
@@ -349,10 +353,10 @@ function OptionChip({ item, selected, onClick, previewType }) {
   );
 }
 
-function Slider({ label, emoji, value, min, max, step=1, onChange, unit='' }) {
+function Slider({ label, icon: Icon, value, min, max, step=1, onChange, unit='' }) {
   return (
     <div style={{ display:'flex', alignItems:'center', gap:10 }}>
-      <span style={{ fontSize:'.85rem', flexShrink:0 }}>{emoji}</span>
+      <Icon size={15} color="var(--text-muted)" aria-hidden="true" style={{ flexShrink:0 }} />
       <span style={{ fontSize:'.75rem', color:'var(--text-secondary)', flex:1 }}>{label}</span>
       <input type="range" min={min} max={max} step={step} value={value}
         onChange={e=>onChange(parseFloat(e.target.value))}
@@ -425,12 +429,12 @@ export default function ThemeEditor({ prefs, userXp=0, onSave, onClose, customAl
   const sortedPlants = [...PLANT_SPECIES].sort((a,b)=>unlockXpOf(a)-unlockXpOf(b));
 
   const tabs = [
-    { v:'themes', l:t('themeEditor.tabThemes') },
-    { v:'fonts',  l:t('themeEditor.tabFonts') },
-    { v:'plants', l:t('themeEditor.tabPlants') },
-    { v:'layout', l:t('themeEditor.tabLayout') },
+    { v:'themes', l:t('themeEditor.tabThemes'), Icon:Palette },
+    { v:'fonts',  l:t('themeEditor.tabFonts'),  Icon:Type },
+    { v:'plants', l:t('themeEditor.tabPlants'), Icon:Sprout },
+    { v:'layout', l:t('themeEditor.tabLayout'), Icon:PanelsTopLeft },
     // "Custom" tab is reserved for authorized accounts (see customAllowed prop).
-    ...(customAllowed ? [{ v:'custom', l:t('themeEditor.tabCustom') }] : []),
+    ...(customAllowed ? [{ v:'custom', l:t('themeEditor.tabCustom'), Icon:SlidersHorizontal }] : []),
   ];
 
   // Custom panel: resolved draft colours (for the preview + swatch seeds) and
@@ -471,16 +475,18 @@ export default function ThemeEditor({ prefs, userXp=0, onSave, onClose, customAl
         <div style={{ padding:'1.2rem 1.5rem',borderBottom:'1px solid var(--border)',
           display:'flex',alignItems:'center',justifyContent:'space-between',flexShrink:0 }}>
           <div>
-            <div style={{ fontSize:'1rem',fontWeight:800,color:'var(--text-primary)' }}>🎨 {t('themeEditor.title')}</div>
-            <div style={{ fontSize:'.68rem',color:'var(--text-muted)',marginTop:2 }}>
-              ⚡ {t('themeEditor.xpHint', { xp: formatNumber(userXp) })}
+            <div style={{ fontSize:'1rem',fontWeight:800,color:'var(--text-primary)',display:'flex',alignItems:'center',gap:8 }}>
+              <Palette size={18} color="var(--accent)" aria-hidden="true" /> {t('themeEditor.title')}
+            </div>
+            <div style={{ fontSize:'.68rem',color:'var(--text-muted)',marginTop:2,display:'flex',alignItems:'center',gap:4 }}>
+              <Zap size={11} color="var(--xp-color)" aria-hidden="true" /> {t('themeEditor.xpHint', { xp: formatNumber(userXp) })}
             </div>
           </div>
           {nextUnlock && (
             <div style={{ padding:'6px 12px',borderRadius:10,
               background:'var(--accent-subtle)',border:'1px solid var(--accent-border, rgba(74,144,217,.2))',
               fontSize:'.68rem',color:'var(--accent)',textAlign:'right' }}>
-              {t('themeEditor.nextUnlock')} : {nextUnlock.name || nextUnlock.emoji}<br/>
+              {t('themeEditor.nextUnlock')} : {nextUnlock.name || t(`garden.species_${nextUnlock.id}`)}<br/>
               <span style={{ color:'var(--text-muted)' }}>
                 {t('themeEditor.atLevel', { level: unlockLevelOf(nextUnlock) })}
               </span>
@@ -500,7 +506,8 @@ export default function ThemeEditor({ prefs, userXp=0, onSave, onClose, customAl
                 background:tab===t.v?'var(--bg-card)':'transparent',
                 color:tab===t.v?'var(--text-primary)':'var(--text-muted)',
                 borderBottom:tab===t.v?'2px solid var(--accent)':'2px solid transparent',
-                transition:'all .15s' }}>
+                transition:'all .15s', display:'flex', alignItems:'center', gap:6 }}>
+              <t.Icon size={14} color={tab===t.v ? 'var(--accent)' : 'currentColor'} aria-hidden="true" />
               {t.l}
             </button>
           ))}
@@ -631,9 +638,9 @@ export default function ThemeEditor({ prefs, userXp=0, onSave, onClose, customAl
                 <div style={{ display:'flex',flexDirection:'column',gap:12,
                   padding:'12px',borderRadius:12,background:'var(--bg-card)',
                   border:'1px solid var(--border)' }}>
-                  <Slider emoji="🌌" label={t('themeEditor.auroraIntensity')} unit="%" value={draft.auroraIntensity}
+                  <Slider icon={Sparkles} label={t('themeEditor.auroraIntensity')} unit="%" value={draft.auroraIntensity}
                     min={0} max={100} onChange={v=>update('auroraIntensity',v)} />
-                  <Slider emoji="📅" label={t('themeEditor.blockOpacity')} unit="%" value={Math.round(draft.blockOpacity*100)}
+                  <Slider icon={CalendarDays} label={t('themeEditor.blockOpacity')} unit="%" value={Math.round(draft.blockOpacity*100)}
                     min={40} max={100} onChange={v=>update('blockOpacity',v/100)} />
                 </div>
               </div>
@@ -646,7 +653,7 @@ export default function ThemeEditor({ prefs, userXp=0, onSave, onClose, customAl
                 <div style={{ display:'flex',flexDirection:'column',gap:8,padding:'12px',
                   borderRadius:12,background:'var(--bg-card)',
                   border:'1px solid var(--border)' }}>
-                  <Slider emoji="🪟" label={t('themeEditor.cardOpacity')} unit=""
+                  <Slider icon={AppWindow} label={t('themeEditor.cardOpacity')} unit=""
                     value={Math.round((draft.cardOpacity??0.5)*100)}
                     min={0} max={100}
                     onChange={v=>update('cardOpacity',v/100)} />
@@ -729,7 +736,7 @@ export default function ThemeEditor({ prefs, userXp=0, onSave, onClose, customAl
                 <div style={{ display:'flex',flexDirection:'column',gap:8,padding:'12px',
                   borderRadius:12,background:'rgba(255,255,255,.03)',
                   border:'1px solid rgba(255,255,255,.07)' }}>
-                  <Slider emoji="▭" label={t('themeEditor.thickness')} unit="px"
+                  <Slider icon={RectangleHorizontal} label={t('themeEditor.thickness')} unit="px"
                     value={draft.borderWidth ?? 1}
                     min={0} max={3} step={0.5}
                     onChange={v=>update('borderWidth',v)} />
@@ -838,7 +845,9 @@ export default function ThemeEditor({ prefs, userXp=0, onSave, onClose, customAl
             {t('themeEditor.reset')}
           </button>
           <div style={{ flex:1,fontSize:'.68rem',color:'var(--text-muted)',minWidth:60 }}>
-            {getTheme(draft.themeId).emoji} {getTheme(draft.themeId).name}
+            <span aria-hidden="true" style={{ display:'inline-block', width:8, height:8, borderRadius:'50%', marginRight:6,
+              verticalAlign:'middle', background:getTheme(draft.themeId).vars['--accent'] }} />
+            {getTheme(draft.themeId).name}
             {' · '}{FONTS.find(f=>f.id===draft.fontId)?.name||'Inter'}
           </div>
           <button onClick={onClose}

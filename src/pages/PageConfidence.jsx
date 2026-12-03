@@ -16,6 +16,8 @@ import { useTranslation } from '../i18n';
 import { GuidedTour, useGuidedTour, TourButton } from '../components/GuidedTour';
 import { reportSaveError } from '../lib/notify';
 import { PAGE_MAX_W } from '../components/ui/scale';
+import { EmptyState } from '../components/ui';
+import { ChevronRight, Star, TriangleAlert, CircleCheck } from 'lucide-react';
 
 // ── Small helpers ────────────────────────────────────────────────────────────
 
@@ -170,7 +172,9 @@ function SubjectRow({ subject, index, selected, onSelect, wideScreen }) {
 
       {/* Chevron */}
       <motion.span animate={{ rotate: isSelected ? 90 : 0 }} transition={{ duration: .2 }}
-        style={{ color: 'var(--text-muted)', fontSize: '.65rem', flexShrink: 0 }}>▶</motion.span>
+        style={{ color: 'var(--text-muted)', flexShrink: 0, display: 'flex' }}>
+        <ChevronRight size={15} strokeWidth={2.4} aria-hidden="true" />
+      </motion.span>
     </motion.div>
   );
 }
@@ -322,10 +326,7 @@ export default function PageConfidence({ user }) {
   );
 
   if (subjects.length === 0) return (
-    <div style={{ textAlign: 'center', padding: '3rem', color: 'var(--text-muted)' }}>
-      <div style={{ fontSize: '2rem', marginBottom: 12 }}>⭐</div>
-      <div style={{ fontSize: '.9rem' }}>{t('confidence.noSubjects')}</div>
-    </div>
+    <EmptyState icon={Star} description={t('confidence.noSubjects')} />
   );
 
   return (
@@ -396,12 +397,13 @@ export default function PageConfidence({ user }) {
       <div data-tour="tour-confidence-filters" style={{ display: 'flex', gap: 6, overflowX: 'auto', paddingBottom: 2, scrollbarWidth: 'none' }}>
         {[
           { v: 'all',    l: t('confidence.filterAll'),         count: subjects.length },
-          { v: 'weak',   l: `⚠ ${t('confidence.weakPlural')}`,  count: weakFilterCount },
-          { v: 'strong', l: `✓ ${t('confidence.masteredSubjects')}`, count: strongFilterCount },
+          { v: 'weak',   l: t('confidence.weakPlural'),        count: weakFilterCount, Icon: TriangleAlert },
+          { v: 'strong', l: t('confidence.masteredSubjects'),  count: strongFilterCount, Icon: CircleCheck },
         ].map(f => (
           <motion.button key={f.v} whileTap={{ scale: .96 }}
             onClick={() => setFilter(f.v)}
             style={{
+              display: 'inline-flex', alignItems: 'center', gap: 5,
               padding: '6px 14px', borderRadius: 20, border: 'none', cursor: 'pointer',
               fontSize: '.75rem', fontWeight: filter === f.v ? 700 : 400, flexShrink: 0,
               background: filter === f.v ? 'var(--accent-subtle)' : 'var(--bg-card)',
@@ -409,8 +411,9 @@ export default function PageConfidence({ user }) {
               outline: filter === f.v ? '1px solid var(--accent-glow)' : '1px solid var(--border)',
               transition: 'all .15s',
             }}>
+            {f.Icon && <f.Icon size={12} strokeWidth={2.4} aria-hidden="true" />}
             {f.l}
-            <span style={{ marginLeft: 6, fontSize: '.65rem', opacity: .7 }}>{f.count}</span>
+            <span style={{ marginLeft: 1, fontSize: '.65rem', opacity: .7 }}>{f.count}</span>
           </motion.button>
         ))}
       </div>

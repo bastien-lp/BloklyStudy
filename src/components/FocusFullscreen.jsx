@@ -17,12 +17,21 @@
  * which needs the click's user gesture); leaving it (Esc, back gesture)
  * closes this view too.
  *
- * Props: { timeLeft, totalTime, running, subject, onToggle, onExit }
+ * Used by the solo study timer and by a group's live session
+ * (GroupSessionPanel's SessionFocusView), which adds the optional props.
+ *
+ * Props: { timeLeft, totalTime, running, subject, onToggle, onExit,
+ *          color?, detail?, toggleLabel?, onSwitchView?, switchLabel?, label?, zIndex? }
  *   subject: { name, color } written under the digits, or null.
+ *   onToggle: play / pause; without it (a session's guest) there is no such
+ *     control and Space does nothing. toggleLabel replaces its label.
+ *   color: the border while running (default the accent; a break is green).
+ *   detail: a quieter line under the subject (who is in the session).
+ *   onSwitchView: a control to switch to another view (switchLabel).
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Play, Pause, Minimize2 } from 'lucide-react';
+import { Play, Pause, Minimize2, Users } from 'lucide-react';
 import { useTranslation } from '../i18n';
 import { formatClock } from '../lib/duration';
 import { isFullscreen } from '../lib/fullscreen';
@@ -60,7 +69,10 @@ function borderPath(w, h, r, inset) {
   ].join(' ');
 }
 
-export default function FocusFullscreen({ timeLeft, totalTime, running, subject, onToggle, onExit }) {
+export default function FocusFullscreen({
+  timeLeft, totalTime, running, subject, onToggle, onExit,
+  color = 'var(--accent)', detail = null, toggleLabel, onSwitchView, switchLabel, label, zIndex = 3000,
+}) {
   const { t } = useTranslation();
   const [vp, setVp] = useState(viewportSize);
   const [shown, setShown] = useState(true); // controls: visible at entry, then on tap
@@ -100,7 +112,7 @@ export default function FocusFullscreen({ timeLeft, totalTime, running, subject,
       if (e.key === 'Escape') { latest.current.onExit(); return; }
       reveal();
       // A focused control handles its own Space press.
-      if (e.key === ' ' && e.target.tagName !== 'BUTTON') { e.preventDefault(); latest.current.onToggle(); }
+      if (e.key === ' ' && e.target.tagName !== 'BUTTON' && latest.current.onToggle) { e.preventDefault(); latest.current.onToggle(); }
     }
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -133,16 +145,16 @@ export default function FocusFullscreen({ timeLeft, totalTime, running, subject,
   const clock = formatClock(timeLeft);
   const digits = clock.replace(/\D/g, '').length;
   const widthEm = digits * 0.62 + 0.32;
-  const digitsMaxH = subject ? 66 : 74; // cqh
+  const digitsMaxH = subject ? (detail ? 60 : 66) : 74; // cqh
   const stroke = strokeFor(W, H);
   const path = borderPath(W, H, cornerRadius(W, H), stroke / 2 + EDGE_GAP);
   const control = { border: 'none', borderRadius: '50%', cursor: 'pointer',
     display: 'flex', alignItems: 'center', justifyContent: 'center' };
 
   return (
-    <div role="dialog" aria-modal="true" aria-label={t('study.fullscreen')}
+    <div role="dialog" aria-modal="true" aria-label={label || t('study.fullscreen')}
       onPointerDown={reveal} onPointerMove={wakeCursor}
-      style={{ position: 'fixed', inset: 0, zIndex: 3000, background: 'var(--bg-base)', overflow: 'hidden',
+      style={{ position: 'fixed', inset: 0, zIndex, background: 'var(--bg-base)', overflow: 'hidden',
         touchAction: 'none', overscrollBehavior: 'contain', userSelect: 'none', WebkitUserSelect: 'none',
         cursor: shown || cursorOn ? 'default' : 'none' }}>
       <div style={{ position: 'absolute', left: '50%', top: '50%', width: W, height: H, containerType: 'size',
@@ -154,7 +166,7 @@ export default function FocusFullscreen({ timeLeft, totalTime, running, subject,
           <path d={path} fill="none" stroke="var(--border-strong)" strokeWidth={stroke} />
           {pct > 0 && (
             <path d={path} fill="none" pathLength={1} strokeDasharray={`${pct} 1`}
-              stroke={running ? 'var(--accent)' : 'var(--text-muted)'} strokeWidth={stroke} strokeLinecap="round"
+              stroke={running ? color : 'var(--text-muted)'} strokeWidth={stroke} strokeLinecap="round"
               style={{ transition: 'stroke-dasharray 1s linear, stroke .4s' }} />
           )}
         </svg>
@@ -177,6 +189,12 @@ export default function FocusFullscreen({ timeLeft, totalTime, running, subject,
               <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{subject.name}</span>
             </span>
           )}
+          {detail && (
+            <span style={{ maxWidth: '86cqw', fontSize: 'min(5.5cqh, 3.4cqw)', fontWeight: 600, lineHeight: 1.2,
+              color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {detail}
+            </span>
+          )}
         </div>
 
         {/* Controls: only after a tap, for a few seconds. */}
@@ -184,14 +202,22 @@ export default function FocusFullscreen({ timeLeft, totalTime, running, subject,
           alignItems: 'center', justifyContent: 'flex-end', padding: 'max(26px, 7cqh) 24px',
           opacity: shown ? 1 : 0, pointerEvents: shown ? 'auto' : 'none', transition: 'opacity .35s ease' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 18 }}>
-            <button onClick={onToggle} aria-label={running ? t('study.pause') : t('study.resume')}
-              title={running ? t('study.pause') : t('study.resume')}
-              style={{ ...control, width: 64, height: 64, background: 'var(--accent)', color: 'var(--bg-base)',
-                boxShadow: '0 8px 30px var(--accent-glow)' }}>
-              {running
-                ? <Pause size={28} strokeWidth={0} fill="currentColor" />
-                : <Play size={28} strokeWidth={0} fill="currentColor" style={{ marginLeft: 4 }} />}
-            </button>
+            {onSwitchView && (
+              <button onClick={onSwitchView} aria-label={switchLabel} title={switchLabel}
+                style={{ ...control, width: 52, height: 52, background: 'var(--bg-nav)', color: 'var(--text-secondary)' }}>
+                <Users size={20} strokeWidth={2.2} />
+              </button>
+            )}
+            {onToggle && (
+              <button onClick={onToggle} aria-label={toggleLabel || (running ? t('study.pause') : t('study.resume'))}
+                title={toggleLabel || (running ? t('study.pause') : t('study.resume'))}
+                style={{ ...control, width: 64, height: 64, background: 'var(--accent)', color: 'var(--bg-base)',
+                  boxShadow: '0 8px 30px var(--accent-glow)' }}>
+                {running
+                  ? <Pause size={28} strokeWidth={0} fill="currentColor" />
+                  : <Play size={28} strokeWidth={0} fill="currentColor" style={{ marginLeft: 4 }} />}
+              </button>
+            )}
             <button onClick={onExit} aria-label={t('study.exitFullscreen')} title={t('study.exitFullscreen')}
               style={{ ...control, width: 52, height: 52, background: 'var(--bg-nav)', color: 'var(--text-secondary)' }}>
               <Minimize2 size={20} strokeWidth={2.2} />

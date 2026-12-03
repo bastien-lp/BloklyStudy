@@ -505,6 +505,12 @@ export function GardenPlant({ species = 'bamboo', pct = 0, ripe = false, tints =
     : sprouting ? 0.45 + 0.55 * (grown / SPROUT_UNTIL)
       : 0.42 + 0.58 * ((grown - SPROUT_UNTIL) / (1 - SPROUT_UNTIL));
   const Body = kind.Body;
+  // motion gives an SVG element `transform-box: fill-box` by default, which
+  // measures the origin from the group's OWN bounding box. That box differs per
+  // species and per stage, so a px origin landed somewhere else for each plant
+  // and the scale pulled it off its mound. Measuring from the view box makes
+  // the origins below real plot coordinates.
+  const anchor = { transformBox: 'view-box' };
 
   return (
     <div style={{ position: 'relative', width: '100%' }}>
@@ -545,10 +551,10 @@ export function GardenPlant({ species = 'bamboo', pct = 0, ripe = false, tints =
         <motion.g
           animate={idle ? { rotate: ripe ? [0, 1.2, 0, -1.2, 0] : [0, .6, 0, -.6, 0] } : {}}
           transition={{ duration: 7, repeat: Infinity, ease: 'easeInOut' }}
-          style={{ originX: `${CENTER}px`, originY: `${SOIL_Y}px` }}>
+          style={{ ...anchor, originX: `${CENTER}px`, originY: `${SOIL_Y}px` }}>
           <motion.g
             initial={false} animate={{ scale }} transition={{ duration: .9, ease: [.22, 1, .36, 1] }}
-            style={{ originX: `${CENTER}px`, originY: `${baseY}px` }}>
+            style={{ ...anchor, originX: `${CENTER}px`, originY: `${baseY}px` }}>
             <g clipPath={kind.growth === 'clip' ? `url(#grow${id})` : undefined}>
               {sprouting
                 ? <g transform={`translate(0 ${baseY - SOIL_Y})`}><Seedling species={species} /></g>

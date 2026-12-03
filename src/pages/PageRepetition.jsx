@@ -22,7 +22,12 @@ import { SR_INTERVALS, nextDueMs, isMastered, nextEase } from '../data/repetitio
 import { bumpChapter, askMode } from '../data/revTracker';
 import { GuidedTour, useGuidedTour, TourButton } from '../components/GuidedTour';
 import { EmptyState } from '../components/ui';
-import { PartyPopper, Repeat } from 'lucide-react';
+import { PartyPopper, Repeat, Trash2, Pin, BellRing } from 'lucide-react';
+
+/** A coloured dot, where the filters used to show an emoji circle. */
+function Dot({ color }) {
+  return <span aria-hidden="true" style={{ width: 7, height: 7, borderRadius: '50%', background: color, flexShrink: 0 }} />;
+}
 import { reportSaveError } from '../lib/notify';
 import { PAGE_MAX_W } from '../components/ui/scale';
 
@@ -101,10 +106,11 @@ function SRCard({ item, onValidate, onDelete }) {
           </div>
         </div>
         <button onClick={() => onDelete(key)}
-          style={{ width: 26, height: 26, borderRadius: 8, border: '1px solid rgba(231,76,60,.2)',
-            background: 'rgba(231,76,60,.06)', color: '#E74C3C', fontSize: '.7rem',
-            cursor: 'pointer', flexShrink: 0 }}>
-          🗑
+          aria-label={t('common.delete')} title={t('common.delete')}
+          style={{ width: 26, height: 26, padding: 0, borderRadius: 8, border: '1px solid rgba(231,76,60,.2)',
+            background: 'rgba(231,76,60,.06)', color: '#E74C3C',
+            cursor: 'pointer', flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
+          <Trash2 size={13} strokeWidth={2.2} aria-hidden="true" />
         </button>
       </div>
 
@@ -152,7 +158,9 @@ function ChapterGrid({ subjects, srData, onMark }) {
 
   return (
     <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 16, padding: '1.2rem', display: 'flex', flexDirection: 'column', gap: 12 }}>
-      <h3 style={{ fontSize: '.85rem', fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>📌 {t('repetition.planTitle')}</h3>
+      <h3 style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: '.85rem', fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>
+        <Pin size={15} strokeWidth={2.2} color="var(--accent)" aria-hidden="true" /> {t('repetition.planTitle')}
+      </h3>
 
       {/* Subject pills */}
       {/* Wraps rather than scrolling, for the same reason as the planner row. */}
@@ -417,8 +425,8 @@ export default function PageRepetition({ user }) {
   ];
   const filters = [
     { v: 'all',  l: t('repetition.filterAll',  { count: items.length }) },
-    { v: 'due',  l: `🔴 ${t('repetition.filterDue',  { count: due.length })}` },
-    { v: 'soon', l: `🟡 ${t('repetition.filterSoon', { count: due.length + soon.length })}` },
+    { v: 'due',  l: t('repetition.filterDue',  { count: due.length }), dot: '#E74C3C' },
+    { v: 'soon', l: t('repetition.filterSoon', { count: due.length + soon.length }), dot: '#F1C40F' },
   ];
 
   if (loading) return (
@@ -466,7 +474,9 @@ export default function PageRepetition({ user }) {
             background: 'linear-gradient(135deg,rgba(231,76,60,.12),rgba(231,76,60,.06))',
             border: '1px solid rgba(231,76,60,.3)', borderRadius: 12 }}>
           <motion.div animate={{ scale: [1, 1.2, 1] }} transition={{ duration: 1.5, repeat: Infinity }}
-            style={{ fontSize: '1.4rem', flexShrink: 0 }}>🔔</motion.div>
+            style={{ flexShrink: 0, display: 'flex', color: '#E74C3C' }}>
+            <BellRing size={22} strokeWidth={2} aria-hidden="true" />
+          </motion.div>
           <div style={{ flex: 1 }}>
             <div style={{ fontSize: '.85rem', fontWeight: 700, color: '#E74C3C', marginBottom: 2 }}>
               {t('repetition.dueBanner', { count: due.length })}
@@ -510,10 +520,11 @@ export default function PageRepetition({ user }) {
       <div style={{ display: 'flex', gap: 6 }}>
         {filters.map(f => (
           <button key={f.v} onClick={() => setFilter(f.v)}
-            style={{ padding: '5px 14px', borderRadius: 20,
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '5px 14px', borderRadius: 20,
               border: `1px solid ${filter === f.v ? 'var(--accent)' : 'var(--border)'}`,
               background: filter === f.v ? 'var(--accent-subtle)' : 'transparent',
               color: filter === f.v ? 'var(--accent)' : 'var(--text-muted)', fontSize: '.75rem', cursor: 'pointer' }}>
+            {f.dot && <Dot color={f.dot} />}
             {f.l}
           </button>
         ))}
@@ -531,8 +542,8 @@ export default function PageRepetition({ user }) {
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           {filter === 'all' && due.length > 0 && (
-            <div style={{ fontSize: '.65rem', fontWeight: 700, color: '#E74C3C', textTransform: 'uppercase', letterSpacing: '.08em' }}>
-              🔴 {t('repetition.dueToday')}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '.65rem', fontWeight: 700, color: '#E74C3C', textTransform: 'uppercase', letterSpacing: '.08em' }}>
+              <Dot color="#E74C3C" /> {t('repetition.dueToday')}
             </div>
           )}
           <AnimatePresence>

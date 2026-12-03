@@ -48,6 +48,7 @@ import { FEATURES, FEATURE_IDS, readFeatures, isEnabled } from '../lib/features'
 import { DEV, fmt, inputStyle } from '../lib/devConsole';
 import { StatCard, Chip, Spinner, Empty, ToolButton } from './devUI';
 import DevLive from './DevLive';
+import GroupEmblem from './GroupEmblem';
 
 /** ISO day key for a Firestore ISO string, or '' when absent. */
 const dayOf = iso => (typeof iso === 'string' ? iso.slice(0, 10) : '');
@@ -634,7 +635,7 @@ function TabGroups() {
                   background: active ? 'var(--accent-subtle)' : 'var(--bg-card)',
                   border: `1px solid ${active ? 'var(--accent)' : 'var(--border)'}`,
                 }}>
-                <div style={{ fontSize: '1.3rem', flexShrink: 0 }}>{g.emoji || '👥'}</div>
+                <div style={{ display: 'flex', flexShrink: 0, color: 'var(--accent)' }}><GroupEmblem emoji={g.emoji} size={20} /></div>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{
                     fontSize: '.82rem', fontWeight: 600, color: 'var(--text-primary)',
@@ -659,7 +660,7 @@ function TabGroups() {
         ) : (
           <>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <div style={{ fontSize: '1.8rem' }}>{selected.emoji || '👥'}</div>
+              <div style={{ display: 'flex', color: 'var(--accent)' }}><GroupEmblem emoji={selected.emoji} size={26} /></div>
               <div style={{ minWidth: 0 }}>
                 <div style={{ fontSize: '.9rem', fontWeight: 800, color: 'var(--text-primary)' }}>
                   {selected.name || 'Sans nom'}
@@ -739,7 +740,7 @@ function TabThemes({ onUnlockAll, allUnlocked }) {
                 ))}
               </div>
               <div style={{ fontSize: '.68rem', fontWeight: 700, color: th.vars['--text-primary'] || '#fff' }}>
-                {th.emoji} {th.name}
+                {th.name}
               </div>
               <div style={{ fontSize: '.58rem', color: th.vars['--text-muted'] || 'rgba(255,255,255,.4)' }}>
                 {th.minLevel ? `niveau ${th.minLevel}` : 'libre'}

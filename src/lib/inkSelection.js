@@ -6,6 +6,10 @@
  * lie inside the lasso loop (a free loop, or a rectangle: rectLoop); an item
  * when its centre does. A tap selects the one thing under it (hitTest).
  *
+ * Locking: any stroke or item can carry `locked: true`. Locked content stays
+ * out of lasso loops and is never erased (ink.js); a tap still finds it, so
+ * it can be unlocked, but the editor does not move, reshape or delete it.
+ *
  * While a selection is dragged, scaled or rotated, the editor only changes an
  * SVG / CSS transform (an affine matrix, see affine.js); when the gesture
  * ends, bake() writes it into the content.
@@ -27,17 +31,18 @@ function inside([x, y], poly) {
   return hit;
 }
 
-/** Ids of the strokes mostly inside the lasso loop `poly`, and of the items centred in it. */
+/** Ids of the strokes mostly inside the lasso loop `poly`, and of the items centred in it (locked ones stay out). */
 export function lassoSelect({ strokes, items }, poly) {
   if (poly.length < 3) return [];
   const ids = strokes.filter(s => {
+    if (s.locked) return false;
     const n = s.points.length;
     const step = Math.max(1, Math.floor(n / 40)); // a sample is enough for long strokes
     let tested = 0, inCount = 0;
     for (let i = 0; i < n; i += step) { tested++; if (inside(s.points[i], poly)) inCount++; }
     return inCount / tested > 0.5;
   }).map(s => s.id);
-  for (const it of items) if (inside(itemCenter(it), poly)) ids.push(it.id);
+  for (const it of items) if (!it.locked && inside(itemCenter(it), poly)) ids.push(it.id);
   return ids;
 }
 
@@ -47,9 +52,13 @@ export const rectLoop = ([ax, ay], [bx, by]) => [[ax, ay], [bx, ay], [bx, by], [
 /**
  * The id of the topmost content under (x, y) — a line within `reach` page
  * units, a filled shape, a text box or an image — or null. Checked in the
- * reverse of the drawing order: text, ink, highlights, images.
+ * reverse of the drawing order: text, ink, highlights, images. `accept(x)`
+ * narrows the search to some strokes and items (a finger's tap: shapes and
+ * images only). Locked content is found too: a tap is how it gets unlocked.
  */
-export function hitTest({ strokes, items }, [x, y], reach) {
+export function hitTest(content, [x, y], reach, accept = () => true) {
+  const items = content.items.filter(accept);
+  const strokes = content.strokes.filter(accept);
   const inBox = ([x0, y0, x1, y1], pad = 0) => x >= x0 - pad && x <= x1 + pad && y >= y0 - pad && y <= y1 + pad;
   const onStroke = s => {
     if (!inBox(strokeBounds(s), reach)) return false;

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { motion, useInView } from 'motion/react';
+import { Coffee, Star } from 'lucide-react';
 import { collection, getDocs, query, where, orderBy, limit } from 'firebase/firestore';
 import { ref as dbRef, onValue } from 'firebase/database';
 import { db, rtdb } from '../firebase/config';
@@ -112,19 +113,22 @@ export function FreeForeverBanner() {
         overflow: 'hidden',
       }}>
         <div style={{ position: 'absolute', top: -40, left: '50%', transform: 'translateX(-50%)', width: 200, height: 200, background: 'rgba(255,193,7,.08)', borderRadius: '50%', filter: 'blur(40px)', pointerEvents: 'none' }} />
-        <div style={{ fontSize: '2.5rem', marginBottom: '0.75rem' }}>☕</div>
+        <div style={{ width: 56, height: 56, borderRadius: '50%', margin: '0 auto 0.85rem', position: 'relative',
+          display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(255,94,91,.14)', color: '#FF7A77' }}>
+          <Coffee size={28} aria-hidden="true" />
+        </div>
         <h3 style={{ fontSize: 'clamp(1.2rem,3vw,1.8rem)', fontWeight: 800, color: '#fff', marginBottom: '0.75rem' }}>
           Un projet étudiant, porté par sa communauté.
         </h3>
         <p style={{ fontSize: '.92rem', color: 'rgba(255,255,255,.6)', lineHeight: 1.7, maxWidth: 520, margin: '0 auto 1.5rem', position: 'relative' }}>
           Blokly est développé seul, sur mon temps libre, avec la conviction que de bons outils d'étude devraient être à la portée de tous les étudiants.
           <br /><br />
-          Si l'app t'aide, un café sur Ko-fi contribue à son hébergement et à ses futures fonctionnalités. Une partie est reversée à une bonne cause 💙
+          Si l'app t'aide, un café sur Ko-fi contribue à son hébergement et à ses futures fonctionnalités. Une partie est reversée à une bonne cause.
         </p>
         <div style={{ display: 'flex', gap: 12, justifyContent: 'center', flexWrap: 'wrap', position: 'relative' }}>
           <a href="https://ko-fi.com/bloklystudy" target="_blank" rel="noopener noreferrer"
             style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '11px 28px', background: '#FF5E5B', border: 'none', borderRadius: 10, color: '#fff', fontSize: '.9rem', fontWeight: 700, cursor: 'pointer', textDecoration: 'none', boxShadow: '0 4px 20px rgba(255,94,91,.35)' }}>
-            ☕ Soutenir sur Ko-fi
+            <Coffee size={17} aria-hidden="true" /> Soutenir sur Ko-fi
           </a>
           <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '11px 20px', background: 'rgba(255,255,255,.06)', border: '1px solid rgba(255,255,255,.12)', borderRadius: 10, color: 'rgba(255,255,255,.6)', fontSize: '.82rem' }}>
             ✓ Pas de CB requise &nbsp;·&nbsp; ✓ Annulable à tout moment
@@ -187,7 +191,9 @@ export function TestimonialsSection() {
         <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
           <div style={{ display: 'flex', gap: 2 }}>
             {[1, 2, 3, 4, 5].map(s => (
-              <span key={s} style={{ fontSize: '1.1rem', filter: avg >= s ? 'none' : 'grayscale(1) opacity(.3)' }}>⭐</span>
+              <Star key={s} size={17} strokeWidth={1.8} aria-hidden="true"
+                color={avg >= s ? '#E5A823' : 'rgba(255,255,255,.35)'} fill={avg >= s ? '#E5A823' : 'none'}
+                style={{ opacity: avg >= s ? 1 : .6 }} />
             ))}
           </div>
           <span style={{ fontSize: '.9rem', fontWeight: 700, color: '#fff' }}>{Math.round(avg * 10) / 10}/5</span>
@@ -213,7 +219,9 @@ export function TestimonialsSection() {
             }}>
             <div style={{ display: 'flex', gap: 2 }}>
               {[1, 2, 3, 4, 5].map(s => (
-                <span key={s} style={{ fontSize: '.8rem', filter: (r.rating || 0) >= s ? 'none' : 'grayscale(1) opacity(.25)' }}>⭐</span>
+                <Star key={s} size={13} strokeWidth={1.8} aria-hidden="true"
+                  color={(r.rating || 0) >= s ? '#E5A823' : 'rgba(255,255,255,.35)'} fill={(r.rating || 0) >= s ? '#E5A823' : 'none'}
+                  style={{ opacity: (r.rating || 0) >= s ? 1 : .5 }} />
               ))}
             </div>
             <div style={{ fontSize: '.85rem', color: 'rgba(255,255,255,.75)', lineHeight: 1.6, fontStyle: 'italic', flex: 1 }}>

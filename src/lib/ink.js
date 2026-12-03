@@ -12,12 +12,14 @@
  * whether a real stylus pressure was available; without it the width comes
  * from the speed of the line. `style` picks a pen (PEN_STYLES); strokes saved
  * before styles existed are fountain pens, which is how they were drawn.
- * `streamline` is the stabilisation the stroke was written with, so changing
- * the setting never reshapes what is already on the page.
+ * `streamline` is the stabilisation a stroke was written with while it could
+ * be set by hand (since removed); strokes without it use their pen's own, so
+ * old strokes keep the exact shape they were written with.
  *
  * Strokes are drawn as SVG paths (NotebookPage), so they stay sharp at any
  * zoom. Highlighter strokes sit under the ink, translucent. Erasing: with the
- * eraser (eraseAlong) or by scribbling over strokes (scribbledOver).
+ * eraser (eraseAlong) or by scribbling over strokes (scribbledOver); a stroke
+ * marked `locked: true` (locked by the user, see inkSelection) is never erased.
  */
 
 import { outlinePolygon, centerline, svgPathFromOutline, svgPathFromPolyline } from './inkOutline';
@@ -165,6 +167,7 @@ export function scribbledOver(strokes, scribble) {
   const sp = scribble.points;
   const ids = [];
   for (const s of strokes) {
+    if (s.locked) continue;
     const [a0, b0, a1, b1] = strokeBounds(s);
     if (a1 < x0 || a0 > x1 || b1 < y0 || b0 > y1) continue;
     const pts = s.points.length > 1 ? densify(s.points, 3) : s.points;
@@ -188,7 +191,7 @@ export function eraseAlong(strokes, a, b, r, precise) {
   let changed = false;
   const out = [];
   for (const s of strokes) {
-    if (!nearBox(s, a, b, r)) { out.push(s); continue; }
+    if (s.locked || !nearBox(s, a, b, r)) { out.push(s); continue; }
     const reach = r + s.size / 2;
     const covered = ([x, y]) => segmentDistance(x, y, a, b) <= reach;
     if (!precise) {

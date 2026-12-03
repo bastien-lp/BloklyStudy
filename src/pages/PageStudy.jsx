@@ -47,7 +47,7 @@ import {
 import { PAGE_MAX_W, SPACE, RADIUS } from '../components/ui/scale';
 import { Card, Section } from '../components/ui';
 import FocusFullscreen from '../components/FocusFullscreen';
-import { enterFullscreen } from '../lib/fullscreen';
+import { enterFullscreen, exitFullscreen } from '../lib/fullscreen';
 import { formatClock } from '../lib/duration';
 import { inkOn } from '../lib/contrast';
 import { plannerDateStr } from '../lib/autoPlan';
@@ -597,6 +597,12 @@ export default function PageStudy({ user, prefs }) {
     setFocusMode(true);
   }
 
+  /** Leaves the focus view, and the browser's full screen with it. */
+  function closeFullscreen() {
+    exitFullscreen();
+    setFocusMode(false);
+  }
+
   if (loading) return (
     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '60vh' }}>
       <motion.div animate={{ opacity: [.3, 1, .3] }} transition={{ duration: 1.5, repeat: Infinity }} style={{ color: 'var(--text-muted)' }}>{t('common.loading')}</motion.div>
@@ -659,7 +665,7 @@ export default function PageStudy({ user, prefs }) {
       {/* ── Full screen focus ── */}
       {focusMode && (
         <FocusFullscreen timeLeft={timeLeft} totalTime={totalTime} running={running}
-          subject={focusSubject} onToggle={focusToggle} onExit={() => setFocusMode(false)} />
+          subject={focusSubject} onToggle={focusToggle} onExit={closeFullscreen} />
       )}
 
       <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: SPACE.sm }}>

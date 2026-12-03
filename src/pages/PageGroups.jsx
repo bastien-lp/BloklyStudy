@@ -14,8 +14,13 @@ import { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { db, rtdb } from '../firebase/config';
 import { ref as dbRef, onValue, set, remove, onDisconnect } from 'firebase/database';
-import { Square, FolderOpen, Trophy, Trees, BellOff } from 'lucide-react';
+import {
+  Square, FolderOpen, Trophy, Trees, BellOff, ThumbsUp, Heart, Laugh, Flame, BicepsFlexed, CircleCheck,
+  ChartColumn, Timer, Layers, Link, Pin, Pencil, Trash2, Reply, Lightbulb, CircleHelp, BookmarkPlus, Copy,
+  MessagesSquare, Search, Mail, Users, Sparkles, Play, Check, SendHorizontal, Medal, Plus,
+} from 'lucide-react';
 import UserProfileModal from '../components/UserProfileModal';
+import GroupEmblem from '../components/GroupEmblem';
 // The conversation id rule lives in lib/privateMessages, so the chat and the
 // admin tool cannot end up addressing two different conversations.
 import { convIdFor } from '../lib/privateMessages';
@@ -37,7 +42,8 @@ import { startServerClock, serverNow } from '../lib/serverClock';
 import { setMembership } from '../focus/groupFocus';
 import { useGroupSession, useLiveGroupSessions } from '../focus/useGroupSession';
 import { bankMyGroupSession } from '../lib/groupSessionBank';
-import { GroupSessionBar, SessionSpotlight, SessionFullscreen, NewSessionModal } from '../components/GroupSessionPanel';
+import { GroupSessionBar, SessionSpotlight, SessionFocusView, SessionFullscreen, NewSessionModal } from '../components/GroupSessionPanel';
+import { enterFullscreen, exitFullscreen } from '../lib/fullscreen';
 import { ShareDeckModal, DeckBubble, ImportDeckModal } from '../components/FlashcardShare';
 import { cardKey, MAX_DECK_CARDS } from '../lib/flashcardDeck';
 import { isDocsAvailable, shareDocToGroup } from '../lib/docs';
@@ -56,6 +62,12 @@ import { useFeature } from '../lib/appConfig';
 
 function generateCode() {
   return 'BLK-' + Math.random().toString(36).slice(2, 6).toUpperCase();
+}
+
+// The full-screen view of a live session last chosen on this device.
+const SESSION_VIEW_KEY = 'blokly-group-session-view';
+function readSessionView() {
+  try { return localStorage.getItem(SESSION_VIEW_KEY) === 'classic' ? 'classic' : 'focus'; } catch { return 'focus'; }
 }
 
 /**
@@ -110,20 +122,62 @@ function formatFullTime(iso, formatDate) {
   return formatDate(iso, { hour: '2-digit', minute: '2-digit' });
 }
 
+// The reaction keys stored on a message (`reactions` map). They are a data
+// contract, so they stay emoji glyphs; ReactionGlyph only draws them as icons.
 const REACTIONS = ['👍', '❤️', '😂', '🔥', '💪', '✅'];
 
+/** Stored reaction glyph → [icon, colour]. */
+const REACTION_ART = {
+  '👍': [ThumbsUp, '#3F7FA6'],
+  '❤': [Heart, '#C2577A'],
+  '😂': [Laugh, '#C9A227'],
+  '🔥': [Flame, '#D9822B'],
+  '💪': [BicepsFlexed, '#C0622B'],
+  '✅': [CircleCheck, '#2E8B57'],
+};
+
+/** Draws one reaction. A glyph with no drawing (older data) is shown as-is. */
+function ReactionGlyph({ glyph, size = 16 }) {
+  const art = REACTION_ART[(glyph || '').replace(/️/g, '')];
+  if (!art) return <span aria-hidden="true" style={{ fontSize: size, lineHeight: 1 }}>{glyph}</span>;
+  const [Icon, color] = art;
+  return <Icon size={size} color={color} fill={Icon === Heart ? color : 'none'} strokeWidth={2.2} aria-hidden="true" />;
+}
+
+/** One icon button of the hover toolbar above a message (reply, pin, edit…). */
+const MSG_ACTION = {
+  background: 'transparent', border: 'none', cursor: 'pointer', padding: '4px 5px', borderRadius: 6,
+  color: 'var(--text-secondary)', display: 'flex', alignItems: 'center',
+};
+
+/** A small label line with a leading icon (rich message headers, stat titles). */
+const ICON_LABEL = { display: 'flex', alignItems: 'center', gap: 5 };
+
+/** "Online" / "Offline" with a small status dot, for member lists and headers. */
+function PresenceLabel({ online }) {
+  const { t } = useTranslation();
+  return (
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+      <span aria-hidden="true" style={{ width: 6, height: 6, borderRadius: '50%', flexShrink: 0,
+        background: online ? '#27AE60' : 'var(--text-muted)' }} />
+      {online ? t('groups.online') : t('groups.offline')}
+    </span>
+  );
+}
+
 // One-line label for a message, used in reply/pin previews where the full rich
-// card would be too big. Falls back to a type label for non-text messages.
+// card would be too big. Non-text messages are prefixed with their type label.
 function messagePreview(msg, t) {
   if (!msg) return '';
-  if (msg.type === 'poll')      return `📊 ${msg.question || t('groups.poll')}`;
-  if (msg.type === 'focus')     return `⏱ ${t('groups.focusShared')}`;
+  const typed = (label, detail) => (detail ? `${label} · ${detail}` : label);
+  if (msg.type === 'poll')      return typed(t('groups.poll'), msg.question);
+  if (msg.type === 'focus')     return t('groups.focusShared');
   if (msg.type === 'sessionEnd') return t('groups.sessionEndedPreview');
   if (msg.type === 'deck')      return t('groups.deckPreview');
   if (msg.type === 'doc')       return t('docs.bubblePreview', { name: msg.doc?.name || '' });
   if (msg.type === 'quiz')      return t('quiz.bubblePreview', { title: msg.text || '' });
-  if (msg.type === 'flashcard') return `🃏 ${msg.question || t('groups.flashcard')}`;
-  if (msg.type === 'link')      return `🔗 ${msg.title || msg.url || t('groups.link')}`;
+  if (msg.type === 'flashcard') return typed(t('groups.flashcard'), msg.question);
+  if (msg.type === 'link')      return typed(t('groups.link'), msg.title || msg.url);
   return msg.text || '';
 }
 
@@ -149,7 +203,7 @@ function lastMessageLabel(last, t) {
     case 'flashcard':  return t('groups.flashcardPreview');
     case 'doc':        return body ? t('docs.bubblePreview', { name: body }) : t('groups.attachmentPreview');
     case 'quiz':       return body ? t('quiz.bubblePreview', { title: body }) : t('groups.attachmentPreview');
-    case 'link':       return body ? `🔗 ${body}` : t('groups.attachmentPreview');
+    case 'link':       return body ? `${t('groups.link')} · ${body}` : t('groups.attachmentPreview');
     default:           return body || t('groups.attachmentPreview');
   }
 }
@@ -244,10 +298,10 @@ function MessageBubble({ msg, isMe, showAvatar, showTime, onReact, onDelete, onV
                     boxShadow: 'var(--card-shadow)', whiteSpace: 'nowrap' }}>
                   {REACTIONS.map(r => (
                     <button key={r} onClick={() => { onReact(msg.id, r); setShowReactions(false); }}
-                      style={{ background: 'transparent', border: 'none', fontSize: '1.15rem', cursor: 'pointer', padding: '4px 5px', borderRadius: 6, transition: 'transform .1s' }}
+                      style={{ background: 'transparent', border: 'none', cursor: 'pointer', padding: '4px 5px', borderRadius: 6, transition: 'transform .1s', display: 'flex', alignItems: 'center' }}
                       onMouseEnter={e => e.currentTarget.style.transform = 'scale(1.3)'}
                       onMouseLeave={e => e.currentTarget.style.transform = 'scale(1)'}>
-                      {r}
+                      <ReactionGlyph glyph={r} size={18} />
                     </button>
                   ))}
                   {(onReply || onPin || (isMe && (onEdit || onDelete))) && (
@@ -255,23 +309,27 @@ function MessageBubble({ msg, isMe, showAvatar, showTime, onReact, onDelete, onV
                   )}
                   {onReply && (
                     <button onClick={() => { onReply(msg); setShowReactions(false); }}
-                      style={{ background: 'transparent', border: 'none', fontSize: '1.02rem', cursor: 'pointer', padding: '4px 5px', borderRadius: 6 }}
-                      title={t('groups.reply')}>↩</button>
+                      style={MSG_ACTION} title={t('groups.reply')} aria-label={t('groups.reply')}>
+                      <Reply size={16} aria-hidden="true" />
+                    </button>
                   )}
                   {onPin && (
                     <button onClick={() => { onPin(msg); setShowReactions(false); }}
-                      style={{ background: 'transparent', border: 'none', fontSize: '1.02rem', cursor: 'pointer', padding: '4px 5px', borderRadius: 6 }}
-                      title={t('groups.pin')}>📌</button>
+                      style={MSG_ACTION} title={t('groups.pin')} aria-label={t('groups.pin')}>
+                      <Pin size={16} aria-hidden="true" />
+                    </button>
                   )}
                   {isMe && onEdit && (msg.type === undefined || msg.type === 'text') && (
                     <button onClick={() => { onEdit(msg); setShowReactions(false); }}
-                      style={{ background: 'transparent', border: 'none', fontSize: '1.02rem', cursor: 'pointer', padding: '4px 5px', borderRadius: 6 }}
-                      title={t('common.edit')}>✏️</button>
+                      style={MSG_ACTION} title={t('common.edit')} aria-label={t('common.edit')}>
+                      <Pencil size={16} aria-hidden="true" />
+                    </button>
                   )}
                   {isMe && onDelete && (
                     <button onClick={() => { onDelete(msg.id); setShowReactions(false); }}
-                      style={{ background: 'transparent', border: 'none', fontSize: '1.02rem', cursor: 'pointer', padding: '4px 5px', borderRadius: 6 }}
-                      title={t('groups.delete')}>🗑</button>
+                      style={{ ...MSG_ACTION, color: '#E74C3C' }} title={t('groups.delete')} aria-label={t('groups.delete')}>
+                      <Trash2 size={16} aria-hidden="true" />
+                    </button>
                   )}
                 </motion.div>
               </>
@@ -326,8 +384,9 @@ function MessageBubble({ msg, isMe, showAvatar, showTime, onReact, onDelete, onV
             <div style={{ display: 'flex', gap: 3, flexWrap: 'wrap', marginTop: 3, justifyContent: isMe ? 'flex-end' : 'flex-start' }}>
               {Object.entries(reactionCounts).map(([emoji, count]) => (
                 <span key={emoji} onClick={() => onReact(msg.id, emoji)}
-                  style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 12, padding: '1px 6px', fontSize: '.75rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 2 }}>
-                  {emoji} {count > 1 && <span style={{ fontSize: '.6rem', color: 'var(--text-muted)' }}>{count}</span>}
+                  style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 12, padding: '2px 7px', fontSize: '.75rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 3 }}>
+                  <ReactionGlyph glyph={emoji} size={13} />
+                  {count > 1 && <span style={{ fontSize: '.6rem', color: 'var(--text-muted)' }}>{count}</span>}
                 </span>
               ))}
             </div>
@@ -351,7 +410,9 @@ function PollBubble({ poll, myUid, onVote }) {
   const totalVoters = Object.keys(votes).length;
   return (
     <div>
-      <div style={{ fontSize: '.7rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: 6 }}>📊 {t('groups.poll')}</div>
+      <div style={{ ...ICON_LABEL, fontSize: '.7rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: 6 }}>
+        <ChartColumn size={13} aria-hidden="true" /> {t('groups.poll')}
+      </div>
       <div style={{ fontSize: '.85rem', fontWeight: 600, marginBottom: 8 }}>{poll.question}</div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
         {(poll.options || []).map((opt, i) => {
@@ -384,19 +445,26 @@ function FocusBubble({ msg, myUid, onJoin }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-        <span style={{ fontSize: '1.2rem' }}>⏱</span>
+        <span style={{ width: 32, height: 32, borderRadius: 10, display: 'flex', alignItems: 'center', justifyContent: 'center',
+          background: 'rgba(39,174,96,.14)', color: '#27AE60', flexShrink: 0 }}>
+          <Timer size={16} aria-hidden="true" />
+        </span>
         <div>
           <div style={{ fontSize: '.75rem', fontWeight: 700 }}>{t('groups.focusShared')}</div>
           <div style={{ fontSize: '.7rem', color: 'var(--text-muted)' }}>{msg.duration} min · {msg.text}</div>
         </div>
       </div>
       {names.length > 0 && (
-        <div style={{ fontSize: '.66rem', color: '#27AE60' }}>🟢 {t('groups.focusJoined', { count: names.length })} · {names.slice(0, 4).join(', ')}{names.length > 4 ? '…' : ''}</div>
+        <div style={{ ...ICON_LABEL, fontSize: '.66rem', color: '#27AE60' }}>
+          <span aria-hidden="true" style={{ width: 6, height: 6, borderRadius: '50%', background: '#27AE60', flexShrink: 0 }} />
+          <span>{t('groups.focusJoined', { count: names.length })} · {names.slice(0, 4).join(', ')}{names.length > 4 ? '…' : ''}</span>
+        </div>
       )}
       <button onClick={() => onJoin && onJoin(msg)} disabled={joined}
-        style={{ alignSelf: 'flex-start', padding: '6px 14px', borderRadius: 9, border: 'none', cursor: joined ? 'default' : 'pointer',
+        style={{ ...ICON_LABEL, alignSelf: 'flex-start', padding: '6px 14px', borderRadius: 9, border: 'none', cursor: joined ? 'default' : 'pointer',
           background: joined ? 'var(--bg-card)' : '#27AE60', color: joined ? 'var(--text-muted)' : '#fff', fontSize: '.74rem', fontWeight: 700 }}>
-        {joined ? `✓ ${t('groups.focusJoinedYou')}` : `▶ ${t('groups.focusJoin')}`}
+        {joined ? <Check size={13} aria-hidden="true" /> : <Play size={12} fill="currentColor" aria-hidden="true" />}
+        {joined ? t('groups.focusJoinedYou') : t('groups.focusJoin')}
       </button>
     </div>
   );
@@ -407,18 +475,23 @@ function FlashcardBubble({ msg, onSave }) {
   const [flipped, setFlipped] = useState(false);
   return (
     <div>
-      <div style={{ fontSize: '.7rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: 6 }}>🃏 {t('groups.flashcardShared')}</div>
+      <div style={{ ...ICON_LABEL, fontSize: '.7rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: 6 }}>
+        <Layers size={13} aria-hidden="true" /> {t('groups.flashcardShared')}
+      </div>
       <div onClick={() => setFlipped(f => !f)} style={{ cursor: 'pointer', perspective: 600 }}>
         <div style={{ padding: '8px 10px', borderRadius: 10, background: flipped ? 'rgba(39,174,96,.2)' : 'var(--bg-card)', transition: 'background .3s' }}>
-          <div style={{ fontSize: '.65rem', color: 'var(--text-muted)', marginBottom: 3 }}>{flipped ? `💡 ${t('groups.answer')}` : `❓ ${t('groups.question')}`}</div>
+          <div style={{ ...ICON_LABEL, gap: 4, fontSize: '.65rem', color: 'var(--text-muted)', marginBottom: 3 }}>
+            {flipped ? <Lightbulb size={12} aria-hidden="true" /> : <CircleHelp size={12} aria-hidden="true" />}
+            {flipped ? t('groups.answer') : t('groups.question')}
+          </div>
           <div style={{ fontSize: '.82rem', fontWeight: 500 }}>{flipped ? msg.answer : msg.question}</div>
           <div style={{ fontSize: '.58rem', color: 'var(--text-muted)', marginTop: 4 }}>{flipped ? t('groups.tapForQuestion') : t('groups.tapForAnswer')}</div>
         </div>
       </div>
       <button onClick={() => onSave && onSave(msg)}
-        style={{ marginTop: 6, padding: '5px 12px', borderRadius: 8, border: '1px solid var(--border)', cursor: 'pointer',
+        style={{ ...ICON_LABEL, marginTop: 6, padding: '5px 12px', borderRadius: 8, border: '1px solid var(--border)', cursor: 'pointer',
           background: 'var(--bg-card)', color: 'var(--text-secondary)', fontSize: '.7rem', fontWeight: 700 }}>
-        💾 {t('groups.saveCard')}
+        <BookmarkPlus size={13} aria-hidden="true" /> {t('groups.saveCard')}
       </button>
     </div>
   );
@@ -459,7 +532,9 @@ function LinkBubble({ msg }) {
   return (
     <a href={href} target="_blank" rel="noopener noreferrer"
       style={{ display: 'flex', alignItems: 'center', gap: 10, textDecoration: 'none', color: 'inherit' }}>
-      <div style={{ width: 34, height: 34, borderRadius: 9, flexShrink: 0, background: 'var(--accent-subtle)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1rem' }}>🔗</div>
+      <div style={{ width: 34, height: 34, borderRadius: 9, flexShrink: 0, background: 'var(--accent-subtle)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--accent)' }}>
+        <Link size={16} aria-hidden="true" />
+      </div>
       <div style={{ minWidth: 0 }}>
         <div style={{ fontSize: '.82rem', fontWeight: 700, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{msg.title || host}</div>
         <div style={{ fontSize: '.66rem', color: 'var(--accent)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{host} · {t('groups.openLink')}</div>
@@ -497,7 +572,9 @@ function PollModal({ onSend, onClose }) {
       onClick={e => e.target === e.currentTarget && onClose()}>
       <motion.div initial={{ scale: .92, y: 16 }} animate={{ scale: 1, y: 0 }}
         style={{ background: 'var(--bg-modal)', border: '1px solid var(--border-strong)', borderRadius: 18, padding: '1.5rem', width: 360, maxWidth: '100%', boxSizing: 'border-box', display: 'flex', flexDirection: 'column', gap: 12 }}>
-        <h3 style={{ color: 'var(--text-primary)', fontWeight: 800, margin: 0 }}>📊 {t('groups.createPoll')}</h3>
+        <h3 style={{ ...ICON_LABEL, gap: 8, color: 'var(--text-primary)', fontWeight: 800, margin: 0 }}>
+          <ChartColumn size={18} color="var(--accent)" aria-hidden="true" /> {t('groups.createPoll')}
+        </h3>
         <div>
           <label style={{ fontSize: '.7rem', color: 'var(--text-muted)', display: 'block', marginBottom: 4 }}>{t('groups.question')} *</label>
           <input value={question} onChange={e => setQuestion(e.target.value)} placeholder={t('groups.pollPlaceholder')} style={inp} autoFocus />
@@ -520,8 +597,8 @@ function PollModal({ onSend, onClose }) {
         <div style={{ display: 'flex', gap: 8 }}>
           <button onClick={onClose} style={{ flex: 1, padding: '9px', borderRadius: 10, border: '1px solid var(--border)', background: 'transparent', color: 'var(--text-muted)', cursor: 'pointer', fontSize: '.82rem' }}>{t('common.cancel')}</button>
           <button onClick={() => { if (question.trim() && options.filter(o => o.trim()).length >= 2) { onSend(question, options.filter(o => o.trim())); onClose(); } }}
-            style={{ flex: 2, padding: '9px', borderRadius: 10, border: 'none', background: 'var(--accent)', color: 'var(--bg-base)', fontWeight: 700, cursor: 'pointer', fontSize: '.82rem' }}>
-            📊 {t('groups.send')}
+            style={{ ...ICON_LABEL, justifyContent: 'center', gap: 6, flex: 2, padding: '9px', borderRadius: 10, border: 'none', background: 'var(--accent)', color: 'var(--bg-base)', fontWeight: 700, cursor: 'pointer', fontSize: '.82rem' }}>
+            <SendHorizontal size={14} aria-hidden="true" /> {t('groups.send')}
           </button>
         </div>
       </motion.div>
@@ -543,7 +620,9 @@ function LinkShareModal({ onSend, onClose }) {
       onClick={e => e.target === e.currentTarget && onClose()}>
       <motion.div initial={{ scale: .92, y: 16 }} animate={{ scale: 1, y: 0 }}
         style={{ background: 'var(--bg-modal)', border: '1px solid var(--border-strong)', borderRadius: 18, padding: '1.5rem', width: 360, maxWidth: '100%', boxSizing: 'border-box', display: 'flex', flexDirection: 'column', gap: 12 }}>
-        <h3 style={{ color: 'var(--text-primary)', fontWeight: 800, margin: 0 }}>🔗 {t('groups.shareLink')}</h3>
+        <h3 style={{ ...ICON_LABEL, gap: 8, color: 'var(--text-primary)', fontWeight: 800, margin: 0 }}>
+          <Link size={18} color="var(--accent)" aria-hidden="true" /> {t('groups.shareLink')}
+        </h3>
         <div>
           <label style={{ fontSize: '.7rem', color: 'var(--text-muted)', display: 'block', marginBottom: 4 }}>{t('groups.linkUrl')} *</label>
           <input value={url} onChange={e => setUrl(e.target.value)} placeholder="https://…" style={inp} autoFocus />
@@ -555,8 +634,8 @@ function LinkShareModal({ onSend, onClose }) {
         <div style={{ display: 'flex', gap: 8 }}>
           <button onClick={onClose} style={{ flex: 1, padding: '9px', borderRadius: 10, border: '1px solid var(--border)', background: 'transparent', color: 'var(--text-muted)', cursor: 'pointer', fontSize: '.82rem' }}>{t('common.cancel')}</button>
           <button onClick={() => { if (valid) { onSend(title.trim(), url.trim()); onClose(); } }}
-            style={{ flex: 2, padding: '9px', borderRadius: 10, border: 'none', background: valid ? 'var(--accent)' : 'var(--bg-card)', color: valid ? '#fff' : 'var(--text-muted)', fontWeight: 700, cursor: valid ? 'pointer' : 'default', fontSize: '.82rem' }}>
-            🔗 {t('groups.send')}
+            style={{ ...ICON_LABEL, justifyContent: 'center', gap: 6, flex: 2, padding: '9px', borderRadius: 10, border: 'none', background: valid ? 'var(--accent)' : 'var(--bg-card)', color: valid ? 'var(--on-accent, #fff)' : 'var(--text-muted)', fontWeight: 700, cursor: valid ? 'pointer' : 'default', fontSize: '.82rem' }}>
+            <SendHorizontal size={14} aria-hidden="true" /> {t('groups.send')}
           </button>
         </div>
       </motion.div>
@@ -641,7 +720,8 @@ function GroupStats({ messages, members }) {
     ? `${Math.floor(min / 60)}h${String(min % 60).padStart(2, '0')}`
     : `${min} ${t('groups.minutesUnit')}`;
 
-  const medals = ['🥇', '🥈', '🥉'];
+  // Gold, silver and bronze for the podium; plain rank numbers after that.
+  const medalColors = ['#C9A227', '#9AA5B1', '#B87333'];
   const hasData = focusMsgs.length > 0 || cardsShared > 0 || pollsCount > 0;
 
   return (
@@ -657,19 +737,23 @@ function GroupStats({ messages, members }) {
       ) : (
         <>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: leaderboard.length ? 10 : 0 }}>
-            <StatTile icon="⏱" value={fmtMin(weeklyMinutes)} label={t('groups.statFocusWeek')} />
-            <StatTile icon="🔥" value={t('groups.statStreakDays', { count: streak })} label={t('groups.statStreak')} />
-            <StatTile icon="🃏" value={cardsShared} label={t('groups.statCards')} />
-            <StatTile icon="📊" value={pollsCount} label={t('groups.statPolls')} />
+            <StatTile icon={Timer} color="#2E8B57" value={fmtMin(weeklyMinutes)} label={t('groups.statFocusWeek')} />
+            <StatTile icon={Flame} color="#D9822B" value={t('groups.statStreakDays', { count: streak })} label={t('groups.statStreak')} />
+            <StatTile icon={Layers} color="#3F7FA6" value={cardsShared} label={t('groups.statCards')} />
+            <StatTile icon={ChartColumn} color="#7A5BA6" value={pollsCount} label={t('groups.statPolls')} />
           </div>
 
           {leaderboard.length > 0 && (
             <div>
-              <div style={{ fontSize: '.66rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: 6 }}>🏆 {t('groups.leaderboard')}</div>
+              <div style={{ ...ICON_LABEL, fontSize: '.66rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: 6 }}>
+                <Trophy size={12} aria-hidden="true" /> {t('groups.leaderboard')}
+              </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                 {leaderboard.map((e, i) => (
                   <div key={e.uid} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '5px 8px', borderRadius: 9, background: 'var(--bg-card)' }}>
-                    <span style={{ width: 18, textAlign: 'center', fontSize: '.78rem' }}>{medals[i] || i + 1}</span>
+                    <span style={{ width: 18, display: 'flex', justifyContent: 'center', fontSize: '.72rem', fontWeight: 700, color: 'var(--text-muted)' }}>
+                      {medalColors[i] ? <Medal size={15} color={medalColors[i]} aria-hidden="true" /> : i + 1}
+                    </span>
                     <span style={{ flex: 1, minWidth: 0, fontSize: '.76rem', fontWeight: 600, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{e.pseudo}</span>
                     <span style={{ fontSize: '.72rem', fontWeight: 700, color: 'var(--accent)' }}>{fmtMin(e.min)}</span>
                   </div>
@@ -683,10 +767,10 @@ function GroupStats({ messages, members }) {
   );
 }
 
-function StatTile({ icon, value, label }) {
+function StatTile({ icon: Icon, color, value, label }) {
   return (
     <div style={{ padding: '10px', borderRadius: 12, background: 'var(--bg-card)', border: '1px solid var(--border)', display: 'flex', flexDirection: 'column', gap: 2 }}>
-      <div style={{ fontSize: '1.05rem', lineHeight: 1 }}>{icon}</div>
+      <Icon size={17} color={color} aria-hidden="true" style={{ marginBottom: 2 }} />
       <div style={{ fontSize: '1rem', fontWeight: 800, color: 'var(--text-primary)' }}>{value}</div>
       <div style={{ fontSize: '.6rem', color: 'var(--text-muted)' }}>{label}</div>
     </div>
@@ -706,8 +790,8 @@ function MembersPanel({ group, user, members, onlineMembers, onClose, onLeave, o
       <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
         <div style={{ width: 48, height: 48, borderRadius: 14, flexShrink: 0,
           background: 'linear-gradient(135deg,var(--accent),#9B59B6)',
-          display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.5rem' }}>
-          {group.emoji || '👥'}
+          display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <GroupEmblem emoji={group.emoji} size={24} color="var(--on-accent, #fff)" />
         </div>
         <div style={{ minWidth: 0 }}>
           <div style={{ fontSize: '.92rem', fontWeight: 700, color: 'var(--text-primary)' }}>{group.name}</div>
@@ -720,7 +804,10 @@ function MembersPanel({ group, user, members, onlineMembers, onClose, onLeave, o
         <span style={{ fontSize: '.7rem', color: 'var(--text-muted)' }}>{t('groups.inviteCode')}</span>
         <span style={{ fontSize: '.82rem', fontWeight: 800, color: 'var(--accent)', letterSpacing: '.04em', marginLeft: 'auto' }}>{group.code}</span>
         <button onClick={() => navigator.clipboard?.writeText(group.code)}
-          style={{ background: 'transparent', border: 'none', cursor: 'pointer', fontSize: '.9rem' }} title={t('groups.copy')}>📋</button>
+          style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--accent)', display: 'flex', padding: 2 }}
+          title={t('groups.copy')} aria-label={t('groups.copy')}>
+          <Copy size={15} aria-hidden="true" />
+        </button>
       </div>
 
       {/* Group activity / goals */}
@@ -745,7 +832,7 @@ function MembersPanel({ group, user, members, onlineMembers, onClose, onLeave, o
                     {m.pseudo}{isMe ? t('groups.youParen') : ''}
                   </div>
                   <div style={{ fontSize: '.6rem', color: onlineMembers[uid] ? '#27AE60' : 'var(--text-muted)' }}>
-                    {onlineMembers[uid] ? t('groups.online') : t('groups.offline')}
+                    <PresenceLabel online={!!onlineMembers[uid]} />
                   </div>
                 </div>
                 {uid === group.createdBy && <span style={{ fontSize: '.62rem', color: '#F1C40F' }}>{t('groups.creator')}</span>}
@@ -763,8 +850,8 @@ function MembersPanel({ group, user, members, onlineMembers, onClose, onLeave, o
         </button>
         {group.createdBy === user.uid && (
           <button onClick={() => { onClose(); closeChat(); onDelete(group.id); }}
-            style={{ padding: '10px', borderRadius: 10, border: '1px solid rgba(231,76,60,.3)', background: 'rgba(231,76,60,.08)', color: '#E74C3C', fontSize: '.82rem', fontWeight: 600, cursor: 'pointer' }}>
-            🗑 {t('groups.deleteGroup')}
+            style={{ ...ICON_LABEL, justifyContent: 'center', gap: 6, padding: '10px', borderRadius: 10, border: '1px solid rgba(231,76,60,.3)', background: 'rgba(231,76,60,.08)', color: '#E74C3C', fontSize: '.82rem', fontWeight: 600, cursor: 'pointer' }}>
+            <Trash2 size={14} aria-hidden="true" /> {t('groups.deleteGroup')}
           </button>
         )}
       </div>
@@ -814,6 +901,9 @@ function GroupChat({ group, user, prefs, onClose, onLeave, onDelete, onOpenConv 
   const [sessionParts, setSessionParts] = useState({});
   const [showNewSession, setShowNewSession] = useState(false);
   const [sessionFullscreen, setSessionFullscreen] = useState(false);
+  // Which full-screen view of the session: 'focus' (the solo timer's) or 'classic'.
+  const [sessionView, setSessionView] = useState(readSessionView);
+  const sessionFsEntered = useRef(false); // the browser's full screen was asked for the session
   // My own membership + accrued focus time (kept app-wide by GroupSessionEngine).
   // The hook also re-renders twice a second, which is what drives the countdown.
   const { membership, myFocusMs } = useGroupSession(user.uid);
@@ -1067,6 +1157,19 @@ function GroupChat({ group, user, prefs, onClose, onLeave, onDelete, onOpenConv 
     }
   }
 
+  /** Opens the session full screen — the browser's own too, which only this click can ask for. */
+  function openSessionFullscreen() {
+    enterFullscreen();
+    sessionFsEntered.current = true;
+    setSessionFullscreen(true);
+  }
+
+  /** Switches between the focus and the classic full-screen views (remembered on this device). */
+  function switchSessionView(view) {
+    setSessionView(view);
+    try { localStorage.setItem(SESSION_VIEW_KEY, view); } catch { /* private mode: this visit only */ }
+  }
+
   /** Leave early — the focus time already earned is still banked. */
   async function handleLeaveSession() {
     setSessionFullscreen(false);
@@ -1232,6 +1335,15 @@ function GroupChat({ group, user, prefs, onClose, onLeave, onDelete, onOpenConv 
   const sessionVisible = !!liveSession &&
     (sessionPhase.phase !== 'done' || serverNow() - sessionEndMs(liveSession) < 5 * 60000);
 
+  // The session's full-screen view is closed — by its button, by leaving the
+  // session, or because the session went away: give the browser's full screen back.
+  const sessionOverlay = sessionFullscreen && joinedLiveSession;
+  useEffect(() => {
+    if (sessionOverlay || !sessionFsEntered.current) return;
+    sessionFsEntered.current = false;
+    exitFullscreen();
+  }, [sessionOverlay]);
+
   /**
    * Invitations that have run their course.
    *
@@ -1313,7 +1425,7 @@ function GroupChat({ group, user, prefs, onClose, onLeave, onDelete, onOpenConv 
       {pinned && (
         <div onClick={() => jumpTo(pinned.id)}
           style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '7px 14px', borderBottom: '1px solid var(--border)', background: 'var(--accent-subtle)', cursor: 'pointer' }}>
-          <span style={{ fontSize: '.85rem' }}>📌</span>
+          <Pin size={15} color="var(--accent)" aria-hidden="true" style={{ flexShrink: 0 }} />
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontSize: '.6rem', fontWeight: 700, color: 'var(--accent)', textTransform: 'uppercase', letterSpacing: '.04em' }}>{t('groups.pinned')}</div>
             <div style={{ fontSize: '.74rem', color: 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{pinned.preview}</div>
@@ -1356,7 +1468,7 @@ function GroupChat({ group, user, prefs, onClose, onLeave, onDelete, onOpenConv 
             onEnd={handleEndSession}
             onClose={handleCloseSession}
             onStart={handleStartSession}
-            onFullscreen={() => setSessionFullscreen(true)}
+            onFullscreen={openSessionFullscreen}
           />
         )}
       </AnimatePresence>
@@ -1379,7 +1491,7 @@ function GroupChat({ group, user, prefs, onClose, onLeave, onDelete, onOpenConv 
               paused={!!liveSession.pausedAt}
               joined={joinedLiveSession}
               onJoin={() => enterSession(liveSession)}
-              onOpen={() => setSessionFullscreen(true)} />
+              onOpen={openSessionFullscreen} />
           )}
         </AnimatePresence>
 
@@ -1391,7 +1503,7 @@ function GroupChat({ group, user, prefs, onClose, onLeave, onDelete, onOpenConv 
         )}
         {shownMessages.length === 0 ? (
           <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 12, color: 'var(--text-muted)' }}>
-            <span style={{ fontSize: '2.5rem' }}>💬</span>
+            <MessagesSquare size={40} strokeWidth={1.6} aria-hidden="true" />
             <span style={{ fontSize: '.85rem' }}>{t('groups.beFirst')}</span>
           </div>
         ) : shownMessages.map((m, i) => {
@@ -1455,13 +1567,13 @@ function GroupChat({ group, user, prefs, onClose, onLeave, onDelete, onOpenConv 
             style={{ overflow: 'hidden', borderTop: '1px solid var(--border)', background: 'var(--bg-card)' }}>
             <div style={{ padding: '10px 14px', display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               {[
-                { icon: '📊', label: t('groups.poll'), action: () => { setShowPoll(true); setShowTools(false); } },
-                { icon: '🃏', label: t('groups.flashcard'), action: () => { setShowCardShare(true); setShowTools(false); } },
-                { icon: '🔗', label: t('groups.link'), action: () => { setShowLinkShare(true); setShowTools(false); } },
+                { icon: <ChartColumn size={14} aria-hidden="true" />, label: t('groups.poll'), action: () => { setShowPoll(true); setShowTools(false); } },
+                { icon: <Layers size={14} aria-hidden="true" />, label: t('groups.flashcard'), action: () => { setShowCardShare(true); setShowTools(false); } },
+                { icon: <Link size={14} aria-hidden="true" />, label: t('groups.link'), action: () => { setShowLinkShare(true); setShowTools(false); } },
                 ...(docsEnabled ? [{ icon: <FolderOpen size={14} aria-hidden="true" />, label: t('groups.document'), action: () => { setShowDocPicker(true); setShowTools(false); } }] : []),
                 ...(quizOpen ? [{ icon: <Trophy size={14} aria-hidden="true" />, label: t('quiz.tool'), action: () => { openQuizTool(); setShowTools(false); } }] : []),
                 ...(groveOpen ? [{ icon: <Trees size={14} aria-hidden="true" />, label: t('grove.tool'), action: () => { setShowGrove(true); setShowTools(false); } }] : []),
-                ...(sessionsOpen ? [{ icon: '⏱', label: t('groups.sessionStart'), action: () => { setShowNewSession(true); setShowTools(false); } }] : []),
+                ...(sessionsOpen ? [{ icon: <Timer size={14} aria-hidden="true" />, label: t('groups.sessionStart'), action: () => { setShowNewSession(true); setShowTools(false); } }] : []),
               ].map((tool, i) => (
                 <motion.button key={i} whileHover={{ scale: 1.05 }} whileTap={{ scale: .95 }} onClick={tool.action}
                   style={{ padding: '7px 14px', borderRadius: 10, border: '1px solid var(--border)', background: 'var(--bg-card-hover)', color: 'var(--text-secondary)', fontSize: '.78rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -1476,7 +1588,9 @@ function GroupChat({ group, user, prefs, onClose, onLeave, onDelete, onOpenConv 
       {/* Reply / edit banner */}
       {(replyTo || editing) && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '7px 14px', borderTop: '1px solid var(--border)', background: 'var(--bg-card)' }}>
-          <span style={{ fontSize: '.9rem' }}>{editing ? '✏️' : '↩'}</span>
+          {editing
+            ? <Pencil size={15} color="var(--accent)" aria-hidden="true" style={{ flexShrink: 0 }} />
+            : <Reply size={15} color="var(--accent)" aria-hidden="true" style={{ flexShrink: 0 }} />}
           <div style={{ flex: 1, minWidth: 0, borderLeft: '3px solid var(--accent)', paddingLeft: 8 }}>
             <div style={{ fontSize: '.62rem', fontWeight: 700, color: 'var(--accent)' }}>
               {editing ? t('groups.editingMessage') : t('groups.replyingTo', { pseudo: replyTo.pseudo })}
@@ -1512,8 +1626,9 @@ function GroupChat({ group, user, prefs, onClose, onLeave, onDelete, onOpenConv 
 
         <button onClick={() => setShowTools(tl => !tl)}
           style={{ width: 36, height: 36, borderRadius: 10, border: `1px solid ${showTools ? 'var(--accent)' : 'var(--border)'}`,
-            background: showTools ? 'var(--accent-subtle)' : 'transparent', color: showTools ? 'var(--accent)' : 'var(--text-muted)', fontSize: '1rem', cursor: 'pointer', flexShrink: 0 }}>
-          +
+            background: showTools ? 'var(--accent-subtle)' : 'transparent', color: showTools ? 'var(--accent)' : 'var(--text-muted)', cursor: 'pointer', flexShrink: 0,
+            display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <Plus size={18} aria-hidden="true" style={{ transform: showTools ? 'rotate(45deg)' : 'none', transition: 'transform .2s' }} />
         </button>
         <div style={{ flex: 1, position: 'relative' }}>
           <textarea ref={inputRef} value={input}
@@ -1530,8 +1645,9 @@ function GroupChat({ group, user, prefs, onClose, onLeave, onDelete, onOpenConv 
           disabled={!input.trim() || sending}
           style={{ width: 36, height: 36, borderRadius: 10, border: 'none', flexShrink: 0,
             background: input.trim() ? 'var(--accent)' : 'var(--bg-card)',
-            color: input.trim() ? '#fff' : 'var(--text-muted)', fontSize: '1rem', cursor: input.trim() ? 'pointer' : 'default' }}>
-          {editing ? '✓' : '➤'}
+            color: input.trim() ? 'var(--on-accent, #fff)' : 'var(--text-muted)', cursor: input.trim() ? 'pointer' : 'default',
+            display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          {editing ? <Check size={17} aria-hidden="true" /> : <SendHorizontal size={17} aria-hidden="true" />}
         </motion.button>
       </div>
 
@@ -1622,8 +1738,25 @@ function GroupChat({ group, user, prefs, onClose, onLeave, onDelete, onOpenConv 
         <NewSessionModal onClose={() => setShowNewSession(false)} onCreate={handleCreateSession} />
       )}
     </AnimatePresence>
+    {sessionOverlay && sessionView === 'focus' && (
+      <SessionFocusView
+        session={liveSession}
+        participants={sessionParts}
+        phase={sessionPhase.phase}
+        round={sessionPhase.round}
+        leftMs={sessionPhase.leftMs}
+        phaseMs={sessionPhase.phaseMs}
+        paused={!!liveSession.pausedAt}
+        isHost={liveSession.hostUid === user.uid}
+        onStart={handleStartSession}
+        onPause={handlePauseSession}
+        onResume={handleResumeSession}
+        onExit={() => setSessionFullscreen(false)}
+        onSwitchView={() => switchSessionView('classic')}
+      />
+    )}
     <AnimatePresence>
-      {sessionFullscreen && liveSession && joinedLiveSession && (
+      {sessionOverlay && sessionView === 'classic' && (
         <SessionFullscreen
           session={liveSession}
           participants={sessionParts}
@@ -1641,6 +1774,7 @@ function GroupChat({ group, user, prefs, onClose, onLeave, onDelete, onOpenConv 
           onResume={handleResumeSession}
           onSkip={handleSkipPhase}
           onEnd={handleEndSession}
+          onSwitchView={() => switchSessionView('focus')}
         />
       )}
     </AnimatePresence>
@@ -1787,7 +1921,7 @@ function PrivateChat({ friend, user, onClose }) {
         <div onClick={() => setViewProfile(true)} style={{ flex: 1, minWidth: 0, cursor: 'pointer' }}>
           <div style={{ fontSize: '.92rem', fontWeight: 700, color: 'var(--text-primary)' }}>{friend.pseudo}</div>
           <div style={{ fontSize: '.62rem', color: friendOnline ? '#27AE60' : 'var(--text-muted)' }}>
-            {friendOnline ? t('groups.online') : t('groups.offline')}
+            <PresenceLabel online={friendOnline} />
           </div>
         </div>
         <MuteButton user={user} type="users" id={friend.uid} />
@@ -1801,7 +1935,7 @@ function PrivateChat({ friend, user, onClose }) {
         style={{ flex: 1, overflowY: 'auto', padding: '14px 16px', display: 'flex', flexDirection: 'column', gap: 1, scrollbarWidth: 'thin', scrollbarColor: 'var(--border) transparent' }}>
         {messages.length === 0 ? (
           <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 12, color: 'var(--text-muted)' }}>
-            <span style={{ fontSize: '2.5rem' }}>💬</span>
+            <MessagesSquare size={40} strokeWidth={1.6} aria-hidden="true" />
             <span style={{ fontSize: '.85rem' }}>{t('groups.startConvWith', { pseudo: friend.pseudo })}</span>
           </div>
         ) : messages.map((m, i) => {
@@ -1844,8 +1978,9 @@ function PrivateChat({ friend, user, onClose }) {
           disabled={!input.trim() || sending}
           style={{ width: 36, height: 36, borderRadius: 10, border: 'none', flexShrink: 0,
             background: input.trim() ? 'linear-gradient(135deg,var(--accent),#6366f1)' : 'var(--bg-card)',
-            color: input.trim() ? '#fff' : 'var(--text-muted)', fontSize: '1rem', cursor: input.trim() ? 'pointer' : 'default' }}>
-          ➤
+            color: input.trim() ? '#fff' : 'var(--text-muted)', cursor: input.trim() ? 'pointer' : 'default',
+            display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <SendHorizontal size={17} aria-hidden="true" />
         </motion.button>
       </div>
     </motion.div>
@@ -1885,11 +2020,11 @@ function GroupRow({ group, user, onOpen, unread = 0, session = null }) {
       onClick={() => onOpen(group)}
       style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '11px 12px', borderRadius: 12, cursor: 'pointer', background: 'transparent', transition: 'background .12s' }}>
 
-      {/* Group emoji */}
+      {/* Group emblem */}
       <div style={{ width: 48, height: 48, borderRadius: 14, flexShrink: 0, position: 'relative',
         background: 'linear-gradient(135deg,var(--accent),#9B59B6)',
-        display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.5rem' }}>
-        {group.emoji || '👥'}
+        display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        <GroupEmblem emoji={group.emoji} size={22} color="var(--on-accent, #fff)" />
         {unread > 0 && (
           <span style={{ position: 'absolute', top: -4, right: -4, minWidth: 18, height: 18, padding: '0 5px', borderRadius: 9, background: '#E74C3C', color: '#fff', fontSize: '.62rem', fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center', border: '2px solid var(--bg-base)' }}>
             {unread > 9 ? '9+' : unread}
@@ -1930,8 +2065,8 @@ function GroupRow({ group, user, onOpen, unread = 0, session = null }) {
           <span style={{ fontSize: '.74rem', color: unread > 0 ? 'var(--text-secondary)' : 'var(--text-muted)', fontWeight: unread > 0 ? 600 : 400, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
             {preview}
           </span>
-          <span style={{ fontSize: '.6rem', color: 'var(--text-muted)', flexShrink: 0 }}>
-            {memberCount} 👥
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: '.6rem', color: 'var(--text-muted)', flexShrink: 0 }}>
+            {memberCount} <Users size={11} aria-hidden="true" />
           </span>
         </div>
       </div>
@@ -1943,6 +2078,8 @@ function CreateGroupModal({ user, photoURL, onCreated, onClose }) {
   const { t } = useTranslation();
   const [name, setName]   = useState('');
   const [desc, setDesc]   = useState('');
+  // The emblem is stored as an emoji glyph in `groups/{id}.emoji` (data
+  // contract); GroupEmblem draws each of these glyphs as an icon.
   const [emoji, setEmoji] = useState('👥');
   const [loading, setLoading] = useState(false);
   const emojis = ['👥', '📚', '🎯', '🔬', '💻', '🎨', '🏆', '⚡', '🌟', '🧠'];
@@ -1973,14 +2110,17 @@ function CreateGroupModal({ user, photoURL, onCreated, onClose }) {
       onClick={e => e.target === e.currentTarget && onClose()}>
       <motion.div initial={{ scale: .92, y: 20 }} animate={{ scale: 1, y: 0 }}
         style={{ background: 'var(--bg-modal)', border: '1px solid var(--border-strong)', borderRadius: 20, padding: '1.5rem', width: 400, maxWidth: '100%', boxSizing: 'border-box', display: 'flex', flexDirection: 'column', gap: 14 }}>
-        <h3 style={{ color: 'var(--text-primary)', fontWeight: 800, fontSize: '1rem', margin: 0 }}>✨ {t('groups.createGroup')}</h3>
+        <h3 style={{ ...ICON_LABEL, gap: 8, color: 'var(--text-primary)', fontWeight: 800, fontSize: '1rem', margin: 0 }}>
+          <Sparkles size={18} color="var(--accent)" aria-hidden="true" /> {t('groups.createGroup')}
+        </h3>
         <div>
           <label style={{ fontSize: '.7rem', color: 'var(--text-muted)', display: 'block', marginBottom: 6 }}>{t('groups.icon')}</label>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
             {emojis.map(e => (
-              <button key={e} onClick={() => setEmoji(e)}
-                style={{ width: 36, height: 36, borderRadius: 9, border: `1px solid ${emoji === e ? 'var(--accent)' : 'var(--border)'}`, background: emoji === e ? 'var(--accent-subtle)' : 'transparent', fontSize: '1.1rem', cursor: 'pointer' }}>
-                {e}
+              <button key={e} onClick={() => setEmoji(e)} aria-pressed={emoji === e}
+                style={{ width: 36, height: 36, borderRadius: 9, border: `1px solid ${emoji === e ? 'var(--accent)' : 'var(--border)'}`, background: emoji === e ? 'var(--accent-subtle)' : 'transparent', cursor: 'pointer',
+                  color: emoji === e ? 'var(--accent)' : 'var(--text-secondary)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                <GroupEmblem emoji={e} size={18} />
               </button>
             ))}
           </div>
@@ -1999,7 +2139,7 @@ function CreateGroupModal({ user, photoURL, onCreated, onClose }) {
             style={{ flex: 2, padding: '10px', borderRadius: 10, border: 'none',
               background: name.trim() ? 'linear-gradient(135deg,var(--accent),#6366f1)' : 'var(--bg-card)',
               color: name.trim() ? '#fff' : 'var(--text-muted)', fontWeight: 700, cursor: name.trim() ? 'pointer' : 'default', fontSize: '.82rem' }}>
-            {loading ? t('groups.creating') : `✨ ${t('groups.create')}`}
+            {loading ? t('groups.creating') : t('groups.create')}
           </motion.button>
         </div>
       </motion.div>
@@ -2241,7 +2381,9 @@ export default function PageGroups({ user, prefs, unreadByGroup = {}, onMarkRead
     <div style={{ maxWidth: PAGE_MAX_W, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 20 }}>
 
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
-        <h1 style={{ fontSize: '1.2rem', fontWeight: 800, color: 'var(--text-primary)', margin: 0 }}>💬 {t('groups.title')}</h1>
+        <h1 style={{ display: 'flex', alignItems: 'center', gap: 9, fontSize: '1.2rem', fontWeight: 800, color: 'var(--text-primary)', margin: 0 }}>
+          <MessagesSquare size={21} color="var(--accent)" aria-hidden="true" /> {t('groups.title')}
+        </h1>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           <TourButton onClick={tour.start} label={t('common.guidedTour')} />
           {tab === 'groups' && (
@@ -2259,14 +2401,16 @@ export default function PageGroups({ user, prefs, unreadByGroup = {}, onMarkRead
       {/* Filter: all / groups / private */}
       <div style={{ display: 'flex', gap: 4, background: 'var(--bg-card)', padding: 4, borderRadius: 12 }}>
         {[
-          { v: 'all',     l: t('groups.tabAll') },
-          { v: 'groups',  l: t('groups.tabGroups') },
-          { v: 'private', l: t('groups.tabPrivate') },
+          { v: 'all',     l: t('groups.tabAll'),     Icon: MessagesSquare },
+          { v: 'groups',  l: t('groups.tabGroups'),  Icon: Users },
+          { v: 'private', l: t('groups.tabPrivate'), Icon: Mail },
         ].map(tb => (
-          <button key={tb.v} onClick={() => setTab(tb.v)}
+          <button key={tb.v} onClick={() => setTab(tb.v)} aria-pressed={tab === tb.v}
             style={{ flex: 1, padding: '8px', borderRadius: 8, border: 'none', cursor: 'pointer', fontSize: '.78rem', fontWeight: 500,
+              display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6,
               background: tab === tb.v ? 'var(--accent-subtle)' : 'transparent',
               color: tab === tb.v ? 'var(--text-primary)' : 'var(--text-muted)' }}>
+            <tb.Icon size={14} color={tab === tb.v ? 'var(--accent)' : 'currentColor'} aria-hidden="true" />
             {tb.l}
           </button>
         ))}
@@ -2274,7 +2418,8 @@ export default function PageGroups({ user, prefs, unreadByGroup = {}, onMarkRead
 
       {/* Search bar */}
       <div style={{ position: 'relative' }}>
-        <span style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', fontSize: '.85rem', color: 'var(--text-muted)', pointerEvents: 'none' }}>🔍</span>
+        <Search size={15} color="var(--text-muted)" aria-hidden="true"
+          style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none' }} />
         <input value={search} onChange={e => setSearch(e.target.value)}
           placeholder={t('groups.searchPlaceholder')}
           style={{ width: '100%', padding: '9px 12px 9px 34px', borderRadius: 10, boxSizing: 'border-box', border: '1px solid var(--border-strong)', background: 'var(--bg-input)', color: 'var(--text-primary)', fontSize: '.83rem', fontFamily: 'var(--font-family)' }} />
@@ -2365,7 +2510,10 @@ export default function PageGroups({ user, prefs, unreadByGroup = {}, onMarkRead
         if (items.length === 0) {
           return (
             <div style={{ textAlign: 'center', padding: '3rem', color: 'var(--text-muted)', background: 'var(--bg-card)', border: '1px dashed var(--border)', borderRadius: 14 }}>
-              <div style={{ fontSize: '2.5rem', marginBottom: 8 }}>{q ? '🔍' : tab === 'private' ? '✉️' : '💬'}</div>
+              {(() => {
+                const EmptyIcon = q ? Search : tab === 'private' ? Mail : MessagesSquare;
+                return <EmptyIcon size={38} strokeWidth={1.6} aria-hidden="true" style={{ marginBottom: 10 }} />;
+              })()}
               <div style={{ fontSize: '.88rem' }}>
                 {q
                   ? t('groups.noMatch', { search: search.trim() })

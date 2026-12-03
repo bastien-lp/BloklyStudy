@@ -26,7 +26,11 @@ import { db } from '../firebase/config';
 import { useTranslation } from '../i18n';
 import { GuidedTour, useGuidedTour, TourButton } from '../components/GuidedTour';
 import { reportSaveError } from '../lib/notify';
-import { ListChecks, FolderOpen, Paperclip, Library, StickyNote } from 'lucide-react';
+import {
+  ListChecks, FolderOpen, Paperclip, Library, StickyNote, Circle, PenLine, CircleCheck, Pin, Plus,
+  PartyPopper, Inbox,
+} from 'lucide-react';
+import { EmptyState } from '../components/ui';
 import { useDocs } from '../hooks/useDocs';
 import DocLibrary from '../components/docs/DocLibrary';
 import ChapterNotesModal from '../components/docs/ChapterNotesModal';
@@ -39,10 +43,13 @@ const hasFiles = e => [...(e.dataTransfer?.types || [])].includes('Files');
 
 // Status definitions. `labelKey` is resolved to text at render time.
 const STATUS = {
-  todo: { labelKey: 'syntheses.statusTodo', emoji: '⭕', color: 'var(--text-muted)', bg: 'var(--bg-card-hover)' },
-  wip:  { labelKey: 'syntheses.statusWip',  emoji: '📝', color: '#F1C40F',             bg: 'rgba(241,196,15,.12)' },
-  done: { labelKey: 'syntheses.statusDone', emoji: '✅', color: '#27AE60',             bg: 'rgba(39,174,96,.12)' },
+  todo: { labelKey: 'syntheses.statusTodo', Icon: Circle,      color: 'var(--text-muted)', bg: 'var(--bg-card-hover)' },
+  wip:  { labelKey: 'syntheses.statusWip',  Icon: PenLine,     color: '#F1C40F',             bg: 'rgba(241,196,15,.12)' },
+  done: { labelKey: 'syntheses.statusDone', Icon: CircleCheck, color: '#27AE60',             bg: 'rgba(39,174,96,.12)' },
 };
+
+/** Icon + text on one line, where the labels used to lead with an emoji. */
+const WITH_ICON = { display: 'inline-flex', alignItems: 'center', gap: 5 };
 
 // ── Mini heatmap (one square per chapter) ────────────────────────────────────
 function ChapterHeatmap({ chapters, color }) {
@@ -65,11 +72,11 @@ function StatusToggle({ current, onChange }) {
     <div style={{ display: 'flex', background: 'var(--bg-card-hover)', borderRadius: 10, padding: 3, gap: 2 }}>
       {Object.entries(STATUS).map(([key, s]) => (
         <button key={key} onClick={e => { e.stopPropagation(); onChange(key); }}
-          style={{ padding: '4px 10px', borderRadius: 7, border: 'none', cursor: 'pointer', fontSize: '.68rem', fontWeight: 600,
+          style={{ ...WITH_ICON, padding: '4px 10px', borderRadius: 7, border: 'none', cursor: 'pointer', fontSize: '.68rem', fontWeight: 600,
             background: current === key ? s.bg : 'transparent',
             color: current === key ? s.color : 'var(--text-muted)',
             transition: 'all .15s' }}>
-          {s.emoji} {t(s.labelKey)}
+          <s.Icon size={12} strokeWidth={2.4} aria-hidden="true" /> {t(s.labelKey)}
         </button>
       ))}
     </div>
@@ -129,10 +136,11 @@ function ChapterRow({ chap, idx, onSetStatus, onEditName, onEditNote, docCount =
           </button>
         )}
         <button onClick={() => setShowNote(n => !n)}
-          style={{ padding: '4px 8px', borderRadius: 7, border: `1px solid ${chap.note ? 'rgba(74,144,217,.3)' : 'rgba(255,255,255,.08)'}`,
-            background: chap.note ? 'rgba(74,144,217,.08)' : 'transparent',
-            color: chap.note ? '#93c5fd' : 'rgba(255,255,255,.3)', fontSize: '.65rem', cursor: 'pointer', flexShrink: 0 }}>
-          {chap.note ? '📌' : '+'} {t('syntheses.note')}
+          style={{ ...WITH_ICON, gap: 4, padding: '4px 8px', borderRadius: 7, border: `1px solid ${chap.note ? 'var(--accent)' : 'var(--border)'}`,
+            background: chap.note ? 'var(--accent-subtle)' : 'transparent',
+            color: chap.note ? 'var(--accent)' : 'var(--text-muted)', fontSize: '.65rem', cursor: 'pointer', flexShrink: 0 }}>
+          {chap.note ? <Pin size={11} strokeWidth={2.4} aria-hidden="true" /> : <Plus size={11} strokeWidth={2.4} aria-hidden="true" />}
+          {t('syntheses.note')}
         </button>
       </div>
 
@@ -221,7 +229,11 @@ function SubjectCard({ subject, filter, onUpdate, index, docCounts, onOpenDocs, 
             <span style={{ fontSize: '.92rem', fontWeight: 700, color: 'var(--text-primary)' }}>{subject.name}</span>
             <span style={{ fontSize: '.65rem', padding: '2px 8px', borderRadius: 10,
               background: `${color}20`, color, fontWeight: 700 }}>{pct}%</span>
-            {pct === 100 && <span style={{ fontSize: '.65rem', color: '#27AE60', fontWeight: 700 }}>🎉 {t('syntheses.complete')}</span>}
+            {pct === 100 && (
+              <span style={{ ...WITH_ICON, gap: 4, fontSize: '.65rem', color: '#27AE60', fontWeight: 700 }}>
+                <PartyPopper size={12} strokeWidth={2.4} aria-hidden="true" /> {t('syntheses.complete')}
+              </span>
+            )}
           </div>
 
           {/* Progress bar */}
@@ -378,16 +390,16 @@ export default function PageSyntheses({ user }) {
   const globalPct  = totalChaps > 0 ? Math.round(doneChaps / totalChaps * 100) : 0;
 
   const stats = [
-    { v: totalChaps, l: t('syntheses.total'), c: 'rgba(255,255,255,.5)' },
-    { v: doneChaps,  l: `✅ ${t('syntheses.donePlural')}`, c: '#27AE60' },
-    { v: wipChaps,   l: `📝 ${t('syntheses.statusWip')}`, c: '#F1C40F' },
-    { v: totalChaps - doneChaps - wipChaps, l: `⭕ ${t('syntheses.statusTodo')}`, c: 'rgba(255,255,255,.3)' },
+    { v: totalChaps, l: t('syntheses.total'), c: 'var(--text-secondary)' },
+    { v: doneChaps,  l: t('syntheses.donePlural'), c: '#27AE60', Icon: STATUS.done.Icon },
+    { v: wipChaps,   l: t('syntheses.statusWip'), c: '#F1C40F', Icon: STATUS.wip.Icon },
+    { v: totalChaps - doneChaps - wipChaps, l: t('syntheses.statusTodo'), c: 'var(--text-muted)', Icon: STATUS.todo.Icon },
   ];
   const filters = [
     { v: 'all',  l: t('syntheses.filterAll') },
-    { v: 'todo', l: `⭕ ${t('syntheses.statusTodo')}` },
-    { v: 'wip',  l: `📝 ${t('syntheses.statusWip')}` },
-    { v: 'done', l: `✅ ${t('syntheses.donePlural')}` },
+    { v: 'todo', l: t('syntheses.statusTodo'), Icon: STATUS.todo.Icon },
+    { v: 'wip',  l: t('syntheses.statusWip'), Icon: STATUS.wip.Icon },
+    { v: 'done', l: t('syntheses.donePlural'), Icon: STATUS.done.Icon },
   ];
 
   if (loading) return (
@@ -465,9 +477,10 @@ export default function PageSyntheses({ user }) {
           </div>
           <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap' }}>
             {stats.map((s, i) => (
-              <div key={i}>
+              <div key={i} style={{ ...WITH_ICON, gap: 4 }}>
                 <span style={{ fontSize: '1.1rem', fontWeight: 900, color: s.c }}>{s.v}</span>
-                <span style={{ fontSize: '.62rem', color: 'var(--text-muted)', marginLeft: 4 }}>{s.l}</span>
+                {s.Icon && <s.Icon size={11} strokeWidth={2.4} color={s.c} aria-hidden="true" />}
+                <span style={{ fontSize: '.62rem', color: 'var(--text-muted)' }}>{s.l}</span>
               </div>
             ))}
           </div>
@@ -478,11 +491,12 @@ export default function PageSyntheses({ user }) {
       <div data-tour="tour-synth-filters" style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
         {filters.map(f => (
           <button key={f.v} onClick={() => setFilter(f.v)}
-            style={{ padding: '5px 14px', borderRadius: 20,
+            style={{ ...WITH_ICON, padding: '5px 14px', borderRadius: 20,
               border: `1px solid ${filter === f.v ? 'var(--accent)' : 'var(--border)'}`,
               background: filter === f.v ? 'var(--accent-subtle)' : 'transparent',
               color: filter === f.v ? 'var(--accent)' : 'var(--text-muted)',
               fontSize: '.75rem', cursor: 'pointer', fontWeight: filter === f.v ? 600 : 400 }}>
+            {f.Icon && <f.Icon size={12} strokeWidth={2.4} aria-hidden="true" />}
             {f.l}
           </button>
         ))}
@@ -491,9 +505,8 @@ export default function PageSyntheses({ user }) {
       {/* Subject cards */}
       <div data-tour="tour-synth-subjects">
       {subjects.length === 0 ? (
-        <div style={{ textAlign: 'center', padding: '3rem', color: 'var(--text-muted)',
-          background: 'var(--bg-card)', border: '1px dashed var(--border)', borderRadius: 14 }}>
-          📭 {t('syntheses.noSubjects')}
+        <div style={{ background: 'var(--bg-card)', borderRadius: 14 }}>
+          <EmptyState icon={Inbox} description={t('syntheses.noSubjects')} />
         </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>

@@ -20,6 +20,7 @@ import { postDocMessage } from '../../lib/groupDocMessage';
 import { notifyGroup } from '../../lib/notifications';
 import { Button, EmptyState } from '../ui';
 import DocCover from './DocCover';
+import GroupEmblem from '../GroupEmblem';
 import { docErrorKey } from './docErrors';
 
 export default function ShareDocModal({ user, doc, pseudo, onClose, onChange }) {
@@ -94,8 +95,8 @@ export default function ShareDocModal({ user, doc, pseudo, onClose, onChange }) 
               <div key={g.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '9px 10px', borderRadius: 14,
                 background: isShared ? 'var(--accent-subtle)' : 'var(--bg-card)', transition: 'background .2s' }}>
                 <span style={{ width: 34, height: 34, borderRadius: 11, background: 'var(--bg-card-hover)', flexShrink: 0,
-                  display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1rem' }} aria-hidden="true">
-                  {g.emoji || <Users size={16} />}
+                  display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-secondary)' }} aria-hidden="true">
+                  <GroupEmblem emoji={g.emoji} size={16} />
                 </span>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontSize: '.84rem', fontWeight: 700, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{g.name}</div>
