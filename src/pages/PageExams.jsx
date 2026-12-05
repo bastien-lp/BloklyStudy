@@ -8,9 +8,14 @@
  * The subject grade is a weighted average; the global average weighs subjects
  * by ECTS (or coeff). Reaching the target triggers confetti.
  *
+ * Layout: a timeline of the dated exams (components/ExamTimeline), which also
+ * names the subjects without a date; the countdown cards; the average
+ * calculator (what it is for, the average it gives, each subject with the
+ * grade still needed on its unscored tests to reach the target); the radar.
+ *
  * Reads/writes `users/{uid}/data/main` → `subjects`.
  *
- * Props: { user }
+ * Props: { user, onManageSubjects() (opens the subject dialog, where dates are set) }
  */
 
 import { useState, useEffect, useRef } from 'react';
@@ -22,17 +27,19 @@ import { GuidedTour, useGuidedTour, TourButton } from '../components/GuidedTour'
 import { reportSaveError, reportError } from '../lib/notify';
 import { PAGE_MAX_W } from '../components/ui/scale';
 import { EmptyState } from '../components/ui';
-import { CalendarDays, CalendarClock, Radar, Target, ClipboardCopy, CalendarX } from 'lucide-react';
+import { CalendarDays, CalendarClock, Radar, ClipboardCopy, CalendarX, Calculator, CalendarRange } from 'lucide-react';
+import ExamTimeline from '../components/ExamTimeline';
+import { localDayStart } from '../lib/dayKeys';
 
 /** A section heading with its icon, where the titles used to lead with an emoji. */
 const HEADING_ICON = { size: 16, strokeWidth: 2.2, color: 'var(--accent)', 'aria-hidden': true, style: { flexShrink: 0 } };
 const HEADING = { display: 'flex', alignItems: 'center', gap: 7, fontSize: '.95rem', fontWeight: 700, color: 'var(--text-primary)', margin: 0 };
 
 // ── Pure helpers ─────────────────────────────────────────────────────────────
+/** Whole days from today to an exam date (negative once past). */
 function daysUntil(dateStr) {
   if (!dateStr) return null;
-  const today = new Date(); today.setHours(0, 0, 0, 0);
-  return Math.ceil((new Date(dateStr) - today) / 86400000);
+  return Math.round((localDayStart(dateStr) - localDayStart(Date.now())) / 86400000);
 }
 
 /** Weighted subject grade (out of 20) from its tests, or null if none scored. */
@@ -48,6 +55,27 @@ function calcNote(epreuves = [], simMode = false) {
     const v = simMode && e.sim != null && e.sim !== '' ? e.sim : e.note;
     return a + (parseFloat(v) / (parseFloat(e.max) || 20) * 20) * (parseFloat(e.pct) || 100);
   }, 0) / totalPct;
+}
+
+/** A test's grade in the mode shown (simulated or real), or null when not scored. */
+function testValue(e, simMode) {
+  const v = simMode && e.sim != null && e.sim !== '' ? e.sim : e.note;
+  return v != null && v !== '' && !isNaN(parseFloat(v)) ? parseFloat(v) : null;
+}
+
+/**
+ * The average grade (out of 20) the subject's unscored tests need for the
+ * subject to reach `target`; null when every test is scored (or none exists).
+ */
+function neededGrade(epreuves = [], simMode, target) {
+  let scored = 0, scoredW = 0, openW = 0;
+  for (const e of epreuves) {
+    const w = parseFloat(e.pct) || 100;
+    const v = testValue(e, simMode);
+    if (v === null) openW += w;
+    else { scored += (v / (parseFloat(e.max) || 20)) * 20 * w; scoredW += w; }
+  }
+  return openW ? (target * (scoredW + openW) - scored) / openW : null;
 }
 
 // ── Confetti ─────────────────────────────────────────────────────────────────
@@ -182,7 +210,7 @@ function ExamCountdownCard({ subject, index }) {
           {subject.date && (
             <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: '.65rem', color: 'var(--text-muted)', marginBottom: 5 }}>
               <CalendarDays size={11} strokeWidth={2.2} aria-hidden="true" />
-              {formatDate(subject.date, { day: '2-digit', month: '2-digit', year: 'numeric' })}
+              {formatDate(localDayStart(subject.date), { day: '2-digit', month: '2-digit', year: 'numeric' })}
             </div>
           )}
           <div style={{ height: 4, background: 'var(--border)', borderRadius: 10, overflow: 'hidden', marginBottom: 2 }}>
@@ -197,8 +225,8 @@ function ExamCountdownCard({ subject, index }) {
 }
 
 // ── Grade row (subject + its tests) ──────────────────────────────────────────
-function GradeRow({ subject, onUpdate, onSave, index, simMode }) {
-  const { t } = useTranslation();
+function GradeRow({ subject, onUpdate, onSave, index, simMode, target }) {
+  const { t, formatNumber } = useTranslation();
   const [expanded, setExpanded] = useState(false);
   const [showAdd, setShowAdd] = useState(false);
   // New-test form state (replaces the old getElementById hacks).
@@ -211,6 +239,7 @@ function GradeRow({ subject, onUpdate, onSave, index, simMode }) {
   const noteBg = note === null ? 'transparent' : note >= 14 ? 'rgba(39,174,96,.15)' : note >= 10 ? 'rgba(241,196,15,.12)' : 'rgba(231,76,60,.15)';
   const color = subject.color || '#4A90D9';
   const weightLabel = subject.ects ? `${subject.ects} ECTS` : subject.coeff ? `×${subject.coeff}` : '';
+  const need = neededGrade(subject.epreuves, simMode, target);
 
   function resetAddForm() { setNewName(''); setNewPct(100); setNewMax(20); setShowAdd(false); }
 
@@ -249,6 +278,14 @@ function GradeRow({ subject, onUpdate, onSave, index, simMode }) {
         <div style={{ width: 3, height: 26, borderRadius: 3, background: color, flexShrink: 0 }} />
         <span style={{ flex: 1, fontSize: '.87rem', fontWeight: 600, color: 'var(--text-primary)' }}>{subject.name}</span>
         {weightLabel && <span style={{ fontSize: '.62rem', color: 'var(--text-muted)' }}>{weightLabel}</span>}
+        {need !== null && (
+          <span title={t('exams.neededHint', { target })}
+            style={{ fontSize: '.64rem', fontWeight: 700, padding: '3px 9px', borderRadius: 10, background: 'var(--bg-card-hover)', whiteSpace: 'nowrap',
+              color: need <= 0 ? '#3E9B5F' : need > 20 ? '#D9534F' : 'var(--text-secondary)' }}>
+            {need <= 0 ? t('exams.neededSecured') : need > 20 ? t('exams.neededOut')
+              : t('exams.needed', { grade: formatNumber(need, { maximumFractionDigits: 1 }) })}
+          </span>
+        )}
         {note !== null
           ? <div style={{ padding: '3px 10px', borderRadius: 20, background: noteBg, border: `1px solid ${noteColor}44` }}>
               <span style={{ fontSize: '.9rem', fontWeight: 800, color: noteColor }}>{note.toFixed(1)}</span>
@@ -356,7 +393,7 @@ function GradeRow({ subject, onUpdate, onSave, index, simMode }) {
 }
 
 // ── Page ─────────────────────────────────────────────────────────────────────
-export default function PageExams({ user }) {
+export default function PageExams({ user, onManageSubjects }) {
   const { t } = useTranslation();
   const tour = useGuidedTour('exams');
   const [subjects, setSubjects] = useState([]);
@@ -412,13 +449,14 @@ export default function PageExams({ user }) {
   let displayed = [...subjects];
   if (filter === 'upcoming') displayed = displayed.filter(s => { const d = daysUntil(s.date); return d === null || d >= 0; });
   if (filter === 'past')     displayed = displayed.filter(s => { const d = daysUntil(s.date); return d !== null && d < 0; });
-  if (sortBy === 'date') displayed.sort((a, b) => { if (!a.date) return 1; if (!b.date) return -1; return new Date(a.date) - new Date(b.date); });
+  if (sortBy === 'date') displayed.sort((a, b) => { if (!a.date) return 1; if (!b.date) return -1; return localDayStart(a.date) - localDayStart(b.date); });
   if (sortBy === 'note') displayed.sort((a, b) => {
     const na = calcNote(a.epreuves, simMode), nb = calcNote(b.epreuves, simMode);
     if (na === null && nb === null) return 0; if (na === null) return 1; if (nb === null) return -1; return nb - na;
   });
 
   const withDate = displayed.filter(s => s.date);
+  const undated = displayed.filter(s => !s.date);
 
   async function copyRecap() {
     let text = `${t('exams.recapTitle2', { mode: simMode ? t('exams.recapSim') : t('exams.recapReal') })}\n${t('exams.recapTarget', { target })}\n${t('exams.recapAvg', { avg: avg !== null ? avg.toFixed(2) : '—' })}\n`;
@@ -487,32 +525,15 @@ export default function PageExams({ user }) {
         </div>
       </div>
 
-      {/* ── Summary bar ── */}
-      <motion.div data-tour="tour-exams-summary" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}
-        style={{ display: 'flex', gap: 0, background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 14, overflow: 'hidden' }}>
-        <div style={{ flex: 1, padding: '1.1rem', borderRight: '1px solid var(--border)', textAlign: 'center' }}>
-          <div style={{ fontSize: '2rem', fontWeight: 900, color: avgColor, lineHeight: 1 }}>
-            {avg !== null ? avg.toFixed(2) : '—'}
-          </div>
-          <div style={{ fontSize: '.62rem', color: 'var(--text-muted)', marginTop: 3 }}>
-            {t('exams.average')} {simMode ? t('exams.simulated') : t('exams.real')} /20
-          </div>
+      {/* ── Timeline: the dated exams on a line, the undated ones named ── */}
+      <section data-tour="tour-exams-timeline" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 16, padding: '1.1rem 1.2rem' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 14 }}>
+          <h2 style={HEADING}><CalendarRange {...HEADING_ICON} /> {t('exams.timelineTitle')}</h2>
+          <div style={{ height: 1, flex: 1, background: 'var(--border)' }} />
+          <span style={{ fontSize: '.68rem', color: 'var(--text-muted)' }}>{t('exams.dateCount', { count: withDate.length })}</span>
         </div>
-        {totalEcts > 0 && (
-          <div style={{ flex: 1, padding: '1.1rem', borderRight: '1px solid var(--border)', textAlign: 'center' }}>
-            <div style={{ fontSize: '2rem', fontWeight: 900, color: '#4A90D9', lineHeight: 1 }}>
-              {earnedEcts}<span style={{ fontSize: '1rem', color: 'var(--text-placeholder)' }}>/{totalEcts}</span>
-            </div>
-            <div style={{ fontSize: '.62rem', color: 'var(--text-muted)', marginTop: 3 }}>{t('exams.ectsEarned')}</div>
-          </div>
-        )}
-        <div style={{ flex: 1, padding: '1.1rem', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
-          <div style={{ fontSize: '1rem', fontWeight: 700, color: avg === null ? 'rgba(255,255,255,.3)' : avg >= target ? '#27AE60' : '#E74C3C' }}>
-            {avg === null ? '—' : avg >= target ? t('exams.targetReached') : avg >= target - 2 ? t('exams.almost', { pts: (target - avg).toFixed(2) }) : t('exams.ptsMissing', { pts: (target - avg).toFixed(2) })}
-          </div>
-          <div style={{ fontSize: '.62rem', color: 'var(--text-muted)', marginTop: 3 }}>{t('exams.vsTarget', { target })}</div>
-        </div>
-      </motion.div>
+        <ExamTimeline dated={withDate} undated={undated} onAddDates={onManageSubjects} />
+      </section>
 
       {/* ── Countdown cards ── */}
       <section data-tour="tour-exams-cards">
@@ -544,26 +565,69 @@ export default function PageExams({ user }) {
         </AnimatePresence>
       </section>
 
-      {/* ── Radar ── */}
-      {subjects.filter(s => calcNote(s.epreuves, simMode) !== null).length >= 3 && (
-        <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 14, padding: '1.5rem', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-          <h3 style={{ ...HEADING, marginBottom: 12 }}><Radar {...HEADING_ICON} /> {t('exams.radarTitle')}</h3>
-          <RadarChart subjects={subjects} simMode={simMode} />
-        </div>
-      )}
-
       {/* ── Grade calculator ── */}
-      <section data-tour="tour-exams-epreuves">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
-          <h2 style={HEADING}><Target {...HEADING_ICON} /> {t('exams.gradesTitle')}</h2>
+      <section data-tour="tour-exams-epreuves" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <h2 style={HEADING}><Calculator {...HEADING_ICON} /> {t('exams.calcTitle')}</h2>
           <div style={{ height: 1, flex: 1, background: 'var(--border)' }} />
           <span style={{ fontSize: '.68rem', color: 'var(--text-muted)' }}>{t('exams.clickHint')}</span>
         </div>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 12 }}>
+
+        {/* What the calculator is for */}
+        <div style={{ display: 'flex', gap: 14, alignItems: 'flex-start', flexWrap: 'wrap', padding: '14px 16px', borderRadius: 14,
+          background: 'color-mix(in srgb, var(--accent) 9%, var(--bg-card))', border: '1px solid color-mix(in srgb, var(--accent) 25%, transparent)' }}>
+          <span aria-hidden="true" style={{ width: 42, height: 42, borderRadius: 12, flexShrink: 0, display: 'inline-flex', alignItems: 'center',
+            justifyContent: 'center', background: 'var(--accent)', color: 'var(--bg-base)' }}>
+            <Calculator size={22} strokeWidth={2.2} />
+          </span>
+          <div style={{ flex: 1, minWidth: 220, display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <p style={{ margin: 0, fontSize: '.84rem', fontWeight: 700, color: 'var(--text-primary)', lineHeight: 1.4 }}>{t('exams.calcLead')}</p>
+            <p style={{ margin: 0, fontSize: '.74rem', color: 'var(--text-secondary)', lineHeight: 1.55 }}>{t('exams.calcText', { target })}</p>
+            <ol style={{ margin: 0, padding: 0, listStyle: 'none', display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              {[t('exams.calcStep1'), t('exams.calcStep2'), t('exams.calcStep3')].map((step, i) => (
+                <li key={i} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '4px 10px 4px 4px', borderRadius: 99,
+                  background: 'var(--bg-card)', fontSize: '.7rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
+                  <span style={{ width: 18, height: 18, borderRadius: '50%', background: 'var(--accent-subtle)', color: 'var(--accent)',
+                    display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '.64rem', fontWeight: 800 }}>{i + 1}</span>
+                  {step}
+                </li>
+              ))}
+            </ol>
+          </div>
+        </div>
+
+        {/* ── Summary bar ── */}
+        <motion.div data-tour="tour-exams-summary" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}
+          style={{ display: 'flex', gap: 0, background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 14, overflow: 'hidden' }}>
+          <div style={{ flex: 1, padding: '1.1rem', borderRight: '1px solid var(--border)', textAlign: 'center' }}>
+            <div style={{ fontSize: '2rem', fontWeight: 900, color: avgColor, lineHeight: 1 }}>
+              {avg !== null ? avg.toFixed(2) : '—'}
+            </div>
+            <div style={{ fontSize: '.62rem', color: 'var(--text-muted)', marginTop: 3 }}>
+              {t('exams.average')} {simMode ? t('exams.simulated') : t('exams.real')} /20
+            </div>
+          </div>
+          {totalEcts > 0 && (
+            <div style={{ flex: 1, padding: '1.1rem', borderRight: '1px solid var(--border)', textAlign: 'center' }}>
+              <div style={{ fontSize: '2rem', fontWeight: 900, color: '#4A90D9', lineHeight: 1 }}>
+                {earnedEcts}<span style={{ fontSize: '1rem', color: 'var(--text-placeholder)' }}>/{totalEcts}</span>
+              </div>
+              <div style={{ fontSize: '.62rem', color: 'var(--text-muted)', marginTop: 3 }}>{t('exams.ectsEarned')}</div>
+            </div>
+          )}
+          <div style={{ flex: 1, padding: '1.1rem', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
+            <div style={{ fontSize: '1rem', fontWeight: 700, color: avg === null ? 'rgba(255,255,255,.3)' : avg >= target ? '#27AE60' : '#E74C3C' }}>
+              {avg === null ? '—' : avg >= target ? t('exams.targetReached') : avg >= target - 2 ? t('exams.almost', { pts: (target - avg).toFixed(2) }) : t('exams.ptsMissing', { pts: (target - avg).toFixed(2) })}
+            </div>
+            <div style={{ fontSize: '.62rem', color: 'var(--text-muted)', marginTop: 3 }}>{t('exams.vsTarget', { target })}</div>
+          </div>
+        </motion.div>
+
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
           {displayed.length === 0
             ? <p style={{ color: 'var(--text-muted)', fontSize: '.82rem', textAlign: 'center', padding: '2rem', background: 'var(--bg-card)', border: '1px dashed var(--border)', borderRadius: 12 }}>{t('exams.noSubjects')}</p>
             : displayed.map((s, i) => (
-                <GradeRow key={s.id} subject={s} onUpdate={handleUpdate} onSave={saveEpreuves} index={i} simMode={simMode} />
+                <GradeRow key={s.id} subject={s} onUpdate={handleUpdate} onSave={saveEpreuves} index={i} simMode={simMode} target={target} />
               ))}
         </div>
         <button onClick={copyRecap}
@@ -574,6 +638,14 @@ export default function PageExams({ user }) {
           <ClipboardCopy size={14} strokeWidth={2.2} aria-hidden="true" /> {t('exams.copyRecap')}
         </button>
       </section>
+
+      {/* ── Radar ── */}
+      {subjects.filter(s => calcNote(s.epreuves, simMode) !== null).length >= 3 && (
+        <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 14, padding: '1.5rem', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+          <h3 style={{ ...HEADING, marginBottom: 12 }}><Radar {...HEADING_ICON} /> {t('exams.radarTitle')}</h3>
+          <RadarChart subjects={subjects} simMode={simMode} />
+        </div>
+      )}
 
       <GuidedTour active={tour.active} step={tour.step} steps={tour.steps}
         onNext={tour.next} onPrev={tour.prev} onStop={tour.stop} />

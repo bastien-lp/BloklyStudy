@@ -8,8 +8,8 @@
 
 import { useEffect } from 'react';
 import {
-  Highlighter, Eraser, PenLine, PenTool, Pen, Paintbrush, Pencil, Lasso, Shapes, Minus, MoveRight, Square, Circle,
-  Ellipse, Triangle, TriangleRight, Type,
+  Highlighter, Eraser, PenLine, PenTool, Pen, Paintbrush, Pencil, Feather, Lasso, Shapes, Minus, MoveRight, Square, Circle,
+  Ellipse, Triangle, TriangleRight, Type, EyeOff, MessageSquarePlus,
 } from 'lucide-react';
 
 /** A square icon button; `active` tints it with the accent. */
@@ -19,6 +19,12 @@ export const iconBtn = active => ({
   background: active ? 'var(--accent-subtle)' : 'transparent',
   color: active ? 'var(--accent)' : 'var(--text-secondary)',
 });
+
+/** A text field or a select of the notebook forms. */
+export const fieldStyle = {
+  padding: '9px 12px', borderRadius: 10, border: '1px solid var(--border-strong)', background: 'var(--bg-input)',
+  color: 'var(--text-primary)', fontSize: '.84rem', outline: 'none', fontFamily: 'inherit', minWidth: 0,
+};
 
 /** A floating panel under (or beside) the control that opened it. */
 export const popoverStyle = {
@@ -55,6 +61,7 @@ export const PEN_STYLE_UI = {
   brush:     { Icon: Paintbrush, key: 'notebooks.styleBrush' },
   marker:    { Icon: PenLine,    key: 'notebooks.styleMarker' },
   pencil:    { Icon: Pencil,     key: 'notebooks.stylePencil' },
+  calligraphy: { Icon: Feather,  key: 'notebooks.styleCalligraphy' },
 };
 
 /** Icon and label of each shape. */
@@ -77,5 +84,10 @@ export function toolList(settings, t) {
     { id: 'lasso', Icon: Lasso, label: t('notebooks.toolLasso') },
     { id: 'shape', Icon: SHAPE_UI[settings.shapeType]?.Icon || Shapes, label: t('notebooks.toolShape') },
     { id: 'text', Icon: Type, label: t('notebooks.toolText') },
+    { id: 'mask', Icon: EyeOff, label: t('notebooks.toolMask') },
+    { id: 'note', Icon: MessageSquarePlus, label: t('notebooks.toolNote') },
   ];
 }
+
+/** The width of a pinned note's popover (NotebookNotePopover), which the editor places. */
+export const NOTE_POPOVER_W = 290;

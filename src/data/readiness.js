@@ -12,7 +12,7 @@
  *   - completion : share of chapters marked done (wip counts half)
  *                  — source: PageSyntheses (`subject.chapters[].status`)
  *   - confidence : average self-rated confidence, normalised to 0–1
- *                  — source: PageConfidence (`subject.conf[]`, 0–5 per chapter)
+ *                  — source: the Syntheses page (`subject.conf[]`, 0–5 per chapter)
  *   - reviews    : health of the spaced-repetition schedule for the subject
  *                  — source: PageRepetition (`srData["<id>_<idx>"]`)
  *

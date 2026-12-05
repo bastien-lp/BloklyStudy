@@ -249,17 +249,6 @@ export function ScreenPlanning({ t }) {
               <IL icon={Target} size={13}>{t('planning.customBlock')}</IL>
             </span>
           </div>
-          <div style={{ marginTop: 8, borderTop: '1px solid var(--border)', paddingTop: 8,
-            display: 'flex', flexDirection: 'column', gap: 3 }}>
-            {[['Ctrl+Z', t('planning.legUndo')], ['Ctrl+Y', t('planning.legRedo')],
-              [t('planning.legDblClick'), t('planning.legDone')]].map(([k, v]) => (
-              <div key={k} style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                <code style={{ fontSize: '.6rem', background: 'var(--bg-card-hover)', padding: '1px 5px',
-                  borderRadius: 4, color: 'var(--text-secondary)' }}>{k}</code>
-                <span style={{ fontSize: '.6rem', color: 'var(--text-muted)' }}>{v}</span>
-              </div>
-            ))}
-          </div>
         </div>
 
         {/* Week grid */}
@@ -1367,9 +1356,6 @@ export function ScreenWhoarewe({ t }) {
             <span style={{ fontSize: '.85rem', fontWeight: 800, color: 'var(--text-primary)' }}>4.8</span>
             <span style={{ fontSize: '.7rem', color: 'var(--text-muted)' }}>· {t('whoarewe.reviewCount', { count: 27 })}</span>
           </div>
-        </div>
-        <div style={{ fontSize: '.82rem', color: 'var(--accent)', fontStyle: 'italic', fontWeight: 600, marginTop: 18 }}>
-          {t('whoarewe.quote')}
         </div>
       </div>
 

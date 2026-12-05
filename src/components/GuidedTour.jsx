@@ -213,6 +213,13 @@ export const TOUR_STEPS = {
       mascot: asset('soso/pointe.png'),
     },
     {
+      target: 'tour-journal-calendar',
+      titleKey: 'tour.journal.s2.title',
+      textKey: 'tour.journal.s2.text',
+      position: 'bottom',
+      mascot: asset('soso/pointe.png'),
+    },
+    {
       target: 'tour-journal-entries',
       titleKey: 'tour.journal.s1.title',
       textKey: 'tour.journal.s1.text',
@@ -369,6 +376,13 @@ export const TOUR_STEPS = {
       textKey: 'tour.syntheses.s2.text',
       position: 'top',
       mascot: asset('soso/pointe.png'),
+    },
+    {
+      target: 'tour-synth-confidence',
+      titleKey: 'tour.syntheses.s3.title',
+      textKey: 'tour.syntheses.s3.text',
+      position: 'bottom',
+      mascot: asset('soso/id%C3%A9e2.png'),
     },
   ],
 };

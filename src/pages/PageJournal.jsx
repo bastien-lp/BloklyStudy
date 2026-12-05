@@ -17,6 +17,12 @@
  *               an icon for it instead of showing it), so the MOODS
  *               table below must never change its `emoji` fields
  *
+ * What makes it worth opening (components/JournalVisuals): a five-week mood
+ * calendar (pick a day to read its notes), today's planner recap that can be
+ * written into the draft, writing prompts and a session-review template, and
+ * a "flashback" to a note from about a month ago. All read-only: the entries
+ * keep the shape above.
+ *
  * Props: { user } — authenticated Firebase user.
  */
 
@@ -32,7 +38,9 @@ import { GuidedTour, useGuidedTour, TourButton } from '../components/GuidedTour'
 import { EmptyState } from '../components/ui';
 import { reportSaveError } from '../lib/notify';
 import { dayKey } from '../lib/dayKeys';
+import { focusMinutesForDay } from '../lib/focusDay';
 import { PAGE_MAX_W } from '../components/ui/scale';
+import { DayRecap, Flashback, MoodCalendar, WritingPrompts } from '../components/JournalVisuals';
 
 // ── Moods ───────────────────────────────────────────────────────────────────
 // `emoji` is the persisted value (never shown any more, never change it);
@@ -59,6 +67,18 @@ const PREVIEW_LENGTH = 220;           // characters shown before "Read more"
 const DRAFT_KEY = 'blokly-journal-draft';
 
 const DATE_FORMAT = { day: 'numeric', month: 'short', year: 'numeric' };
+/** A day picked on the calendar, as shown in the filter chip. */
+const PICKED_DAY_FORMAT = { weekday: 'short', day: 'numeric', month: 'short' };
+
+/**
+ * Today's `dateStr` as the planner writes it: toISOString() of the LOCAL
+ * midnight (east of UTC that is the previous calendar date). Compared as is,
+ * never parsed (see lib/weeklyRecap).
+ */
+function plannerTodayStr() {
+  const now = new Date();
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString().slice(0, 10);
+}
 const DAY_HEADER_FORMAT = { weekday: 'long', day: 'numeric', month: 'long' };
 
 // ── Helpers ────────────────────────────────────────────────────────────────
@@ -322,6 +342,8 @@ export default function PageJournal({ user }) {
 
   const [subjects, setSubjects] = useState([]);
   const [entries, setEntries] = useState([]);
+  const [todayBlocks, setTodayBlocks] = useState([]);
+  const [focusToday, setFocusToday] = useState(0);
   const [loading, setLoading] = useState(true);
 
   // New-entry form, seeded from any draft left behind by a previous visit.
@@ -335,6 +357,7 @@ export default function PageJournal({ user }) {
   // Filters
   const [filter, setFilter] = useState('all'); // 'all' | mood emoji
   const [search, setSearch] = useState('');
+  const [pickedDay, setPickedDay] = useState(null); // dayKey picked on the calendar
 
   // ── Firestore subscription ──
   useEffect(() => {
@@ -344,6 +367,9 @@ export default function PageJournal({ user }) {
         const d = snap.data();
         setSubjects(d.subjects || []);
         setEntries(Array.isArray(d.journalEntries) ? d.journalEntries : []);
+        const todayStr = plannerTodayStr();
+        setTodayBlocks((Array.isArray(d.blocks) ? d.blocks : []).filter(b => b?.dateStr === todayStr));
+        setFocusToday(focusMinutesForDay(d, new Date()));
         // Preselect the first subject while none is chosen.
         setSelSubj(prev => prev || (d.subjects?.length ? String(d.subjects[0].id) : ''));
       }
@@ -397,6 +423,19 @@ export default function PageJournal({ user }) {
     persist(updated);
   }
 
+  /** Append a line to the draft (a prompt, the day's recap) and put the caret after it. */
+  function insertIntoDraft(line) {
+    setText(prev => (prev && !prev.endsWith('\n') ? `${prev}\n${line}` : `${prev}${line}`));
+    if (draftNoticeOpen) setDraftNoticeOpen(false);
+    requestAnimationFrame(() => {
+      const el = textRef.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(el.value.length, el.value.length);
+      el.scrollTop = el.scrollHeight;
+    });
+  }
+
   function discardDraft() {
     setText('');
     clearDraft();
@@ -414,10 +453,11 @@ export default function PageJournal({ user }) {
     const q = normalise(search.trim());
     return entries.filter(e => {
       if (filter !== 'all' && e.mood !== filter) return false;
+      if (pickedDay && !(e.dateISO && dayKey(new Date(e.dateISO)) === pickedDay)) return false;
       if (!q) return true;
       return normalise(safeText(e)).includes(q) || normalise(safeSubj(e)).includes(q);
     });
-  }, [entries, filter, search]);
+  }, [entries, filter, search, pickedDay]);
 
   const grouped = useMemo(() => groupByDay(filtered), [filtered]);
 
@@ -509,15 +549,19 @@ export default function PageJournal({ user }) {
         </div>
       </div>
 
+      {/* ── Write (left) and look back (right); stacked on narrow screens ── */}
+      <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap', alignItems: 'flex-start' }}>
+
       {/* ── New entry ── */}
       <motion.div
         data-tour="tour-journal-form"
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
-        style={{ background: 'var(--bg-card)', borderRadius: 16, padding: '1.3rem' }}
+        style={{ flex: '1.6 1 420px', minWidth: 0, background: 'var(--bg-card)', borderRadius: 16, padding: '1.3rem',
+          display: 'flex', flexDirection: 'column', gap: 12 }}
       >
         <h2 style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '.9rem', fontWeight: 700,
-          color: 'var(--text-primary)', margin: '0 0 14px' }}>
+          color: 'var(--text-primary)', margin: '0 0 2px' }}>
           <NotebookPen size={16} strokeWidth={2.2} color="var(--accent)" />
           {t('journal.newEntry')}
         </h2>
@@ -527,7 +571,7 @@ export default function PageJournal({ user }) {
           {draftNoticeOpen && (
             <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }}
               exit={{ opacity: 0, height: 0 }}
-              style={{ overflow: 'hidden', marginBottom: 12 }}>
+              style={{ overflow: 'hidden' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 9, padding: '8px 12px',
                 borderRadius: 10, background: 'var(--accent-subtle)' }}>
                 <Save size={14} strokeWidth={2.2} color="var(--accent)" style={{ flexShrink: 0 }} />
@@ -544,7 +588,10 @@ export default function PageJournal({ user }) {
           )}
         </AnimatePresence>
 
-        <div style={{ display: 'flex', gap: 8, marginBottom: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+        {/* Start from what the planner says happened today */}
+        <DayRecap blocks={todayBlocks} subjects={subjects} focusMins={focusToday} onInsert={insertIntoDraft} />
+
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
           <select
             value={selSubj}
             onChange={e => setSelSubj(e.target.value)}
@@ -587,15 +634,17 @@ export default function PageJournal({ user }) {
           onChange={e => { setText(e.target.value); if (draftNoticeOpen) setDraftNoticeOpen(false); }}
           onKeyDown={e => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') handleAdd(); }}
           placeholder={t('journal.textPlaceholder')}
-          rows={4}
+          rows={Math.min(14, Math.max(4, text.split('\n').length + 1))}
           style={{ width: '100%', padding: '11px 13px', borderRadius: 12,
             border: '1px solid var(--border-strong)', background: 'var(--bg-input)',
             color: 'var(--text-primary)', fontSize: '.85rem', resize: 'vertical',
             fontFamily: 'var(--font-family)', lineHeight: 1.65, boxSizing: 'border-box' }}
         />
 
+        <WritingPrompts onInsert={insertIntoDraft} />
+
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-          gap: 10, marginTop: 10, flexWrap: 'wrap' }}>
+          gap: 10, flexWrap: 'wrap' }}>
           <span style={{ fontSize: '.65rem', color: 'var(--text-muted)' }}>
             {wordCount > 0
               ? `${t('journal.wordCount', { count: wordCount })} · ${t('journal.shortcutHint')}`
@@ -622,19 +671,42 @@ export default function PageJournal({ user }) {
         </div>
       </motion.div>
 
+      {/* ── Look back: the mood calendar and an older note ── */}
+      <div style={{ flex: '1 1 280px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 18 }}>
+        <section data-tour="tour-journal-calendar" style={{ background: 'var(--bg-card)', borderRadius: 16, padding: '1.1rem 1.2rem' }}>
+          <MoodCalendar entries={entries} moods={MOODS} selected={pickedDay} onSelect={setPickedDay} />
+        </section>
+        <section style={{ borderRadius: 16, padding: '1.1rem 1.2rem',
+          background: 'color-mix(in srgb, var(--accent) 6%, var(--bg-card))' }}>
+          <Flashback entries={entries} moods={MOODS} />
+        </section>
+      </div>
+      </div>
+
       {/* ── Filters ── */}
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
         <button
-          onClick={() => setFilter('all')}
+          onClick={() => { setFilter('all'); setPickedDay(null); }}
           style={{
             padding: '6px 14px', borderRadius: 20, border: 'none', cursor: 'pointer',
-            fontSize: '.75rem', fontWeight: filter === 'all' ? 700 : 500,
-            background: filter === 'all' ? 'var(--accent-subtle)' : 'var(--bg-card)',
-            color: filter === 'all' ? 'var(--accent)' : 'var(--text-muted)',
+            fontSize: '.75rem', fontWeight: filter === 'all' && !pickedDay ? 700 : 500,
+            background: filter === 'all' && !pickedDay ? 'var(--accent-subtle)' : 'var(--bg-card)',
+            color: filter === 'all' && !pickedDay ? 'var(--accent)' : 'var(--text-muted)',
           }}
         >
           {t('journal.allFilter', { count: entries.length })}
         </button>
+
+        {/* The day picked on the calendar, until it is cleared */}
+        {pickedDay && (
+          <button onClick={() => setPickedDay(null)} aria-label={t('journal.clearDay')} title={t('journal.clearDay')}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '6px 12px', borderRadius: 20, border: 'none',
+              cursor: 'pointer', fontSize: '.75rem', fontWeight: 700, background: 'var(--accent-subtle)', color: 'var(--accent)',
+              textTransform: 'capitalize', fontFamily: 'inherit' }}>
+            {formatDate(new Date(`${pickedDay}T12:00:00`), PICKED_DAY_FORMAT)}
+            <X size={12} strokeWidth={2.6} aria-hidden="true" />
+          </button>
+        )}
 
         <div style={{ marginLeft: 'auto', position: 'relative' }}>
           <Search size={13} strokeWidth={2.2} color="var(--text-muted)"

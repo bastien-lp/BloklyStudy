@@ -64,6 +64,49 @@ export function outlinePolygon(points, { size, thinning = 0.6, simulatePressure 
   });
 }
 
+/**
+ * The outline of a line drawn with a flat, slanted nib (calligraphy): the nib
+ * is a segment `size` long held at `angle` degrees, swept along the line. So
+ * the width follows the direction — broad across the nib, a hairline along
+ * it — and, with a stylus, the pressure. Square ends, like a cut nib.
+ *
+ * The outline may cross itself where the line turns through the nib's
+ * direction: filled with the nonzero rule (SVG's and the canvas' default),
+ * it is still the swept shape, and the inside of a loop stays empty.
+ * A hairline where the outline is flat comes from drawing its edge too
+ * (strokeGeometry's `edge`).
+ *
+ * @param {number[][]} points [x, y, pressure]
+ * @param {object} o  size, angle (degrees), pen (real pressure), streamline
+ */
+export function nibOutline(points, { size, angle = -40, pen = false, streamline = 0.35 }) {
+  if (!points?.length) return [];
+  // The smoothed line, pressure carried along.
+  const follow = 1 - streamline;
+  const pts = [];
+  for (const [x, y, p = 0.5] of points) {
+    const last = pts[pts.length - 1];
+    if (!last) { pts.push([x, y, p]); continue; }
+    const nx = last[0] + (x - last[0]) * follow;
+    const ny = last[1] + (y - last[1]) * follow;
+    if (Math.hypot(nx - last[0], ny - last[1]) >= MIN_STEP) pts.push([nx, ny, last[2] + (p - last[2]) * follow]);
+  }
+  const [ex, ey, ep = 0.5] = points[points.length - 1];
+  const tail = pts[pts.length - 1];
+  if (points.length > 1 && Math.hypot(ex - tail[0], ey - tail[1]) >= MIN_STEP) pts.push([ex, ey, ep]);
+  if (pts.length === 1) pts.push([pts[0][0] + 0.01, pts[0][1], pts[0][2]]); // a dot: the nib's own mark
+
+  const a = (angle * Math.PI) / 180;
+  const ux = Math.cos(a), uy = Math.sin(a);
+  const left = [], right = [];
+  for (const [x, y, p] of pts) {
+    const half = (size / 2) * (pen ? 0.55 + 0.9 * p : 1);
+    left.push([x + ux * half, y + uy * half]);
+    right.push([x - ux * half, y - uy * half]);
+  }
+  return [...left, ...right.reverse()];
+}
+
 const f = v => v.toFixed(2);
 const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
 

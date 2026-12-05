@@ -1,9 +1,14 @@
 /**
- * PageSyntheses — Chapter status tracker per subject
+ * PageSyntheses — Chapter progress per subject: status and confidence
  * --------------------------------------------------------------------------
  * Each subject has a list of chapters, each with a status (todo / wip / done)
  * and an optional note. Stored in `users/{uid}/data/main` under `subjects`:
  *   subject.chapters = [{ name, status, note }]
+ *
+ * CONFIDENCE (once a page of its own): each chapter row also carries the
+ * student's confidence rating, 1–5 stars, stored in the subject's `conf`
+ * array (lib/confidence). The subject header shows its average, the global
+ * card the overall one, and a filter isolates the subjects to rework.
  *
  * NOTE — legacy fields kept for backward compatibility:
  *   Older data / other pages still read `subject.chaps` (count) and
@@ -12,14 +17,18 @@
  *
  * DOCUMENTS (when the Cloudflare worker is configured): a second view lists
  * the files the student attached to subjects / chapters (R2, see
- * src/lib/docs.js and components/docs/). Chapter rows show how many files
- * they hold and accept files dropped straight onto them. Nothing about
- * documents is written to users/{uid}/data/main.
+ * src/lib/docs.js and components/docs/). Chapter rows have no attach button
+ * (files are added from that view) but still accept files dropped straight
+ * onto them. Nothing about documents is written to users/{uid}/data/main.
  *
- * Props: { user }
+ * NOTEBOOKS (administrators only, lib/notebookLinks): each chapter row has a
+ * "My notes" button that switches to the notebooks tab, filtered on that
+ * chapter. Other accounts never see it.
+ *
+ * Props: { user, onNavigate(tab) }
  */
 
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { doc, onSnapshot, updateDoc } from 'firebase/firestore';
 import { db } from '../firebase/config';
@@ -27,9 +36,14 @@ import { useTranslation } from '../i18n';
 import { GuidedTour, useGuidedTour, TourButton } from '../components/GuidedTour';
 import { reportSaveError } from '../lib/notify';
 import {
-  ListChecks, FolderOpen, Paperclip, Library, StickyNote, Circle, PenLine, CircleCheck, Pin, Plus,
-  PartyPopper, Inbox,
+  ListChecks, FolderOpen, Library, StickyNote, Circle, PenLine, CircleCheck, Pin, Plus,
+  PartyPopper, Inbox, NotebookPen, Star, TriangleAlert,
 } from 'lucide-react';
+import ConfidenceStars from '../components/ConfidenceStars';
+import {
+  isRated, needsWork, subjectConfidence, chapterRating, withRating, confidenceColor, average,
+} from '../lib/confidence';
+import { canUseNotebooks, setNotebooksIntent } from '../lib/notebookLinks';
 import { EmptyState } from '../components/ui';
 import { useDocs } from '../hooks/useDocs';
 import DocLibrary from '../components/docs/DocLibrary';
@@ -84,7 +98,7 @@ function StatusToggle({ current, onChange }) {
 }
 
 // ── Single chapter row ───────────────────────────────────────────────────────
-function ChapterRow({ chap, idx, onSetStatus, onEditName, onEditNote, docCount = 0, onOpenDocs, onDropFiles, noteCount = 0, onOpenNotes }) {
+function ChapterRow({ chap, idx, onSetStatus, onEditName, onEditNote, conf = 0, confColor, onSetConf, onDropFiles, noteCount = 0, onOpenNotes, onOpenNotebooks }) {
   const { t } = useTranslation();
   const [fileOver, setFileOver] = useState(false);
   const [showNote, setShowNote] = useState(!!chap.note);
@@ -115,24 +129,24 @@ function ChapterRow({ chap, idx, onSetStatus, onEditName, onEditNote, docCount =
           onDoubleClick={() => onEditName(idx)}>
           {chap.name}
         </span>
+        <ConfidenceStars value={conf} color={confColor} onChange={v => onSetConf(idx, v)} size={14}
+          label={t('syntheses.confidenceOf', { name: chap.name })} />
         <StatusToggle current={chap.status || 'todo'} onChange={st => onSetStatus(idx, st)} />
-        {onOpenDocs && (
-          <button onClick={() => onOpenDocs(idx)}
-            aria-label={docCount ? t('docs.chapterDocs', { count: docCount }) : t('docs.attachToChapter')}
-            title={docCount ? t('docs.chapterDocs', { count: docCount }) : t('docs.attachToChapter')}
-            style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '4px 8px', borderRadius: 7, flexShrink: 0, cursor: 'pointer',
-              border: 'none', fontSize: '.65rem', fontWeight: 700,
-              background: docCount ? 'var(--accent-subtle)' : 'transparent',
-              color: docCount ? 'var(--accent)' : 'var(--text-muted)' }}>
-            <Paperclip size={12} aria-hidden="true" />{docCount > 0 && docCount}
-          </button>
-        )}
+
         {onOpenNotes && noteCount > 0 && (
           <button onClick={() => onOpenNotes(idx)}
             aria-label={t('notes.chapterNotes', { count: noteCount })} title={t('notes.chapterNotes', { count: noteCount })}
             style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '4px 8px', borderRadius: 7, flexShrink: 0, cursor: 'pointer',
               border: 'none', fontSize: '.65rem', fontWeight: 700, background: 'var(--accent-subtle)', color: 'var(--accent)' }}>
             <StickyNote size={12} aria-hidden="true" />{noteCount}
+          </button>
+        )}
+        {onOpenNotebooks && (
+          <button onClick={() => onOpenNotebooks(idx)} title={t('syntheses.myNotesHint')}
+            style={{ ...WITH_ICON, gap: 4, padding: '4px 8px', borderRadius: 7, border: '1px solid var(--border)', background: 'transparent',
+              color: 'var(--text-secondary)', fontSize: '.65rem', fontWeight: 600, cursor: 'pointer', flexShrink: 0 }}>
+            <NotebookPen size={11} strokeWidth={2.4} aria-hidden="true" />
+            {t('syntheses.myNotes')}
           </button>
         )}
         <button onClick={() => setShowNote(n => !n)}
@@ -173,13 +187,17 @@ function ChapterRow({ chap, idx, onSetStatus, onEditName, onEditNote, docCount =
 }
 
 // ── Subject card (collapsible, with its chapters) ────────────────────────────
-function SubjectCard({ subject, filter, onUpdate, index, docCounts, onOpenDocs, onDropFiles, noteCounts, onOpenNotes }) {
-  const { t } = useTranslation();
+function SubjectCard({ subject, filter, onUpdate, index, onDropFiles, noteCounts, onOpenNotes, onOpenNotebooks }) {
+  const { t, formatNumber } = useTranslation();
   const [expanded, setExpanded] = useState(false);
   const [editingChap, setEditingChap] = useState(null);
   const [editName, setEditName] = useState('');
 
-  const chapters = subject.chapters || [];
+  // Older subjects only carry a chapter count (`chaps`, `chapsDone`): their
+  // chapters are shown from it, and written as `chapters` at the first edit.
+  const chapters = subject.chapters || Array.from({ length: Number(subject.chaps) || 0 }, (_, i) => ({
+    name: t('syntheses.chapterFull', { count: i + 1 }), status: i < (Number(subject.chapsDone) || 0) ? 'done' : 'todo', note: '',
+  }));
   const total = chapters.length;
   const done  = chapters.filter(c => c.status === 'done').length;
   const wip   = chapters.filter(c => c.status === 'wip').length;
@@ -193,6 +211,11 @@ function SubjectCard({ subject, filter, onUpdate, index, docCounts, onOpenDocs, 
     const updated = chapters.map((c, i) => i === idx ? { ...c, status } : c);
     onUpdate(subject.id, { chapters: updated, chapsDone: updated.filter(c => c.status === 'done').length });
   }
+
+  function handleSetConf(idx, value) {
+    onUpdate(subject.id, { conf: withRating(subject.conf, total, idx, value) });
+  }
+  const confAvg = subjectConfidence(subject);
 
   function handleEditNote(idx, note) {
     onUpdate(subject.id, { chapters: chapters.map((c, i) => i === idx ? { ...c, note } : c) });
@@ -232,6 +255,20 @@ function SubjectCard({ subject, filter, onUpdate, index, docCounts, onOpenDocs, 
             {pct === 100 && (
               <span style={{ ...WITH_ICON, gap: 4, fontSize: '.65rem', color: '#27AE60', fontWeight: 700 }}>
                 <PartyPopper size={12} strokeWidth={2.4} aria-hidden="true" /> {t('syntheses.complete')}
+              </span>
+            )}
+            {isRated(subject) && (
+              <span title={t('syntheses.confidenceAvgHint')}
+                style={{ ...WITH_ICON, gap: 3, fontSize: '.65rem', padding: '2px 8px', borderRadius: 10, fontWeight: 700,
+                  background: 'var(--bg-card-hover)', color: confidenceColor(confAvg) }}>
+                <Star size={11} strokeWidth={2.4} fill="currentColor" aria-hidden="true" />
+                {formatNumber(confAvg, { maximumFractionDigits: 1, minimumFractionDigits: 1 })}/5
+              </span>
+            )}
+            {needsWork(subject) && (
+              <span style={{ ...WITH_ICON, gap: 3, fontSize: '.65rem', padding: '2px 8px', borderRadius: 10, fontWeight: 700,
+                background: 'rgba(217,83,79,.12)', color: '#D9534F' }}>
+                <TriangleAlert size={11} strokeWidth={2.4} aria-hidden="true" /> {t('syntheses.toRework')}
               </span>
             )}
           </div>
@@ -280,10 +317,11 @@ function SubjectCard({ subject, filter, onUpdate, index, docCounts, onOpenDocs, 
                   </div>
                 ) : (
                   <ChapterRow key={realIdx} chap={chap} idx={realIdx}
-                    docCount={docCounts?.[`${subject.id}_${realIdx}`] || 0}
-                    onOpenDocs={onOpenDocs && (i => onOpenDocs(subject.id, i))}
+                    conf={chapterRating(subject, realIdx)} confColor={color} onSetConf={handleSetConf}
+
                     noteCount={noteCounts?.[`${subject.id}_${realIdx}`] || 0}
                     onOpenNotes={onOpenNotes && (i => onOpenNotes(subject, i))}
+                    onOpenNotebooks={onOpenNotebooks && (i => onOpenNotebooks(subject.id, i))}
                     onDropFiles={onDropFiles && (files => onDropFiles(subject.id, realIdx, files))}
                     onSetStatus={handleSetStatus}
                     onEditName={idx => { setEditingChap(idx); setEditName(chapters[idx]?.name || ''); }}
@@ -306,12 +344,13 @@ function SubjectCard({ subject, filter, onUpdate, index, docCounts, onOpenDocs, 
 }
 
 // ── Page ─────────────────────────────────────────────────────────────────────
-export default function PageSyntheses({ user }) {
-  const { t } = useTranslation();
+export default function PageSyntheses({ user, onNavigate }) {
+  const { t, formatNumber } = useTranslation();
   const tour = useGuidedTour('syntheses');
   const [subjects, setSubjects] = useState([]);
   const [loading, setLoading]   = useState(true);
   const [filter, setFilter]     = useState('all'); // 'all' | 'todo' | 'wip' | 'done'
+  const [confFilter, setConfFilter] = useState('all'); // 'all' | 'weak' (to rework) | 'strong' (rated, not weak)
   const [pseudo, setPseudo]     = useState(user?.displayName || user?.email?.split('@')[0] || '');
   const [view, setView]         = useState('progress'); // 'progress' | 'docs' | 'library'
   // Tools an administrator can close from the console (lib/features.js).
@@ -322,6 +361,10 @@ export default function PageSyntheses({ user }) {
   const docs = useDocs(user);
   const [noteCounts, setNoteCounts] = useState({});  // "subjectId_chapterIdx" → highlights & notes linked there
   const [notesFor, setNotesFor] = useState(null);    // { subject, chapterIdx } whose notes are open
+  // "My notes" on a chapter: the notebooks tab, filtered on that chapter.
+  const openNotebooks = onNavigate && canUseNotebooks(user)
+    ? (subjectId, chapterIdx) => { setNotebooksIntent(subjectId, chapterIdx); onNavigate('notebooks'); }
+    : null;
 
   // Chapter note badges; refreshed whenever the notes dialog closes.
   useEffect(() => {
@@ -337,18 +380,6 @@ export default function PageSyntheses({ user }) {
       .catch(() => {});
     return () => { alive = false; };
   }, [docs.available, user, notesFor]);
-
-  // "subjectId_chapterIdx" → number of attached documents (chapter badges).
-  const docCounts = useMemo(() => {
-    const counts = {};
-    docs.docs.forEach(d => {
-      if (d.subjectId != null && d.chapterIdx != null) {
-        const k = `${d.subjectId}_${d.chapterIdx}`;
-        counts[k] = (counts[k] || 0) + 1;
-      }
-    });
-    return counts;
-  }, [docs.docs]);
 
   function openChapterDocs(subjectId, chapterIdx) {
     setDocFocus({ subjectId: String(subjectId), chapterIdx });
@@ -395,6 +426,19 @@ export default function PageSyntheses({ user }) {
     { v: wipChaps,   l: t('syntheses.statusWip'), c: '#F1C40F', Icon: STATUS.wip.Icon },
     { v: totalChaps - doneChaps - wipChaps, l: t('syntheses.statusTodo'), c: 'var(--text-muted)', Icon: STATUS.todo.Icon },
   ];
+  // Confidence: the overall average over the rated subjects, and the counts
+  // the filter below shows (same predicates).
+  const ratedSubjects = subjects.filter(isRated);
+  const confGlobal = average(ratedSubjects.map(subjectConfidence));
+  const weakCount = subjects.filter(needsWork).length;
+  const strongCount = ratedSubjects.length - weakCount;
+  const shownSubjects = subjects.filter(s => (confFilter === 'weak' ? needsWork(s)
+    : confFilter === 'strong' ? isRated(s) && !needsWork(s) : true));
+  const confFilters = [
+    { v: 'weak', l: t('syntheses.toRework'), count: weakCount, Icon: TriangleAlert, color: '#D9534F' },
+    { v: 'strong', l: t('syntheses.confident'), count: strongCount, Icon: CircleCheck, color: '#3E9B5F' },
+  ];
+
   const filters = [
     { v: 'all',  l: t('syntheses.filterAll') },
     { v: 'todo', l: t('syntheses.statusTodo'), Icon: STATUS.todo.Icon },
@@ -484,6 +528,21 @@ export default function PageSyntheses({ user }) {
               </div>
             ))}
           </div>
+          {/* Confidence, over the rated chapters */}
+          <div style={{ ...WITH_ICON, gap: 8, flexWrap: 'wrap', paddingTop: 10, borderTop: '1px solid var(--border)' }}>
+            <Star size={14} strokeWidth={2.2} fill={ratedSubjects.length ? confidenceColor(confGlobal) : 'none'}
+              color={ratedSubjects.length ? confidenceColor(confGlobal) : 'var(--text-muted)'} aria-hidden="true" />
+            {ratedSubjects.length ? (
+              <>
+                <span style={{ fontSize: '1.1rem', fontWeight: 900, color: confidenceColor(confGlobal) }}>
+                  {formatNumber(confGlobal, { maximumFractionDigits: 1, minimumFractionDigits: 1 })}
+                </span>
+                <span style={{ fontSize: '.62rem', color: 'var(--text-muted)' }}>{t('syntheses.confidenceGlobal')}</span>
+              </>
+            ) : (
+              <span style={{ fontSize: '.68rem', color: 'var(--text-muted)' }}>{t('syntheses.confidenceNone')}</span>
+            )}
+          </div>
         </div>
       </div>
 
@@ -500,6 +559,24 @@ export default function PageSyntheses({ user }) {
             {f.l}
           </button>
         ))}
+        {/* Confidence: the subjects to rework, or the ones the student is sure of */}
+        <span aria-hidden="true" style={{ width: 1, alignSelf: 'stretch', background: 'var(--border)', margin: '2px 4px' }} />
+        <div data-tour="tour-synth-confidence" style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+          {confFilters.map(f => {
+            const on = confFilter === f.v;
+            return (
+              <button key={f.v} onClick={() => setConfFilter(on ? 'all' : f.v)} aria-pressed={on}
+                style={{ ...WITH_ICON, padding: '5px 14px', borderRadius: 20,
+                  border: `1px solid ${on ? f.color : 'var(--border)'}`,
+                  background: on ? `color-mix(in srgb, ${f.color} 14%, transparent)` : 'transparent',
+                  color: on ? f.color : 'var(--text-muted)', fontSize: '.75rem', cursor: 'pointer', fontWeight: on ? 600 : 400 }}>
+                <f.Icon size={12} strokeWidth={2.4} aria-hidden="true" />
+                {f.l}
+                <span style={{ fontSize: '.65rem', opacity: .7 }}>{f.count}</span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {/* Subject cards */}
@@ -510,10 +587,16 @@ export default function PageSyntheses({ user }) {
         </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          {subjects.map((s, i) => (
-            <SubjectCard key={s.id} subject={s} filter={filter} onUpdate={handleUpdate} index={i}
+          {shownSubjects.length === 0 && (
+            <p style={{ margin: 0, padding: '1.4rem', textAlign: 'center', fontSize: '.8rem', color: 'var(--text-muted)',
+              background: 'var(--bg-card)', borderRadius: 14 }}>
+              {t('syntheses.confidenceEmpty')}
+            </p>
+          )}
+          {shownSubjects.map((s, i) => (
+            <SubjectCard key={s.id} subject={s} filter={filter} onUpdate={handleUpdate} index={i} onOpenNotebooks={openNotebooks}
               {...(docs.available ? {
-                docCounts, onOpenDocs: openChapterDocs, onDropFiles: dropOnChapter,
+                onDropFiles: dropOnChapter,
                 noteCounts, onOpenNotes: (subject, chapterIdx) => setNotesFor({ subject, chapterIdx }),
               } : {})} />
           ))}

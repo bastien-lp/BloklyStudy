@@ -33,3 +33,16 @@ export function weekKey(d = new Date()) {
 export function daysBetween(a, b) {
   return Math.round((new Date(`${b}T00:00:00`) - new Date(`${a}T00:00:00`)) / 86400000);
 }
+
+/**
+ * Local midnight (ms) of a stored date. A `YYYY-MM-DD` string is that calendar
+ * day — `new Date('YYYY-MM-DD')` would be UTC midnight, an hour off in Europe
+ * and the previous day west of Greenwich. Anything else (an ISO timestamp, a
+ * Date, ms) is read as an instant.
+ */
+export function localDayStart(value) {
+  const m = typeof value === 'string' && /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  const d = m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : new Date(value);
+  d.setHours(0, 0, 0, 0);
+  return d.getTime();
+}

@@ -22,20 +22,32 @@
  * marked `locked: true` (locked by the user, see inkSelection) is never erased.
  */
 
-import { outlinePolygon, centerline, svgPathFromOutline, svgPathFromPolyline } from './inkOutline';
+import { outlinePolygon, nibOutline, centerline, svgPathFromOutline, svgPathFromPolyline } from './inkOutline';
 import { curveFill } from './inkGestures';
 import { newId } from './notebookStore';
 
 /**
- * How each pen draws. `outline` pens are filled shapes whose width follows
- * the pressure; `line` pens are constant-width SVG strokes.
+ * How each pen draws, each with a look of its own:
+ *   fountain     the writing pen: width follows the pressure (or the speed)
+ *   ballpoint    a fine, almost even line
+ *   brush        swells and thins a lot, long pointed ends
+ *   marker       felt-tip: an even, slightly see-through line
+ *   pencil       graphite: lighter, with the grain of the paper (`grain`:
+ *                drawn through the PENCIL_GRAIN mask)
+ *   calligraphy  a flat nib held slanted: broad or hairline by direction
+ * `outline` pens are filled shapes whose width follows the pressure; `line`
+ * pens are constant-width SVG strokes; `nib` pens are swept flat nibs
+ * (nibOutline), whose `edge` (× size) keeps a hairline where they are flat.
+ * The fountain pen's numbers never change: strokes saved before styles
+ * existed are drawn with it.
  */
 export const PEN_STYLES = {
-  fountain:  { mode: 'outline', thinning: 0.6, streamline: 0.35 },
-  ballpoint: { mode: 'outline', thinning: 0.18, streamline: 0.3 },
-  brush:     { mode: 'outline', thinning: 0.85, streamline: 0.4, taperStart: 30, taperEnd: 55 },
-  marker:    { mode: 'line', streamline: 0.3 },
-  pencil:    { mode: 'outline', thinning: 0.3, streamline: 0.3, opacity: 0.78 },
+  fountain:    { mode: 'outline', thinning: 0.6, streamline: 0.35 },
+  ballpoint:   { mode: 'outline', thinning: 0.06, streamline: 0.25 },
+  brush:       { mode: 'outline', thinning: 0.95, streamline: 0.45, taperStart: 60, taperEnd: 110 },
+  marker:      { mode: 'line', streamline: 0.3, opacity: 0.86 },
+  pencil:      { mode: 'outline', thinning: 0.22, streamline: 0.3, opacity: 0.92, grain: true },
+  calligraphy: { mode: 'nib', angle: -40, streamline: 0.4, edge: 0.12 },
 };
 export const PEN_STYLE_IDS = Object.keys(PEN_STYLES);
 const HIGHLIGHTER = { mode: 'line', streamline: 0.45, opacity: 0.4 };
@@ -55,9 +67,25 @@ export function styleOf(stroke) {
 }
 
 /**
- * What to draw for a stroke: { d, line, opacity } — `line` strokes are SVG
- * strokes of width `stroke.size`, the others are filled. `live` leaves the end
- * of a stroke still being written untapered.
+ * The pencil's grain: a tile (page units) of specks, the same for every
+ * screen and export. Each speck is [x, y, size, alpha]: how much graphite is
+ * missing there (the paper showing through). Seeded, so it never changes.
+ * `id`: the SVG mask made of it (NotebookInk defines it in the document).
+ */
+export const PENCIL_GRAIN = (() => {
+  const tile = 9;
+  let seed = 7;
+  const rand = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  const specks = Array.from({ length: 70 }, () => [rand() * tile, rand() * tile, 0.5 + rand() * 1.1, 0.25 + rand() * 0.6]);
+  return { id: 'nb-pencil-grain', tile, base: 0.86, specks };
+})();
+
+/**
+ * What to draw for a stroke: { d, line, opacity, edge?, grain? } — `line`
+ * strokes are SVG strokes of width `stroke.size`, the others are filled
+ * (`edge`: also stroked, that wide, to keep a hairline; `grain`: through the
+ * pencil's grain). `live` leaves the end of a stroke still being written
+ * untapered.
  */
 export function strokeGeometry(stroke, live = false) {
   const st = styleOf(stroke);
@@ -67,11 +95,15 @@ export function strokeGeometry(stroke, live = false) {
     const pts = st.sharp ? stroke.points : curveFill(stroke.points);
     return { d: svgPathFromPolyline(centerline(pts, st.sharp ? 0 : streamline), st.sharp), line: true, opacity: st.opacity ?? 1 };
   }
+  if (st.mode === 'nib') {
+    const poly = nibOutline(curveFill(stroke.points), { size: stroke.size, angle: st.angle, pen: stroke.pen, streamline });
+    return { d: svgPathFromOutline(poly), line: false, opacity: st.opacity ?? 1, edge: stroke.size * st.edge };
+  }
   const poly = outlinePolygon(curveFill(stroke.points), {
     size: stroke.size, thinning: st.thinning, simulatePressure: !stroke.pen, streamline,
     taperStart: st.taperStart, taperEnd: st.taperEnd, last: !live,
   });
-  return { d: svgPathFromOutline(poly), line: false, opacity: st.opacity ?? 1 };
+  return { d: svgPathFromOutline(poly), line: false, opacity: st.opacity ?? 1, grain: Boolean(st.grain) };
 }
 
 /** Whether a stroke is drawn as a constant-width line (highlighter, felt-tip, shapes, dashes), not a filled outline. */

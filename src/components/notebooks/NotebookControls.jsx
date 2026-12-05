@@ -4,6 +4,9 @@
  *   Divider       a thin vertical rule between groups
  *   Swatch        a colour dot
  *   SizeSlider    thickness on a logarithmic scale, with a true-size preview
+ *                 and the value in px (page pixels: a page is 1000 px wide),
+ *                 which can also be typed
+ *   SizeSlots     three quick sizes of a tool, one tap each
  *   PopoverButton an icon button opening a panel (closed by a press outside)
  *   ColorPicker   the full palette: the toolbar's colours and the user's own
  *                 (both can be changed and removed), presets, and any colour
@@ -35,13 +38,26 @@ export function Swatch({ color, selected, onClick, label, size = 26 }) {
   );
 }
 
-/** Thickness on a logarithmic scale (fine control for thin lines), with a true-size preview. */
+/** A size as people read it: one decimal under 10, whole above. */
+const roundSize = v => (v < 10 ? Math.round(v * 10) / 10 : Math.round(v));
+
+/**
+ * Thickness on a logarithmic scale (fine control for thin lines), with a
+ * true-size preview and its value in px, which can be typed too.
+ */
 export function SizeSlider({ range: [lo, hi], value, onChange, color, pxPerUnit, label, width = 150 }) {
+  const { t, formatNumber } = useTranslation();
+  const [typed, setTyped] = useState(null); // the value field while it is typed in
   const toSlider = s => Math.round((1000 * Math.log(clamp(s, lo, hi) / lo)) / Math.log(hi / lo));
-  const fromSlider = v => Number((lo * Math.pow(hi / lo, v / 1000)).toFixed(2));
+  const fromSlider = v => roundSize(lo * Math.pow(hi / lo, v / 1000));
   const dot = clamp(value * pxPerUnit, 2, 30);
+  const commitTyped = text => {
+    const v = Number(String(text).replace(',', '.'));
+    if (Number.isFinite(v) && v > 0) onChange(clamp(v, lo, hi));
+    setTyped(null);
+  };
   return (
-    <label style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
       <span aria-hidden="true" style={{ width: 32, height: 32, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
         {/* The outer ring keeps a dark colour visible on the dark bar. */}
         <span style={{ width: dot, height: dot, borderRadius: '50%', background: color, boxShadow: '0 0 0 1.5px var(--border-strong)' }} />
@@ -49,7 +65,46 @@ export function SizeSlider({ range: [lo, hi], value, onChange, color, pxPerUnit,
       <input type="range" min="0" max="1000" value={toSlider(value)} aria-label={label} title={label}
         onChange={e => onChange(fromSlider(Number(e.target.value)))}
         style={{ width, accentColor: 'var(--accent)' }} />
-    </label>
+      <label title={t('notebooks.sizePxHint')}
+        style={{ display: 'inline-flex', alignItems: 'center', gap: 3, height: 30, padding: '0 8px', borderRadius: 9,
+          background: 'var(--bg-card-hover)', color: 'var(--text-primary)', fontSize: '.76rem', fontWeight: 700 }}>
+        <input inputMode="decimal" aria-label={`${label} (px)`} value={typed ?? formatNumber(roundSize(value))}
+          onFocus={e => { setTyped(String(roundSize(value))); e.target.select(); }}
+          onChange={e => setTyped(e.target.value)}
+          onBlur={e => commitTyped(e.target.value)}
+          onKeyDown={e => { if (e.key === 'Enter') e.target.blur(); if (e.key === 'Escape') { setTyped(null); e.target.blur(); } }}
+          style={{ width: `${Math.max(2, String(typed ?? roundSize(value)).length) + 0.5}ch`, border: 'none', outline: 'none', padding: 0,
+            background: 'transparent', color: 'inherit', font: 'inherit', textAlign: 'right' }} />
+        <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>px</span>
+      </label>
+    </span>
+  );
+}
+
+/**
+ * A tool's three quick sizes: a tap takes one. The one in use is ringed (and
+ * the slider then changes it). Dots grow with the size, within the bar's room.
+ * Props: { range, sizes, active, value, color, onPick(index), label }
+ */
+export function SizeSlots({ range: [lo, hi], sizes, active, value, color, onPick, label }) {
+  const { t, formatNumber } = useTranslation();
+  const dotOf = s => 4 + 14 * (Math.log(s / lo) / Math.log(hi / lo));
+  return (
+    <div role="radiogroup" aria-label={label} style={{ display: 'inline-flex', gap: 3, padding: 3, borderRadius: 12, background: 'var(--bg-card-hover)' }}>
+      {sizes.map((s, i) => {
+        const on = i === active && Math.abs(s - value) < 0.01;
+        const name = t('notebooks.sizeSlot', { n: i + 1, size: formatNumber(roundSize(s)) });
+        return (
+          <button key={i} type="button" role="radio" aria-checked={on} aria-label={name} title={name} onClick={() => onPick(i)}
+            style={{ width: 32, height: 30, borderRadius: 9, border: 'none', cursor: 'pointer', padding: 0,
+              display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+              background: on ? 'var(--bg-nav)' : 'transparent', boxShadow: on ? 'inset 0 0 0 1.5px var(--accent)' : 'none' }}>
+            <span aria-hidden="true" style={{ width: dotOf(s), height: dotOf(s), borderRadius: '50%', background: color,
+              boxShadow: '0 0 0 1.5px var(--border-strong)' }} />
+          </button>
+        );
+      })}
+    </div>
   );
 }
 

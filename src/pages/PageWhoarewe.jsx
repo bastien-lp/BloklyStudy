@@ -295,9 +295,6 @@ export default function PageWhoarewe({ user }) {
           </div>
         </div>
 
-        <div style={{ fontSize: '.82rem', color: 'var(--accent)', fontStyle: 'italic', fontWeight: 600, marginTop: 18, position: 'relative' }}>
-          {t('whoarewe.quote')}
-        </div>
       </motion.div>
 
       {/* ── Admin panel (admin only) ── */}

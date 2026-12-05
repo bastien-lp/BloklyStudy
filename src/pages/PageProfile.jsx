@@ -372,8 +372,6 @@ export default function PageProfile({ user, onOpenConv }) {
         {tab === 'profile' && (
           <motion.div key="profile" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }}
             style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            {notificationsOpen && <NotificationSettings user={user} />}
-
             <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 14, padding: '1.2rem', display: 'flex', flexDirection: 'column', gap: 12 }}>
               <CardTitle icon={Pencil}>{t('profile.infoTitle')}</CardTitle>
               <div>
@@ -403,6 +401,9 @@ export default function PageProfile({ user, onOpenConv }) {
                   style={{ ...inp, resize: 'vertical' }} placeholder={t('profile.bioPlaceholder')} />
               </div>
             </div>
+
+            {/* Reminders & notifications: folded, under the information */}
+            {notificationsOpen && <NotificationSettings user={user} />}
 
             {/* Privacy */}
             <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 14, padding: '1.2rem', display: 'flex', flexDirection: 'column', gap: 10 }}>

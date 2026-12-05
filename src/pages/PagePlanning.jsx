@@ -20,7 +20,14 @@
  * dismissible invitation to import one sits above the grid (dismissal is kept
  * in localStorage under PROMO_KEY, device-local, never in Firestore).
  *
- * Props: { user }
+ * Below the subjects, an "Add a subject" tile opens the subject manager
+ * (`onManageSubjects`, AppPage's subject dialog).
+ *
+ * A revision block's menu (right click or long press) offers "My notes" to
+ * the accounts that have notebooks (lib/notebookLinks): the notebooks tab,
+ * filtered on the block's subject — and its chapter when it covers just one.
+ *
+ * Props: { user, onNavigate(tab), onManageSubjects() }
  */
 
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
@@ -32,8 +39,9 @@ import { GuidedTour, useGuidedTour, TourButton } from '../components/GuidedTour'
 import {
   Plus, Pencil, BookOpen, Target, CheckSquare, Square, ArrowDown, Trash2,
   ClipboardList, Save, Printer, GraduationCap, Check, RotateCcw, Undo2, Redo2, Wand2,
-  CalendarPlus, Gauge, ChevronLeft, ChevronRight, MoreHorizontal, Clock, X,
+  CalendarPlus, Gauge, ChevronLeft, ChevronRight, MoreHorizontal, Clock, X, NotebookPen, BookPlus,
 } from 'lucide-react';
+import { canUseNotebooks, setNotebooksIntent } from '../lib/notebookLinks';
 import { Button } from '../components/ui';
 import { RADIUS } from '../components/ui/scale';
 import { useTranslation } from '../i18n';
@@ -380,7 +388,7 @@ function BlockModal({ block, weekStart, subjects, onSave, onClose, mode = 'add' 
 }
 
 // ── Context menu ──
-function ContextMenu({ x, y, block, subject, onToggle, onEdit, onDelete, onMove, onClose }) {
+function ContextMenu({ x, y, block, subject, onToggle, onEdit, onDelete, onMove, onOpenNotes, onClose }) {
   const { t, lang } = useTranslation();
   const ref = useRef(null);
   useEffect(() => {
@@ -397,6 +405,9 @@ function ContextMenu({ x, y, block, subject, onToggle, onEdit, onDelete, onMove,
     { Icon: done ? RotateCcw : Check, label: done ? t('planning.markTodo') : t('planning.markDone'), action: () => { onToggle(block.id); onClose(); }, color: '#27AE60' },
     { Icon: Pencil, label: t('common.edit'), action: () => { onEdit(block); onClose(); }, color: '#4A90D9' },
     { Icon: ArrowDown, label: t('planning.moveToFree'), action: () => { onMove(block.id); onClose(); }, color: 'var(--text-secondary)' },
+    ...(onOpenNotes && block.type !== 'custom' && subject
+      ? [{ Icon: NotebookPen, label: t('planning.myNotes'), action: () => { onClose(); onOpenNotes(block); }, color: 'var(--accent)' }]
+      : []),
     { Icon: Trash2, label: t('planning.delete'), action: () => { onDelete(block.id); onClose(); }, color: 'var(--danger)' },
   ];
 
@@ -431,7 +442,7 @@ function ContextMenu({ x, y, block, subject, onToggle, onEdit, onDelete, onMove,
 const DOUBLE_TAP_MS = 450;
 const DOUBLE_TAP_PX = 32;
 
-function CourseBlock({ block, subject, onDelete, onToggle, onEdit, onMoveToFree, onResizeStart, isDragging, onDragStart, gridStartH = 0 }) {
+function CourseBlock({ block, subject, onDelete, onToggle, onEdit, onMoveToFree, onOpenNotes, onResizeStart, isDragging, onDragStart, gridStartH = 0 }) {
   const { t, lang } = useTranslation();
   const tapRef  = useRef(null); // { t, x, y } of the previous tap
   const longRef = useRef(null);
@@ -565,7 +576,7 @@ function CourseBlock({ block, subject, onDelete, onToggle, onEdit, onMoveToFree,
         {ctxMenu && (
           <ContextMenu x={ctxMenu.x} y={ctxMenu.y} block={block} subject={subject}
             onToggle={onToggle} onEdit={onEdit} onDelete={onDelete}
-            onMove={onMoveToFree} onClose={() => setCtxMenu(null)} />
+            onMove={onMoveToFree} onOpenNotes={onOpenNotes} onClose={() => setCtxMenu(null)} />
         )}
       </AnimatePresence>
     </>
@@ -797,7 +808,7 @@ function MoreMenu({ items }) {
 }
 
 // ── Page ──
-export default function PagePlanning({ user }) {
+export default function PagePlanning({ user, onNavigate, onManageSubjects }) {
   const { t, lang, formatDate } = useTranslation();
   const { daysShort, daysFull } = useDayNames();
   const [subjects, setSubjects] = useState([]);
@@ -806,6 +817,11 @@ export default function PagePlanning({ user }) {
   const [wkOff, setWkOff]       = useState(0);
   const [monthOff, setMonthOff] = useState(0); // month view: months from the current one
   const [view, setView]         = useState('week');
+  // "My notes" on a revision block: the notebooks tab, filtered on its subject
+  // (and on its chapter when the block covers exactly one).
+  const openNotebooks = onNavigate && canUseNotebooks(user)
+    ? block => { setNotebooksIntent(block.subj, block.chapters?.length === 1 ? block.chapters[0] : null); onNavigate('notebooks'); }
+    : null;
 
   // Time-window settings.
   const [startH, setStartH] = useState(0);
@@ -1313,6 +1329,15 @@ export default function PagePlanning({ user }) {
                     <Target size={12} strokeWidth={2.2} /> {t('planning.typeCustom')}
                   </span>
                 </button>
+                {onManageSubjects && (
+                  <button onClick={onManageSubjects}
+                    style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '6px 12px', borderRadius: 20,
+                      background: 'transparent', border: '1px dashed var(--accent)', cursor: 'pointer', flexShrink: 0, whiteSpace: 'nowrap' }}>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: '.72rem', fontWeight: 600, color: 'var(--accent)' }}>
+                      <BookPlus size={12} strokeWidth={2.2} aria-hidden="true" /> {t('planning.addSubject')}
+                    </span>
+                  </button>
+                )}
               </div>
 
               {/* 1-column grid */}
@@ -1355,7 +1380,7 @@ export default function PagePlanning({ user }) {
                       <CourseBlock key={b.id} block={b}
                         subject={subjects.find(s => s.id === b.subj)}
                         onDelete={deleteBlock} onToggle={toggleBlock} onEdit={setEditBlock}
-                        onMoveToFree={moveToFree} onResizeStart={handleResizeStart}
+                        onMoveToFree={moveToFree} onOpenNotes={openNotebooks} onResizeStart={handleResizeStart}
                         isDragging={draggingBlockId === b.id}
                         gridStartH={startH}
                         onDragStart={(e, bl) => startDrag(e, { type: 'block', id: bl.id }, { label: bl.type === 'custom' ? bl.label : (subjects.find(s => s.id === bl.subj)?.name || '?'), color: bl.type === 'custom' ? (bl.color || '#9B59B6') : (subjects.find(s => s.id === bl.subj)?.color || '#4A90D9') })}
@@ -1415,16 +1440,15 @@ export default function PagePlanning({ user }) {
                 </span>
               </div>
 
-              {/* Shortcut legend — desktop only */}
-              {sidebarInline && (
-                <div style={{ marginTop: 8, borderTop: '1px solid var(--border)', paddingTop: 8, display: 'flex', flexDirection: 'column', gap: 3 }}>
-                  {[['Ctrl+Z', t('planning.legUndo')], ['Ctrl+Y', t('planning.legRedo')], [t('planning.legDblClick'), t('planning.legDone')], [t('planning.legRightClick'), t('planning.legMenu')]].map(([k, v]) => (
-                    <div key={k} style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                      <code style={{ fontSize: '.6rem', background: 'var(--bg-card-hover)', padding: '1px 5px', borderRadius: 4, color: 'var(--text-secondary)' }}>{k}</code>
-                      <span style={{ fontSize: '.6rem', color: 'var(--text-muted)' }}>{v}</span>
-                    </div>
-                  ))}
-                </div>
+              {/* Add a subject: opens the subject manager */}
+              {onManageSubjects && (
+                <button onClick={onManageSubjects} title={t('planning.addSubjectHint')}
+                  style={{ display: 'flex', alignItems: 'center', gap: 7, padding: sidebarInline ? '8px 10px' : '6px 10px', borderRadius: 9,
+                    background: 'transparent', border: '1px dashed var(--accent)', cursor: 'pointer', flexShrink: 0, fontFamily: 'inherit' }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '.76rem', fontWeight: 600, color: 'var(--accent)' }}>
+                    <BookPlus size={13} strokeWidth={2.2} aria-hidden="true" /> {t('planning.addSubject')}
+                  </span>
+                </button>
               )}
             </div>
 
@@ -1577,7 +1601,7 @@ export default function PagePlanning({ user }) {
                         <CourseBlock key={b.id} block={b}
                           subject={subjects.find(s => s.id === b.subj)}
                           onDelete={deleteBlock} onToggle={toggleBlock}
-                          onEdit={setEditBlock} onMoveToFree={moveToFree}
+                          onEdit={setEditBlock} onMoveToFree={moveToFree} onOpenNotes={openNotebooks}
                           onResizeStart={handleResizeStart}
                           isDragging={draggingBlockId === b.id}
                           gridStartH={startH}

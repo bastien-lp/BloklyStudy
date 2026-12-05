@@ -2,21 +2,31 @@
  * NotebookPage — one page of a notebook.
  * --------------------------------------------------------------------------
  * Layers, bottom to top:
- *   - paper (blank, lined, grid or dots, in CSS: no bitmap), a PDF page, or
- *     the art of a cover page (NotebookCover);
+ *   - paper (blank, lined, grid or dots: an SVG path in page units, so the
+ *     ruling stays aligned with the ink at every zoom), a PDF page, or the
+ *     art of a cover page (NotebookCover);
  *   - images;
  *   - highlighter strokes, translucent and multiplied with what is under them
  *     (so they tint printed text instead of veiling it); the one being drawn
  *     sits in a plain layer just above (a blended layer is recomposited on
  *     every frame, which made the highlighter stutter on tablets);
  *   - ink strokes;
+ *   - the lines of a contents page (`page.toc`), under everything written;
  *   - text boxes (HTML, so they stay sharp and can be edited in place);
+ *   - masks, links and pinned notes (NotebookObjects; `revealed`: masks
+ *     shown uncovered, `maskEdit`: the mask tool is in hand, `openNoteId`:
+ *     the note open in the editor; `pages`: the notebook's pages, for the
+ *     labels of links and the contents);
  *   - the lasso loop and the selection box with its handles (and, for a lone
  *     shape, the points it can be reshaped by: `vertices`; for a circle or an
  *     ellipse, a cross on its centre: `shapeCenter`). A locked selection
  *     (`selectionLocked`) has a quiet box with a padlock and no handles;
+ *   - a zone framed with the lasso around nothing (`zone`, page units), drawn
+ *     as a dashed frame;
  *   - the drawing instrument lying on the page (GeometryOverlay), and the
- *     measure shown next to a pen following it.
+ *     measure shown next to a pen following it;
+ *   - the selection bubble (`bubble`, NotebookSelectionBubble): under the
+ *     selection or the zone (above it near the bottom of the page).
  * Strokes and images are SVG: sharp at every zoom, no canvas memory. Each
  * stroke is a memoised element, so drawing a new line never redraws the
  * others. On the page being written on, empty "live" elements receive the
@@ -31,22 +41,43 @@
  *
  * Props: { page, paper, coverTitle, width, resWidth, content, pdf, active,
  *          scrollRootRef, selectedIds, selectionLocked, vertices, shapeCenter, assetUrl(assetId), editing,
- *          onTextInput, onTextDone, instrument, onLive(pageId, liveElements | null) }
+ *          onTextInput, onTextDone, instrument, onLive(pageId, liveElements | null),
+ *          pages, revealed, maskEdit, openNoteId, zone, bubble }
  */
 
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { selectionBounds, handlePositions, HANDLE_PX, SCALE_OUTSET_PX } from '../../lib/inkSelection';
 import { textBoxStyle, TEXT_FONT } from '../../lib/notebookItems';
-import { PAPER_COLOR, paperPattern } from '../../lib/notebookPaper';
+import { PAPER_COLOR, LINE, DOT, DOT_R, rulingPath } from '../../lib/notebookPaper';
+import { isPageObject } from '../../lib/notebookObjects';
 import GeometryOverlay from './GeometryOverlay';
 import NotebookCover from './NotebookCover';
 import { StrokePath, ImageItem } from './NotebookInk';
+import { PageObjects, TocLines } from './NotebookObjects';
 
 const MAX_BASE_PX = 2_500_000;  // base PDF bitmap (10 MB); the detail layer covers zooming in
 const MAX_PIXEL_RATIO = 2;
 const DETAIL_DELAY = 160;       // ms of calm before the detail layer is redrawn
 
 const fill = { position: 'absolute', inset: 0, width: '100%', height: '100%' };
+
+/**
+ * The ruling of the paper, in the page's own units like the ink. Lines keep a
+ * one-pixel hairline at any zoom (snapped to the pixel grid: half a pixel off
+ * at most, never adding up); dots grow with the page.
+ */
+const PaperRuling = memo(function PaperRuling({ paper, w, h }) {
+  const ruling = useMemo(() => rulingPath(paper, w, h), [paper, w, h]);
+  if (!ruling) return null;
+  return (
+    <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" aria-hidden="true" style={{ ...fill, pointerEvents: 'none' }}>
+      {ruling.dots
+        ? <path d={ruling.d} style={{ fill: 'none', stroke: DOT, strokeWidth: DOT_R * 2, strokeLinecap: 'round' }} />
+        : <path d={ruling.d} shapeRendering="crispEdges"
+            style={{ fill: 'none', stroke: LINE, strokeWidth: 1, vectorEffect: 'non-scaling-stroke' }} />}
+    </svg>
+  );
+});
 const dprOf = () => Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO);
 
 /**
@@ -63,7 +94,7 @@ function TextEditor({ item, k, onInput, onDone }) {
     el.focus({ preventScroll: true });
     el.setSelectionRange(el.value.length, el.value.length);
   }, []);
-  useLayoutEffect(() => { fit(ref.current); }, [k, item.size, item.font, item.bold, item.italic]);
+  useLayoutEffect(() => { fit(ref.current); }, [k, item.size, item.font, item.bold, item.italic, item.caps, item.lines]);
   return (
     <textarea ref={ref} defaultValue={item.text} rows={1} spellCheck
       onInput={e => { fit(e.target); onInput(e.target.value, e.target.scrollHeight / k); }}
@@ -89,6 +120,10 @@ function CenterCross({ at: [x, y], unitsPerPx }) {
   );
 }
 
+const BUBBLE_W = 330;  // room kept for the selection bubble (it wraps if it needs more)
+const BUBBLE_H = 44;
+const BUBBLE_GAP = 22; // between the selection's box and the bubble (clear of the scale handle)
+
 const BADGE_PX = 13; // radius of the padlock badge of a locked selection, on screen
 const LOCKED_INK = 'rgba(60, 64, 72, .6)'; // the box of a locked selection: paper is always light, whatever the theme
 
@@ -112,7 +147,8 @@ function LockBadge({ at: [x, y], unitsPerPx }) {
 /** Memoised: drawing on one page never re-renders the others. */
 export default memo(function NotebookPage({
   page, paper, coverTitle, width, resWidth, content, pdf, active, scrollRootRef, selectedIds, selectionLocked, vertices,
-  shapeCenter, assetUrl, editing, onTextInput, onTextDone, instrument, onLive,
+  shapeCenter, assetUrl, editing, onTextInput, onTextDone, instrument, onLive, pages, revealed, maskEdit, openNoteId,
+  zone, bubble,
 }) {
   const boxRef = useRef(null);
   const baseRef = useRef(null);
@@ -127,6 +163,7 @@ export default memo(function NotebookPage({
   const selInkRef = useRef(null);
   const selBoxRef = useRef(null);
   const selTextRef = useRef(null);
+  const selObjRef = useRef(null);
   const readoutRef = useRef(null);
   const [near, setNear] = useState(false);
   const [detail, setDetail] = useState(null); // visible region { x, y, w, h } in CSS px, for a page `width` wide
@@ -158,7 +195,7 @@ export default memo(function NotebookPage({
       readout: readoutRef.current,
       selection: {
         svg: [selImgRef.current, selHlRef.current, selInkRef.current, selBoxRef.current].filter(Boolean),
-        html: [selTextRef.current].filter(Boolean),
+        html: [selTextRef.current, selObjRef.current].filter(Boolean),
       },
     });
     return () => onLive(page.id, null);
@@ -234,6 +271,7 @@ export default memo(function NotebookPage({
   const layer = (list, pick) => [list.filter(x => pick(x) && !selected.has(x.id)), list.filter(x => pick(x) && selected.has(x.id))];
   const [images, selImages] = layer(items, it => it.type === 'image');
   const [texts, selTexts] = layer(items, it => it.type === 'text' && it.id !== editing?.id);
+  const [objects, selObjects] = layer(items, isPageObject);
   const [highlights, selHl] = layer(strokes, s => s.tool === 'highlighter');
   const [ink, selInk] = layer(strokes, s => s.tool !== 'highlighter');
 
@@ -245,15 +283,28 @@ export default memo(function NotebookPage({
   const knob = { fill: '#fff', stroke: 'var(--accent)', strokeWidth: 1.5, vectorEffect: 'non-scaling-stroke' };
   const svgLayer = extra => ({ ...fill, pointerEvents: 'none', ...extra });
 
+  // Where the bubble goes: under its zone, or above it when the page ends too soon.
+  const bubbleFrame = bubble ? bounds || zone : null;
+  const bubbleAt = bubbleFrame && {
+    left: Math.max(6, Math.min(bubbleFrame[0] * k, width - BUBBLE_W - 6)),
+    top: bubbleFrame[3] * k + BUBBLE_GAP + BUBBLE_H < height
+      ? bubbleFrame[3] * k + BUBBLE_GAP
+      : Math.max(6, bubbleFrame[1] * k - BUBBLE_H - BUBBLE_GAP - 12),
+  };
+
   return (
     <div ref={boxRef} data-page-id={page.id}
       style={{ position: 'relative', width, height, flexShrink: 0, background: PAPER_COLOR, borderRadius: 3,
-        boxShadow: '0 6px 24px -10px rgba(0,0,0,.45)', overflow: 'hidden', ...paperPattern(paper, k) }}>
-      {page.cover && <NotebookCover color={page.cover.color} title={coverTitle} w={page.w} h={page.h} />}
+        boxShadow: '0 6px 24px -10px rgba(0,0,0,.45)', overflow: 'hidden' }}>
+      {!page.cover && !isPdf && <PaperRuling paper={paper} w={page.w} h={page.h} />}
+      {page.cover && <NotebookCover color={page.cover.color} motif={page.cover.motif} title={coverTitle} w={page.w} h={page.h} />}
       {near && isPdf && <canvas ref={baseRef} width={pxW} height={pxH} style={fill} />}
       {near && isPdf && detail && (
         <canvas ref={detailRef}
           style={{ position: 'absolute', left: detail.x * kd, top: detail.y * kd, width: detail.w * kd, height: detail.h * kd }} />
+      )}
+      {near && page.toc && (
+        <div aria-hidden="true" style={{ ...fill, pointerEvents: 'none' }}><TocLines page={page} pages={pages} k={k} /></div>
       )}
       {near && (
         <>
@@ -292,9 +343,23 @@ export default memo(function NotebookPage({
               {editing && <TextEditor key={editing.id} item={editing} k={k} onInput={onTextInput} onDone={onTextDone} />}
             </div>
           )}
+          {(objects.length > 0 || selObjects.length > 0) && (
+            <div style={{ ...fill, pointerEvents: 'none' }}>
+              <PageObjects items={objects} pages={pages} k={k} revealed={revealed} maskEdit={maskEdit} openNoteId={openNoteId} />
+              {selObjects.length > 0 && (
+                <div ref={selObjRef} style={{ ...fill, transformOrigin: '0 0' }}>
+                  <PageObjects items={selObjects} pages={pages} k={k} revealed={revealed} maskEdit={maskEdit} openNoteId={openNoteId} />
+                </div>
+              )}
+            </div>
+          )}
           {/* Lasso loop and selection box (constant on-screen thickness at any zoom). */}
           <svg viewBox={viewBox} preserveAspectRatio="none" aria-hidden="true" style={svgLayer()}>
             {active && <path ref={lassoRef} style={{ ...guide, fill: 'rgba(217,130,59,.07)', strokeDasharray: '6 5' }} />}
+            {zone && (
+              <rect x={zone[0]} y={zone[1]} width={zone[2] - zone[0]} height={zone[3] - zone[1]}
+                style={{ ...guide, fill: 'rgba(217,130,59,.06)', strokeDasharray: '7 5' }} />
+            )}
             {bounds && selectionLocked && (
               <g>
                 <rect x={bounds[0]} y={bounds[1]} width={bounds[2] - bounds[0]} height={bounds[3] - bounds[1]}
@@ -325,6 +390,9 @@ export default memo(function NotebookPage({
                 style={{ paintOrder: 'stroke' }} />
             )}
           </svg>
+          {bubbleAt && (
+            <div style={{ position: 'absolute', ...bubbleAt, maxWidth: width - 12, zIndex: 2 }}>{bubble}</div>
+          )}
         </>
       )}
     </div>

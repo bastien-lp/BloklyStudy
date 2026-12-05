@@ -52,7 +52,8 @@ export const rectLoop = ([ax, ay], [bx, by]) => [[ax, ay], [bx, ay], [bx, by], [
 /**
  * The id of the topmost content under (x, y) — a line within `reach` page
  * units, a filled shape, a text box or an image — or null. Checked in the
- * reverse of the drawing order: text, ink, highlights, images. `accept(x)`
+ * reverse of the drawing order: notes, links and masks (notebookObjects),
+ * text, ink, highlights, images. `accept(x)`
  * narrows the search to some strokes and items (a finger's tap: shapes and
  * images only). Locked content is found too: a tap is how it gets unlocked.
  */
@@ -68,6 +69,11 @@ export function hitTest(content, [x, y], reach, accept = () => true) {
     for (let i = 1; i < p.length; i++) if (segmentDistance(x, y, p[i - 1], p[i]) <= r) return true;
     return Boolean(s.fill) && inside([x, y], p);
   };
+  for (const type of ['note', 'link', 'mask']) {
+    for (let i = items.length - 1; i >= 0; i--) {
+      if (items[i].type === type && inBox(itemBounds(items[i]), reach / 2)) return items[i].id;
+    }
+  }
   for (let i = items.length - 1; i >= 0; i--) {
     if (items[i].type === 'text' && inBox(itemBounds(items[i]), reach / 2)) return items[i].id;
   }

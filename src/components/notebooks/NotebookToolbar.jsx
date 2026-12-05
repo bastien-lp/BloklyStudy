@@ -1,19 +1,25 @@
 /**
  * NotebookToolbar — the notebook editor's main bar.
  * --------------------------------------------------------------------------
- * Tools, insert an image, the drawing instruments menu, the calculators,
- * undo / redo; then the save status, "stylus only", the writing gestures
- * settings, reading mode, the pages panel, export, zoom and adding a page. In reading mode only what
- * reading needs stays. What each tool can change is in the options bar below
+ * Tools, insert an image, stamps, the drawing instruments menu, the
+ * calculators, the study menu (which also opens side by side), undo / redo;
+ * then the save status, "stylus only", the writing gestures settings, reading
+ * mode (with side by side as a button of its own), the pages
+ * panel, export (and, with the documents' worker, sending the page to a group
+ * or publishing the notebook), zoom and adding a page. In reading mode only
+ * what reading needs stays. What each tool can change is in the options bar below
  * (NotebookToolOptions). All state lives in the editor; this only shows it
  * and reports changes.
  *
- * Props: see NotebookEditor (`tool`, `settings`, `onSettings(updater)`, …).
+ * Props: see NotebookEditor (`tool`, `settings`, `onSettings(updater)`, …);
+ * `renderStamps(close)` and `renderStudy(close)` give the content of those
+ * two menus, which need the editor's state.
  */
 
 import {
   Undo2, Redo2, ZoomIn, ZoomOut, Plus, PenLine, Check, AlertTriangle, TriangleRight, ImagePlus, Ruler,
-  DraftingCompass, BookOpen, Files, Share2, Settings2, FileText, FileImage, Archive, Calculator,
+  DraftingCompass, BookOpen, Files, Share2, Settings2, FileText, FileImage, Archive, Calculator, Stamp, GraduationCap,
+  Columns2, Users, Globe,
 } from 'lucide-react';
 import { useTranslation } from '../../i18n';
 import { PopoverButton, Divider, Switch } from './NotebookControls';
@@ -43,13 +49,13 @@ export default function NotebookToolbar({
   tool, onTool, settings, onSettings, history, onUndo, onRedo, saveState,
   penOnly, onTogglePenOnly, zoom, onZoomIn, onZoomOut, onZoomReset, onAddPage, canAddPage, onPickImage,
   instrumentType, onInstrument, reading, onToggleReading, pagesOpen, onTogglePages, onExport, exportBusy,
-  calcOpen, onToggleCalc,
+  calcOpen, onToggleCalc, renderStamps, renderStudy, compareOpen, onToggleCompare, canShare = false,
 }) {
   const { t } = useTranslation();
   const GeometryIcon = INSTRUMENT_UI.find(i => i.id === instrumentType)?.Icon || Ruler;
   const set = key => v => onSettings(s => ({ ...s, [key]: v }));
 
-  const bar = { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', padding: '6px 12px' };
+  const bar = { display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap', padding: '6px 12px' };
   const wide = { width: 'auto', padding: '0 10px', gap: 6, fontSize: '.74rem', fontWeight: 600 };
 
   const saveStatus = (
@@ -83,6 +89,29 @@ export default function NotebookToolbar({
     </button>
   );
 
+  const studyButton = (
+    <PopoverButton icon={GraduationCap} label={t('notebooks.study')}>
+      {close => renderStudy(close)}
+    </PopoverButton>
+  );
+
+  const compareButton = (
+    <button onClick={onToggleCompare} aria-pressed={compareOpen} aria-label={t('notebooks.compare')} title={t('notebooks.compare')}
+      style={iconBtn(compareOpen)}>
+      <Columns2 size={18} strokeWidth={2} />
+    </button>
+  );
+
+  const exportItems = [
+    ['pdf', FileText, 'notebooks.exportPdf', 'notebooks.exportPdfHint'],
+    ['png', FileImage, 'notebooks.exportPng', 'notebooks.exportPngHint'],
+    ['backup', Archive, 'notebooks.exportBackup', 'notebooks.exportBackupHint'],
+    ...(canShare ? [
+      ['share', Users, 'notebooks.sharePage', 'notebooks.sharePageHint'],
+      ['publish', Globe, 'notebooks.publish', 'notebooks.publishHint'],
+    ] : []),
+  ];
+
   const pagesAndExport = (
     <>
       <button onClick={onTogglePages} aria-pressed={pagesOpen} aria-label={t('notebooks.pagesPanel')} title={t('notebooks.pagesPanel')}
@@ -92,11 +121,7 @@ export default function NotebookToolbar({
       <PopoverButton icon={Share2} label={t('notebooks.export')} align="right" active={exportBusy}>
         {close => (
           <div role="menu" style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 230 }}>
-            {[
-              ['pdf', FileText, 'notebooks.exportPdf', 'notebooks.exportPdfHint'],
-              ['png', FileImage, 'notebooks.exportPng', 'notebooks.exportPngHint'],
-              ['backup', Archive, 'notebooks.exportBackup', 'notebooks.exportBackupHint'],
-            ].map(([kind, Icon, key, hint]) => (
+            {exportItems.map(([kind, Icon, key, hint]) => (
               <button key={kind} role="menuitem" disabled={exportBusy} onClick={() => { close(); onExport(kind); }}
                 style={{ ...menuItem(false), alignItems: 'flex-start', opacity: exportBusy ? 0.5 : 1 }}>
                 <Icon size={17} strokeWidth={2} style={{ marginTop: 1, flexShrink: 0 }} />
@@ -120,7 +145,9 @@ export default function NotebookToolbar({
             <BookOpen size={16} strokeWidth={2} /> {t('notebooks.readingExit')}
           </button>
           <div style={{ flex: 1 }} />
+          {studyButton}
           {calcButton}
+          {compareButton}
           {pagesAndExport}
           <Divider />
           {zoomControls}
@@ -140,6 +167,9 @@ export default function NotebookToolbar({
         <button onClick={onPickImage} aria-label={t('notebooks.insertImage')} title={t('notebooks.insertImage')} style={iconBtn(false)}>
           <ImagePlus size={18} strokeWidth={2} />
         </button>
+        <PopoverButton icon={Stamp} label={t('notebooks.stamps')}>
+          {close => renderStamps(close)}
+        </PopoverButton>
         <PopoverButton icon={GeometryIcon} label={t('notebooks.geometry')} active={Boolean(instrumentType)}>
           {close => (
             <div role="menu" style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 200 }}>
@@ -157,6 +187,7 @@ export default function NotebookToolbar({
           )}
         </PopoverButton>
         {calcButton}
+        {studyButton}
         <Divider />
         <button onClick={onUndo} disabled={!history.undo} aria-label={t('a11y.undo')} title={t('a11y.undo')}
           style={{ ...iconBtn(false), opacity: history.undo ? 1 : 0.35 }}>

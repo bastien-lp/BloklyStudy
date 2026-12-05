@@ -11,12 +11,15 @@
  *    switch): every group message, every private message, friend requests,
  *    and the list of muted groups / people with a way to unmute them.
  *
+ * The card is folded by default: its title and a one-line status ("on / off
+ * on this device"); a tap unfolds the settings.
+ *
  * Every change is saved at once and broadcast to AppPage (window event
  * `blokly:notif-prefs`) so the reminder schedule is recomputed right away.
  */
 
 import { useEffect, useState } from 'react';
-import { Bell, BellOff, Send, Smartphone, Share } from 'lucide-react';
+import { Bell, BellOff, Send, Smartphone, Share, ChevronDown } from 'lucide-react';
 import { collection, getDocs, query, where, documentId } from 'firebase/firestore';
 import { db } from '../firebase/config';
 import { useTranslation } from '../i18n';
@@ -81,6 +84,7 @@ export default function NotificationSettings({ user }) {
   const [permission, setPermission] = useState(notificationPermission());
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+  const [open, setOpen] = useState(false);   // the settings are unfolded
   const mutes = useMutes();
   const mutedNames = useMutedNames(mutes);
   useEffect(() => { loadMutes(user); }, [user]);
@@ -161,11 +165,25 @@ export default function NotificationSettings({ user }) {
   return (
     <section aria-labelledby="notif-title"
       style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 16, padding: '1.2rem 1.3rem', display: 'flex', flexDirection: 'column', gap: 12 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-        <Bell size={18} color="var(--accent)" aria-hidden="true" />
-        <h2 id="notif-title" style={{ margin: 0, fontSize: '.95rem', fontWeight: 800, color: 'var(--text-primary)' }}>{t('notifSettings.title')}</h2>
-      </div>
+      <h2 id="notif-title" style={{ margin: 0 }}>
+        <button type="button" onClick={() => setOpen(o => !o)} aria-expanded={open} aria-controls="notif-body"
+          style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', padding: 0, border: 'none', background: 'transparent',
+            cursor: 'pointer', textAlign: 'left', fontFamily: 'inherit', color: 'var(--text-primary)' }}>
+          <Bell size={18} color="var(--accent)" aria-hidden="true" />
+          <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
+            <span style={{ fontSize: '.95rem', fontWeight: 800 }}>{t('notifSettings.title')}</span>
+            {!open && (
+              <span style={{ fontSize: '.72rem', fontWeight: 500, color: 'var(--text-muted)' }}>
+                {onThisDevice ? t('notifSettings.summaryOn') : t('notifSettings.summaryOff')}
+              </span>
+            )}
+          </span>
+          <ChevronDown size={18} color="var(--text-muted)" aria-hidden="true"
+            style={{ flexShrink: 0, transform: open ? 'rotate(180deg)' : 'none', transition: 'transform .2s' }} />
+        </button>
+      </h2>
 
+      {open && (<div id="notif-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
       {/* This device */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', padding: '10px 12px', borderRadius: 14, background: 'var(--bg-card-hover)' }}>
         <Smartphone size={18} color="var(--text-muted)" aria-hidden="true" />
@@ -281,6 +299,7 @@ export default function NotificationSettings({ user }) {
           </div>
         </div>
       )}
+      </div>)}
     </section>
   );
 }

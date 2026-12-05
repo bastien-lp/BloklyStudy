@@ -28,7 +28,6 @@ export const FEATURES = [
   { id: 'planning', tab: 'planning', group: 'pages' },
   { id: 'todo', tab: 'todo', group: 'pages' },
   { id: 'progress', tab: 'progress', group: 'pages' },
-  { id: 'confidence', tab: 'confidence', group: 'pages' },
   { id: 'syntheses', tab: 'syntheses', group: 'pages' },
   { id: 'flashcards', tab: 'flashcards', group: 'pages' },
   { id: 'repetition', tab: 'repetition', group: 'pages' },

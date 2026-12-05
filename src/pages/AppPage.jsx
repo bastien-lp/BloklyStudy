@@ -5,7 +5,8 @@
  *
  * Page routing: PAGE_MAP holds a render fn per tab. `groups`, `profile` and
  * `stats` are special-cased in the render (they need extra props); everything
- * else goes through the generic <ActivePage user prefs onTuto onNavigate/>.
+ * else goes through the generic <ActivePage user prefs onTuto onNavigate
+ * onManageSubjects/> (the last one opens the subject dialog).
  *
  * Props: { user, prefs, setPrefs, setUserXp, devUnlocked, setDevUnlocked }
  */
@@ -20,7 +21,7 @@ import Aurora from '../components/Aurora';
 import { TutoModal } from '../components/TutoModal';
 import LanguageSwitcher from '../components/LanguageSwitcher';
 import {
-  CalendarDays, CheckSquare, TrendingUp, Star, FileText,
+  CalendarDays, CheckSquare, TrendingUp, FileText,
   Layers, RefreshCw, CalendarClock, BarChart2, Users,
   BookOpen, HandMetal, Power, Zap, Play,
   LibraryBig, Palette, TreePine, Wrench, NotebookPen, ChevronRight, Settings, Pencil, Trash2,
@@ -53,7 +54,6 @@ const PageTodo       = lazy(() => import('./PageTodo'));
 const PageStudy      = lazy(() => import('./PageStudy'));
 const PagePlanning   = lazy(() => import('./PagePlanning'));
 const PageSyntheses  = lazy(() => import('./PageSyntheses'));
-const PageConfidence = lazy(() => import('./PageConfidence'));
 const PageRepetition = lazy(() => import('./PageRepetition'));
 const PageGroups     = lazy(() => import('./PageGroups'));
 const PageStats      = lazy(() => import('./PageStats'));
@@ -92,14 +92,13 @@ function playPing() {
 // Generic page renderers per tab. `onNavigate` lets a page jump to another tab
 // (e.g. PageTodo's "see in spaced review" link).
 const PAGE_MAP = {
-  planning:   ({ user, onTuto }) => <PagePlanning user={user} onTuto={onTuto} />,
+  planning:   ({ user, onTuto, onNavigate, onManageSubjects }) => <PagePlanning user={user} onTuto={onTuto} onNavigate={onNavigate} onManageSubjects={onManageSubjects} />,
   todo:       ({ user, onTuto, onNavigate }) => <PageTodo user={user} onTuto={onTuto} onNavigate={onNavigate} />,
   progress:   ({ user, onTuto }) => <PageProgress user={user} onTuto={onTuto} />,
-  confidence: ({ user, onTuto }) => <PageConfidence user={user} onTuto={onTuto} />,
-  syntheses:  ({ user, onTuto }) => <PageSyntheses user={user} onTuto={onTuto} />,
+  syntheses:  ({ user, onTuto, onNavigate }) => <PageSyntheses user={user} onTuto={onTuto} onNavigate={onNavigate} />,
   flashcards: ({ user, onTuto }) => <PageFlashcards user={user} onTuto={onTuto} />,
-  repetition: ({ user, onTuto }) => <PageRepetition user={user} onTuto={onTuto} />,
-  exams:      ({ user, onTuto }) => <PageExams user={user} onTuto={onTuto} />,
+  repetition: ({ user, onTuto, onNavigate }) => <PageRepetition user={user} onTuto={onTuto} onNavigate={onNavigate} />,
+  exams:      ({ user, onTuto, onManageSubjects }) => <PageExams user={user} onTuto={onTuto} onManageSubjects={onManageSubjects} />,
   stats:      ({ user, onTuto }) => <PageStats user={user} onTuto={onTuto} />,
   journal:    ({ user, onTuto }) => <PageJournal user={user} onTuto={onTuto} />,
   whoarewe:   ({ user, onTuto }) => <PageWhoarewe user={user} onTuto={onTuto} />,
@@ -114,7 +113,6 @@ const TABS = [
   { id: 'planning',   Icon: CalendarDays,  labelKey: 'app.tabPlanning',   color: '#4A90D9' },
   { id: 'todo',       Icon: CheckSquare,   labelKey: 'app.tabTodo',       color: '#27AE60' },
   { id: 'progress',   Icon: TrendingUp,    labelKey: 'app.tabProgress',   color: '#9B59B6' },
-  { id: 'confidence', Icon: Star,          labelKey: 'app.tabConfidence', color: '#F1C40F' },
   { id: 'syntheses',  Icon: FileText,      labelKey: 'app.tabSyntheses',  color: '#4A90D9' },
   { id: 'flashcards', Icon: Layers,        labelKey: 'app.tabFlashcards', color: '#9B59B6' },
   { id: 'repetition', Icon: RefreshCw,     labelKey: 'app.tabRepetition', color: '#E74C3C' },
@@ -134,7 +132,9 @@ const OPENABLE_TABS = new Set([...TABS.filter(tab => !tab.adminOnly).map(tab => 
 /** Tab requested by the URL (e.g. a tapped notification), if valid. */
 function tabFromUrl() {
   try {
-    const tab = new URLSearchParams(window.location.search).get('tab');
+    const asked = new URLSearchParams(window.location.search).get('tab');
+    // The confidence ratings now live on the Syntheses page.
+    const tab = asked === 'confidence' ? 'syntheses' : asked;
     return OPENABLE_TABS.has(tab) ? tab : null;
   } catch {
     return null;
@@ -1001,7 +1001,7 @@ export default function AppPage({ user, prefs, setPrefs, setUserXp, devUnlocked,
                 ? <PageStats user={user} onOpenConv={(friend) => { setPendingConv(friend); setActiveTab('groups'); }} />
                 : <>
                   {activeClosed && admin && <ClosedPage admin />}
-                  <ActivePage user={user} prefs={prefs} onTuto={setTutoPage} onNavigate={setActiveTab} />
+                  <ActivePage user={user} prefs={prefs} onTuto={setTutoPage} onNavigate={setActiveTab} onManageSubjects={() => setShowAddSubject(true)} />
                 </>
               }
             </Suspense>

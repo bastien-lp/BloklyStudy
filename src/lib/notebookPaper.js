@@ -1,22 +1,56 @@
 /**
  * notebookPaper — what a notebook page looks like before any ink.
  * --------------------------------------------------------------------------
- * A warm paper colour and the ruling (blank, lined, grid or dots), drawn with
- * CSS gradients so a page costs no bitmap. Spacings are in page units (pages
- * are 1000 units wide), so the ruling scales with the page and stays aligned
- * with the ink at every zoom. Also the cover pages: their colours and layout.
- * The canvas versions (drawPaper, drawCover) are used by the exports.
+ * A warm paper colour and the ruling (blank, lined, grid or dots). Spacings
+ * are in page units (pages are 1000 units wide).
+ *   - On a page being written on, the ruling is an SVG path in page units
+ *     (rulingPath), drawn in the same coordinates as the ink, so the two stay
+ *     aligned at every zoom. (CSS background tiles were rounded to whole device
+ *     pixels by tablets, and that error added up across the page: the grid
+ *     slid away from the writing when zooming.)
+ *   - Small previews (page thumbnails, paper picker) keep CSS gradients
+ *     (paperPattern): no SVG for a tile a few pixels wide.
+ * Also the cover pages: their colours and layout.
+ * The canvas versions (drawPaper, drawCover) are used by the exports; a
+ * cover's motif comes from lib/notebookCovers.
  */
+
+import { motifShapes, motifInk, MOTIF_LINE } from './notebookCovers';
 
 export const PAPERS = ['blank', 'lined', 'grid', 'dots'];
 export const PAPER_COLOR = '#FFFDF7';
-const LINE = 'rgba(70, 110, 160, .22)';
-const DOT = 'rgba(70, 110, 160, .45)';
+export const LINE = 'rgba(70, 110, 160, .22)';
+export const DOT = 'rgba(70, 110, 160, .45)';
+export const DOT_R = 1.6;   // dots: radius, in page units
 const LINE_STEP = 34;   // lined: distance between lines
 const LINE_TOP = 90;    // lined: top margin before the first line
 const GRID_STEP = 25;   // grid and dots: square side
 
-/** CSS background for a paper, `k` being the px size of one page unit. */
+/**
+ * The ruling of a page of w × h units as one SVG path, in page units (null
+ * for blank paper). Lines are meant for a hairline stroke; dots are
+ * zero-length segments, for a round cap of diameter 2 × DOT_R. Same places as
+ * drawPaper, so the page and its export match.
+ * @returns {{ d: string, dots: boolean } | null}
+ */
+export function rulingPath(paper, w, h) {
+  const parts = [];
+  if (paper === 'lined') {
+    for (let y = LINE_TOP + LINE_STEP; y < h; y += LINE_STEP) parts.push(`M0 ${y}H${w}`);
+  } else if (paper === 'grid') {
+    for (let y = 0; y < h; y += GRID_STEP) parts.push(`M0 ${y}H${w}`);
+    for (let x = 0; x < w; x += GRID_STEP) parts.push(`M${x} 0V${h}`);
+  } else if (paper === 'dots') {
+    for (let y = GRID_STEP; y < h; y += GRID_STEP) {
+      for (let x = GRID_STEP; x < w; x += GRID_STEP) parts.push(`M${x} ${y}h0`);
+    }
+  } else {
+    return null;
+  }
+  return { d: parts.join(''), dots: paper === 'dots' };
+}
+
+/** CSS background for a paper (small previews), `k` being the px size of one page unit. */
 export function paperPattern(paper, k) {
   if (paper === 'lined') {
     const step = LINE_STEP * k;
@@ -59,7 +93,7 @@ export function drawPaper(ctx, paper, w, h, px) {
   } else if (paper === 'dots') {
     ctx.fillStyle = DOT;
     for (let y = GRID_STEP; y < h; y += GRID_STEP) {
-      for (let x = GRID_STEP; x < w; x += GRID_STEP) { ctx.beginPath(); ctx.arc(x, y, 1.6, 0, Math.PI * 2); ctx.fill(); }
+      for (let x = GRID_STEP; x < w; x += GRID_STEP) { ctx.beginPath(); ctx.arc(x, y, DOT_R, 0, Math.PI * 2); ctx.fill(); }
     }
   }
 }
@@ -87,11 +121,24 @@ const roundRect = (ctx, { x, y, width, height }, r) => {
   ctx.roundRect(x, y, width, height, r);
 };
 
-/** Draws a cover page on a canvas scaled to page units (same look as NotebookCover). */
-export function drawCover(ctx, color, title, w, h) {
+/** Draws a cover page (with its `motif`, if any) on a canvas scaled to page units (same look as NotebookCover). */
+export function drawCover(ctx, color, title, w, h, motif) {
   const { frame, label, titleText, fontSize } = coverLayout(w, h, title);
   ctx.fillStyle = color;
   ctx.fillRect(0, 0, w, h);
+  for (const s of motifShapes(motif, w, h)) {
+    const path = new Path2D(s.d);
+    if (s.fill) {
+      ctx.fillStyle = motifInk(s.alpha);
+      ctx.fill(path);
+    } else {
+      ctx.strokeStyle = motifInk(s.alpha);
+      ctx.lineWidth = MOTIF_LINE;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.stroke(path);
+    }
+  }
   ctx.strokeStyle = 'rgba(255,255,255,.55)';
   ctx.lineWidth = 3;
   roundRect(ctx, frame, 18);
