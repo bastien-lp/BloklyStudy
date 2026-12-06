@@ -24,6 +24,9 @@
  *   note         question or comment, and how the tool works
  * With a selection, the lasso also saves it as a stamp, or makes a flashcard
  * from it.
+ * When the bar is short, the recent colours scroll sideways first; then it
+ * wraps between groups of controls (never inside one), and a divider left at
+ * the end of a line is hidden (notebookUi.useLineEdges).
  * The bar is marked `data-text-tools`: a text box being typed in stays open
  * while these controls change it (see NotebookPage's TextEditor), and its
  * buttons do not take the focus away from it.
@@ -35,7 +38,7 @@
  *   onMasks(true | false): reveals or covers every mask of the notebook.
  */
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   Copy, Trash2, X, Bold, Italic, Underline, TextAlignStart, TextAlignCenter, TextAlignEnd, PaintBucket, Lasso,
   SquareDashed, Ban, Lock, LockOpen, Sigma, Grid3x3, Eye, EyeOff, HelpCircle, MessageSquare, Stamp, Layers, ChevronDown,
@@ -49,7 +52,7 @@ import { TEXT_FONTS, TEXT_FONT_GROUPS, TEXT_SPACINGS, TEXT_STYLES, TEXT_LINE, te
 import { pickColor, pickSizeSlot, setToolSize, TEXT_HIGHLIGHTS, DASH_RANGE } from '../../lib/notebookSettings';
 import { MASK_COLORS } from '../../lib/notebookObjects';
 import { Divider, Swatch, SizeSlider, SizeSlots, ColorPicker, PopoverButton } from './NotebookControls';
-import { iconBtn, menuItem, PEN_STYLE_UI, SHAPE_UI } from './notebookUi';
+import { iconBtn, menuItem, PEN_STYLE_UI, SHAPE_UI, useLineEdges, useEdgeFade } from './notebookUi';
 
 const FONT_KEYS = {
   system: 'notebooks.fontSystem', inter: 'notebooks.fontInter', serif: 'notebooks.fontSerif',
@@ -156,8 +159,9 @@ function MathSymbols({ onSymbol }) {
   );
 }
 
-function Group({ label, children, gap = 2 }) {
-  return <div role="group" aria-label={label} style={{ display: 'flex', gap, alignItems: 'center', flexWrap: 'wrap' }}>{children}</div>;
+/** Controls that belong together: they stay on one line (the bar wraps between groups, never inside one). */
+function Group({ label, children, gap = 2, style }) {
+  return <div role="group" aria-label={label} style={{ display: 'flex', gap, alignItems: 'center', flexWrap: 'nowrap', flexShrink: 0, ...style }}>{children}</div>;
 }
 
 /** A toggle button with an icon. */
@@ -289,6 +293,10 @@ function TextFormat({ format, onChange }) {
 
 export default function NotebookToolOptions({ tool, settings, onSettings, pxPerUnit, selection, onSelection, onSymbol, onMasks }) {
   const { t } = useTranslation();
+  const barRef = useRef(null);
+  const stripRef = useRef(null);
+  useLineEdges(barRef);
+  useEdgeFade(stripRef);
   // Shapes and text use the pen's colour; text has its own size (the font size).
   const colorTool = tool === 'highlighter' ? 'highlighter' : ['pen', 'shape', 'text'].includes(tool) ? 'pen' : null;
   const sizeKey = tool === 'eraser' ? 'eraser' : tool === 'text' ? 'text' : colorTool;
@@ -300,12 +308,16 @@ export default function NotebookToolOptions({ tool, settings, onSettings, pxPerU
   // Buttons keep the focus where it is (a text box being typed in).
   const keepFocus = e => { if (e.target.closest('button')) e.preventDefault(); };
 
+  // The recent colours give way first when the bar is short: they scroll
+  // sideways (the palette stays in view) before anything moves to a new line.
   const colors = (
-    <Group label={t('notebooks.color')} gap={6}>
-      {settings.recent[colorTool]?.map(c => (
-        <Swatch key={c} color={c} size={24} selected={c === settings.color[colorTool]}
-          onClick={() => onSettings(s => pickColor(s, colorTool, c))} />
-      ))}
+    <Group label={t('notebooks.color')} gap={6} style={{ flex: '1 1 150px', minWidth: 0, maxWidth: 'max-content' }}>
+      <div ref={stripRef} style={{ display: 'flex', gap: 6, alignItems: 'center', overflowX: 'auto', scrollbarWidth: 'none', minWidth: 0, padding: 3, margin: -3 }}>
+        {settings.recent[colorTool]?.map(c => (
+          <Swatch key={c} color={c} size={24} selected={c === settings.color[colorTool]}
+            onClick={() => onSettings(s => pickColor(s, colorTool, c))} />
+        ))}
+      </div>
       <ColorPicker tool={colorTool} settings={settings} onSettings={onSettings} />
     </Group>
   );
@@ -314,7 +326,7 @@ export default function NotebookToolOptions({ tool, settings, onSettings, pxPerU
     <div data-text-tools="" onMouseDown={keepFocus}
       style={{ background: 'var(--bg-nav)', borderBottom: '1px solid var(--border)', backdropFilter: 'blur(14px)',
         position: 'relative', zIndex: 4 }}>
-      <div style={{ ...bar, minHeight: 50 }}>
+      <div ref={barRef} style={{ ...bar, minHeight: 50 }}>
         {tool === 'pen' && (
           <>
             <Group label={t('notebooks.penStyle')}>
@@ -497,7 +509,7 @@ export default function NotebookToolOptions({ tool, settings, onSettings, pxPerU
         )}
 
         {sizeKey && (
-          <>
+          <Group label={t(sizeKey === 'text' ? 'notebooks.textSize' : 'notebooks.size')} gap={6}>
             <SizeSlots range={SIZE_RANGE[sizeKey]} sizes={settings.sizeSlots[sizeKey]} active={settings.sizeSlot[sizeKey]}
               value={settings.size[sizeKey]} color={sizeKey === 'eraser' ? 'var(--text-muted)' : settings.color[colorTool]}
               label={t('notebooks.sizeSlots')} onPick={i => onSettings(s => pickSizeSlot(s, sizeKey, i))} />
@@ -505,7 +517,7 @@ export default function NotebookToolOptions({ tool, settings, onSettings, pxPerU
               color={sizeKey === 'eraser' ? 'var(--text-muted)' : settings.color[colorTool]}
               label={t(sizeKey === 'text' ? 'notebooks.textSize' : 'notebooks.size')} width={120}
               onChange={v => onSettings(s => setToolSize(s, sizeKey, v))} />
-          </>
+          </Group>
         )}
       </div>
     </div>

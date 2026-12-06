@@ -14,7 +14,9 @@
  * before styles existed are fountain pens, which is how they were drawn.
  * `streamline` is the stabilisation a stroke was written with while it could
  * be set by hand (since removed); strokes without it use their pen's own, so
- * old strokes keep the exact shape they were written with.
+ * old strokes keep the exact shape they were written with. A stylus stroke
+ * (`pen`) is steadied before it is drawn (inkOutline.steadyStylus): its raw
+ * points carry the hand's tremor, which a finger or a mouse never shows.
  *
  * Strokes are drawn as SVG paths (NotebookPage), so they stay sharp at any
  * zoom. Highlighter strokes sit under the ink, translucent. Erasing: with the
@@ -22,7 +24,7 @@
  * marked `locked: true` (locked by the user, see inkSelection) is never erased.
  */
 
-import { outlinePolygon, nibOutline, centerline, svgPathFromOutline, svgPathFromPolyline } from './inkOutline';
+import { outlinePolygon, nibOutline, centerline, steadyStylus, svgPathFromOutline, svgPathFromPolyline } from './inkOutline';
 import { curveFill } from './inkGestures';
 import { newId } from './notebookStore';
 
@@ -91,20 +93,29 @@ export function strokeGeometry(stroke, live = false) {
   const st = styleOf(stroke);
   // The stabilisation the stroke was written with (stored on it), else its style's.
   const streamline = stroke.streamline ?? st.streamline;
+  // A stylus line is steadied first (see steadyStylus); a finger's or a mouse's is drawn as it came.
+  const points = stroke.pen && !st.sharp ? steadyStylus(stroke.points, stylusStep(stroke)) : stroke.points;
   if (st.mode === 'line' || stroke.dash) {
-    const pts = st.sharp ? stroke.points : curveFill(stroke.points);
+    const pts = st.sharp ? points : curveFill(points);
     return { d: svgPathFromPolyline(centerline(pts, st.sharp ? 0 : streamline), st.sharp), line: true, opacity: st.opacity ?? 1 };
   }
   if (st.mode === 'nib') {
-    const poly = nibOutline(curveFill(stroke.points), { size: stroke.size, angle: st.angle, pen: stroke.pen, streamline });
+    const poly = nibOutline(curveFill(points), { size: stroke.size, angle: st.angle, pen: stroke.pen, streamline });
     return { d: svgPathFromOutline(poly), line: false, opacity: st.opacity ?? 1, edge: stroke.size * st.edge };
   }
-  const poly = outlinePolygon(curveFill(stroke.points), {
+  const poly = outlinePolygon(curveFill(points), {
     size: stroke.size, thinning: st.thinning, simulatePressure: !stroke.pen, streamline,
     taperStart: st.taperStart, taperEnd: st.taperEnd, last: !live,
   });
   return { d: svgPathFromOutline(poly), line: false, opacity: st.opacity ?? 1, grain: Boolean(st.grain) };
 }
+
+/**
+ * How far apart (page units) the steadied points of a stylus line are: a
+ * fraction of its width, so a fine pen keeps the detail of small writing and
+ * a wide highlighter evens out more.
+ */
+const stylusStep = stroke => Math.min(4, Math.max(0.6, stroke.size * 0.2));
 
 /** Whether a stroke is drawn as a constant-width line (highlighter, felt-tip, shapes, dashes), not a filled outline. */
 export const isLineStroke = stroke => styleOf(stroke).mode === 'line' || Boolean(stroke.dash);

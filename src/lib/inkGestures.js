@@ -96,23 +96,43 @@ function cornerAngle(a, b, c) {
   return (Math.acos(Math.max(-1, Math.min(1, cos))) * 180) / Math.PI;
 }
 
+/** The points at least `step` apart (the first and the last always kept), as [x, y]. */
+function spaced(points, step) {
+  const out = [[points[0][0], points[0][1]]];
+  for (let i = 1; i < points.length - 1; i++) {
+    if (dist(points[i], out[out.length - 1]) >= step) out.push([points[i][0], points[i][1]]);
+  }
+  const last = points[points.length - 1];
+  out.push([last[0], last[1]]);
+  return out;
+}
+
 /**
  * The perfect shape a hand-drawn stroke resembles, as
  * { shape: 'line' | 'triangle' | 'rect' | 'circle' | 'ellipse' | 'polygon', points },
  * or null when it looks like nothing in particular.
  */
 export function recognizeShape(raw) {
-  const pts = raw.map(p => [p[0], p[1]]);
-  if (pts.length < 4) return null;
-  const len = pathLength(pts);
-  const [x0, y0, x1, y1] = bounds(pts);
+  if (raw.length < 4) return null;
+  const [x0, y0, x1, y1] = bounds(raw);
   const diag = Math.hypot(x1 - x0, y1 - y0);
   if (diag < 10) return null;
+  // Every point a stylus reports adds its jitter to the length of the line:
+  // measured on points a little apart, a straight line stays straight.
+  const pts = spaced(raw, Math.max(1.5, diag * 0.03));
+  const len = pathLength(pts);
   const first = pts[0], last = pts[pts.length - 1];
 
-  // Open: a line, if it is straight enough.
-  const closed = dist(first, last) < Math.max(14, len * 0.17);
-  if (!closed) return dist(first, last) / len > 0.86 ? { shape: 'line', points: [first, last] } : null;
+  // Open: a line, if it is straight enough — barely longer than the distance
+  // it covers, or (a shaky stylus line) mostly going one way and never
+  // straying from the straight line between its ends.
+  const chord = dist(first, last);
+  const closed = chord < Math.max(14, len * 0.17);
+  if (!closed) {
+    const narrow = () => pts.every(p => segmentDistance(p, first, last) <= Math.max(2.5, chord * 0.05));
+    const straight = chord / len > 0.86 || (chord / len > 0.7 && narrow());
+    return straight ? { shape: 'line', points: [first, last] } : null;
+  }
 
   // Closed and round: a circle, or an ellipse in the stroke's box.
   const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;

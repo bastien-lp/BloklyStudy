@@ -1,12 +1,13 @@
 /**
  * notebookUi — shared styles and behaviour of the notebook editor's controls.
  * --------------------------------------------------------------------------
- * Plain values and a hook (no components), so the component files around
+ * Plain values and hooks (no components), so the component files around
  * them keep exporting components only: button and panel styles, the icons
- * and labels of the tools, pen styles and shapes.
+ * and labels of the tools, pen styles and shapes, and how the bars fit their
+ * width (useFitMode, useLineEdges, useEdgeFade).
  */
 
-import { useEffect } from 'react';
+import { useEffect, useLayoutEffect, useState } from 'react';
 import {
   Highlighter, Eraser, PenLine, PenTool, Pen, Paintbrush, Pencil, Feather, Lasso, Shapes, Minus, MoveRight, Square, Circle,
   Ellipse, Triangle, TriangleRight, Type, EyeOff, MessageSquarePlus,
@@ -91,3 +92,104 @@ export function toolList(settings, t) {
 
 /** The width of a pinned note's popover (NotebookNotePopover), which the editor places. */
 export const NOTE_POPOVER_W = 290;
+
+/**
+ * The width a one-row flex bar needs: its items at their own width (a
+ * growing spacer at its minimum), the gaps and the padding. Not the
+ * scroll width: a menu open from the bar must not count.
+ */
+function rowWidth(row) {
+  const cs = getComputedStyle(row);
+  const kids = [...row.children];
+  let w = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight) + (parseFloat(cs.columnGap) || 0) * Math.max(0, kids.length - 1);
+  for (const k of kids) {
+    const ks = getComputedStyle(k);
+    w += parseFloat(ks.flexGrow) > 0 ? parseFloat(ks.minWidth) || 0 : k.offsetWidth;
+  }
+  return w;
+}
+
+/**
+ * The roomiest of `modes` (from the roomiest to the most compact) whose
+ * layout fits on one row. `boxRef`: the bar, whose width is watched; `rowRef`:
+ * its one-row content, rendered in every mode but the last, which must
+ * always fit (on more rows). After every width change the roomiest mode is
+ * tried again, then the next one while the row overflows, measured before the
+ * screen is painted, so nothing flickers. Works whatever the length of the
+ * labels in the language shown.
+ */
+export function useFitMode(boxRef, rowRef, modes) {
+  const [fit, setFit] = useState({ mode: modes[0], width: 0 });
+  useLayoutEffect(() => {
+    const el = boxRef.current;
+    if (!el) return undefined;
+    const ro = new ResizeObserver(() => {
+      setFit(f => (f.width === el.clientWidth ? f : { mode: modes[0], width: el.clientWidth }));
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [boxRef]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Measuring the layout, then choosing another one before the paint (what
+  // layout effects are for). After every render on purpose, with no list:
+  // the labels change (the save status, the language). It stops at the last
+  // mode, which is never measured.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => {
+    const row = rowRef.current;
+    const i = modes.indexOf(fit.mode);
+    if (!row || i >= modes.length - 1 || rowWidth(row) <= row.clientWidth + 1) return;
+    setFit(f => ({ ...f, mode: modes[i + 1] }));
+  });
+  return fit.mode;
+}
+
+/**
+ * Hides the dividers (`[data-divider]`) of a wrapping bar that end up at the
+ * start or the end of a line: a divider only makes sense between two things.
+ * Runs after every render (the bar's content changes with the tool).
+ */
+export function useLineEdges(ref) {
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return undefined;
+    const update = () => {
+      for (const d of el.querySelectorAll('[data-divider]')) {
+        const prev = d.previousElementSibling, next = d.nextElementSibling;
+        const top = d.offsetTop;
+        const alone = !prev || !next || Math.abs(prev.offsetTop + prev.offsetHeight / 2 - (top + d.offsetHeight / 2)) > 4
+          || Math.abs(next.offsetTop + next.offsetHeight / 2 - (top + d.offsetHeight / 2)) > 4;
+        d.style.visibility = alone ? 'hidden' : '';
+      }
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  });
+}
+
+/**
+ * Fades the edges of a strip that scrolls sideways where more is hidden
+ * (`ref`: the scrolling element), so a cut-off item reads as "there is more",
+ * not as a stray mark. Follows its scrolling, its size and its content.
+ */
+export function useEdgeFade(ref) {
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return undefined;
+    const update = () => {
+      const left = el.scrollLeft > 1;
+      const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
+      const mask = left || right
+        ? `linear-gradient(to right, ${left ? 'transparent, #000 24px' : '#000'}, ${right ? '#000 calc(100% - 24px), transparent' : '#000'})`
+        : '';
+      el.style.maskImage = mask;
+      el.style.webkitMaskImage = mask;
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    el.addEventListener('scroll', update, { passive: true });
+    return () => { ro.disconnect(); el.removeEventListener('scroll', update); };
+  });
+}

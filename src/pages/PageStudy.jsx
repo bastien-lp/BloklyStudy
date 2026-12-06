@@ -9,6 +9,14 @@
  * mode, the length, the start buttons and the session's numbers — then the
  * ambient sound and the recent sessions side by side (STUDY_CSS).
  *
+ * The dial's corners hold full screen (FocusFullscreen) and picture in
+ * picture (focus/useTimerPip): the same timer in a small window that floats
+ * above other windows and apps, with play / pause.
+ *
+ * The countdown follows the wall clock: each tick moves by the whole seconds
+ * really gone by, so it keeps its pace in a background tab, whose timers the
+ * browser may slow down to one call a minute.
+ *
  * A running session is mirrored to the shared `src/focus/focusSession` store
  * every second, so it survives leaving the (lazily-loaded) study tab: on return
  * the timer reconstructs from the wall clock and keeps counting, and AppPage
@@ -42,12 +50,13 @@ import { Ring } from '../components/Ring';
 import { AMBIENCES, NEEDS_HEADPHONES, createAmbience } from '../lib/ambience';
 import {
   VolumeX, CloudRain, Waves, Flame, Trees, Droplets, Moon, Coffee, Brain, Headphones, Play, Pause,
-  RotateCcw, Maximize2, Zap, Check, Target, SlidersHorizontal, Volume1, History, AudioLines,
+  RotateCcw, Maximize2, Zap, Check, Target, SlidersHorizontal, Volume1, History, AudioLines, PictureInPicture2,
 } from 'lucide-react';
 import { PAGE_MAX_W, SPACE, RADIUS } from '../components/ui/scale';
 import { Card, Section } from '../components/ui';
 import FocusFullscreen from '../components/FocusFullscreen';
 import { enterFullscreen, exitFullscreen } from '../lib/fullscreen';
+import { useTimerPip } from '../focus/useTimerPip';
 import { formatClock } from '../lib/duration';
 import { inkOn } from '../lib/contrast';
 import { plannerDateStr } from '../lib/autoPlan';
@@ -332,6 +341,9 @@ export default function PageStudy({ user, prefs }) {
   const soundRef    = useRef(null);
   const elapsedRef  = useRef(liveResume?.elapsed ?? 0);
   const wakeLockRef = useRef(null);
+  const leftRef     = useRef(liveResume?.timeLeft ?? 45 * 60); // timeLeft, for the ticking interval
+
+  useEffect(() => { leftRef.current = timeLeft; }, [timeLeft]);
 
   async function requestWakeLock() {
     try {
@@ -442,15 +454,27 @@ export default function PageStudy({ user, prefs }) {
   function beginInterval(sid = subjId) {
     requestWakeLock();
     if (sound !== 'none') soundRef.current = createAmbience(sound, volume);
+    // Counted against the wall clock: a background tab's timers can be slowed
+    // down to one call a minute (Chrome, after five minutes hidden), and the
+    // session must keep its true pace there — that is when the floating timer
+    // shows it. A tick moves by the whole seconds really gone by (one, as a
+    // rule), never past the end of the period.
+    let startedAt = null; // set by the first tick, one second after the start
+    let counted = 0;
     intervalRef.current = setInterval(() => {
-      elapsedRef.current += 1;
+      const now = Date.now();
+      startedAt ??= now - 1000;
+      const due = Math.max(1, Math.round((now - startedAt) / 1000) - counted);
+      const step = Math.min(due, Math.max(1, leftRef.current));
+      counted += due;
+      elapsedRef.current += step;
       setElapsed(elapsedRef.current);
       // Mirror the live session to the shared store every second so a tab switch
       // (or reload) can resume it, and so the floating chrono stays accurate.
       setDraft({ subjId: sid, mode, duration, customDur, pomoPhase, sound, volume,
         totalTime, elapsed: elapsedRef.current, running: true, ts: Date.now() });
       setTimeLeft(tl => {
-        if (tl <= 1) {
+        if (tl <= step) {
           // Period over: stop, chime, bank what was focused, then ARM THE NEXT
           // PERIOD. Leaving the countdown at zero was the other half of the
           // unlimited-XP bug: pressing Play again hit this branch on the very
@@ -469,7 +493,7 @@ export default function PageStudy({ user, prefs }) {
           setTotalTime(nextTotal);
           return nextTotal;
         }
-        return tl - 1;
+        return tl - step;
       });
     }, 1000);
   }
@@ -592,6 +616,16 @@ export default function PageStudy({ user, prefs }) {
   const focusToggle = pickOnStart ? () => startOn(suggestion.id) : toggle;
   const toggleLabel = running ? t('study.pause') : timeLeft === totalTime ? t('study.start') : t('study.resume');
 
+  // The same timer, floating above other windows and apps (picture in picture).
+  const pip = useTimerPip({
+    timeLeft, totalTime, running, toggleLabel, onToggle: focusToggle,
+    color: isPomodoro(mode) && pomoPhase === 'break' ? 'var(--success)' : 'var(--accent)',
+    title: focusSubject?.name || '', titleColor: focusSubject?.color,
+    detail: isPomodoro(mode)
+      ? `${pomoPhase === 'work' ? t('study.phaseWork') : t('study.phaseBreak')} · ${t('study.cycle', { count: pomoCycle + 1 })}`
+      : '',
+  });
+
   function openFullscreen() {
     enterFullscreen(); // here, in the click: browsers only grant full screen to a gesture
     setFocusMode(true);
@@ -682,6 +716,17 @@ export default function PageStudy({ user, prefs }) {
               background: 'var(--bg-card-hover)', color: 'var(--text-muted)' }}>
             <Maximize2 size={16} strokeWidth={2.2} />
           </motion.button>
+          {/* Picture in picture: the other corner, where the browser offers it. */}
+          {pip.kind && (
+            <motion.button whileHover={{ scale: 1.08 }} whileTap={{ scale: .94 }} onClick={pip.toggle}
+              aria-label={pip.open ? t('study.pipClose') : t('study.pip')} title={pip.open ? t('study.pipClose') : t('study.pip')}
+              aria-pressed={pip.open}
+              style={{ ...ROUND, position: 'absolute', left: -6, bottom: -6, zIndex: 1, width: 36, height: 36,
+                background: pip.open ? 'var(--accent-subtle)' : 'var(--bg-card-hover)',
+                color: pip.open ? 'var(--accent)' : 'var(--text-muted)' }}>
+              <PictureInPicture2 size={16} strokeWidth={2.2} />
+            </motion.button>
+          )}
           <Ring pct={pct} size={ringSize} stroke={12} color={running ? 'var(--accent)' : 'var(--border-strong)'}
             running={running} ringStyle={prefs?.ringStyle || 'default'}>
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>

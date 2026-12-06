@@ -3,7 +3,9 @@
  * --------------------------------------------------------------------------
  * The pieces:
  *   - <NewSessionModal>  : the host configures work / break / rounds + title
- *   - <GroupSessionBar>  : the sticky live bar above the conversation
+ *   - <GroupSessionBar>  : the sticky live bar above the conversation; once
+ *                          joined, it can float the countdown above other
+ *                          windows and apps (picture in picture, useTimerPip)
  *   - <SessionSpotlight> : the floating reminder in the middle of the chat
  *   - <SessionFocusView> : full screen, the solo timer's focus view
  *   - <SessionFullscreen>: full screen, the classic view (dial, participants,
@@ -16,13 +18,14 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
-import { Play, Pause, SkipForward, Square, Maximize2, Minimize2, LogOut, Users, X, Focus } from 'lucide-react';
+import { Play, Pause, SkipForward, Square, Maximize2, Minimize2, LogOut, Users, X, Focus, PictureInPicture2 } from 'lucide-react';
 import { Ring } from './Ring';
 import { Button } from './ui';
 import FocusFullscreen from './FocusFullscreen';
 import { isFullscreen } from '../lib/fullscreen';
 import { useTranslation } from '../i18n';
 import { fmtLeft } from '../focus/useGroupSession';
+import { useTimerPip } from '../focus/useTimerPip';
 import { SESSION_LIMITS, normalizeProgramme, totalMs } from '../lib/groupSession';
 
 /** Ring diameter for the immersive view, sized to always fit the viewport. */
@@ -240,11 +243,24 @@ export function GroupSessionBar({
   ringStyle, onJoin, onLeave, onStart, onPause, onResume, onSkip, onEnd, onClose, onFullscreen,
 }) {
   const { t } = useTranslation();
-  if (!session) return null;
-
   const color = phaseColor(phase, paused);
   const over = phase === 'done';
   const waiting = phase === 'lobby';
+
+  // The countdown, floating above other windows and apps (picture in picture).
+  // Only the host can pause it, as in the full-screen views.
+  const pip = useTimerPip({
+    timeLeft: over ? 0 : Math.ceil((leftMs || 0) / 1000),
+    totalTime: remainingPct > 0 ? Math.round(leftMs / remainingPct / 1000) : 0,
+    running: !!session && !paused && !over && !waiting,
+    color: phaseColor(phase, false),
+    title: session?.title || t('groups.sessionLive'),
+    detail: `${paused ? t('groups.sessionPausedBy') : phaseLabel(phase, t)} · ${t('groups.sessionRoundOf', { round, total: session?.rounds || 0 })}`,
+    onToggle: isHost && !over && !waiting ? (paused ? onResume : onPause) : null,
+    toggleLabel: paused ? t('groups.sessionResume') : t('groups.sessionPause'),
+  });
+
+  if (!session) return null;
 
   return (
     <motion.div
@@ -308,6 +324,12 @@ export function GroupSessionBar({
         ) : joined ? (
           <>
             <Button size="sm" icon={Maximize2} onClick={onFullscreen}>{t('groups.sessionFullscreen')}</Button>
+            {pip.kind && (
+              <Button size="sm" icon={PictureInPicture2} onClick={pip.toggle} aria-pressed={pip.open}
+                aria-label={pip.open ? t('groups.sessionPipClose') : t('groups.sessionPip')}
+                title={pip.open ? t('groups.sessionPipClose') : t('groups.sessionPip')}
+                style={pip.open ? { background: 'var(--accent-subtle)', color: 'var(--accent)' } : undefined} />
+            )}
             {isHost && <HostControls paused={paused} onPause={onPause} onResume={onResume} onSkip={onSkip} onEnd={onEnd} />}
             <Button size="sm" icon={LogOut} variant="ghost" onClick={onLeave}>{t('groups.sessionLeave')}</Button>
           </>

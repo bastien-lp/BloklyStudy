@@ -190,6 +190,12 @@ const NOTICE_MS = 3000;     // how long a short notice stays
 const STAMP_NAME_MAX = 40;
 const HOLD_MS = 600;        // the pen held still this long turns the stroke into a shape
 const HOLD_STILL_PX = 5;    // "still": within this many screen px
+// A stylus is precise enough to record the tremor and the slow drift of a
+// hand held still, which a finger's contact or a mouse never shows: its
+// position is first averaged over a moment (PEN_CALM_MS), then it is still
+// within a slightly wider circle. Drawing slowly still moves farther than that.
+const HOLD_STILL_PEN_PX = 8;
+const PEN_CALM_MS = 60;
 const FINGER_TAP_MS = 300;  // fingers lifted this soon, without moving, are a tap (2: undo, 3: redo)
 const FINGER_SELECT_MS = 450; // one finger lifted this soon, without moving, selects what it tapped
 const FINGER_SLOP_PX = 14;
@@ -1597,20 +1603,55 @@ export default function NotebookEditor({
   /** Restarts the hold timer whenever the pen moves: held still long enough, the stroke becomes a shape. */
   function watchHold(d, x, y) {
     if (!settings.holdToShape || d.snap) return;
-    if (d.holdAt && Math.hypot(x - d.holdAt[0], y - d.holdAt[1]) * d.pxPerUnit <= HOLD_STILL_PX) return;
+    let still = HOLD_STILL_PX;
+    if (d.pointerType === 'pen') {
+      // Where the stylus rests on average, its tremor smoothed out.
+      const now = performance.now();
+      const c = d.calm;
+      const k = c ? 1 - Math.exp(-(now - c.t) / PEN_CALM_MS) : 1;
+      d.calm = c ? { t: now, x: c.x + (x - c.x) * k, y: c.y + (y - c.y) * k } : { t: now, x, y };
+      x = d.calm.x;
+      y = d.calm.y;
+      still = HOLD_STILL_PEN_PX;
+    }
+    if (d.holdAt && Math.hypot(x - d.holdAt[0], y - d.holdAt[1]) * d.pxPerUnit <= still) return;
     d.holdAt = [x, y];
     clearTimeout(holdTimer.current);
     holdTimer.current = setTimeout(() => holdShape(d), HOLD_MS);
   }
 
+  /**
+   * The points of a stroke as drawn, without what a stylus recorded while it
+   * rested at the end: the tremor and drift of the hand around `rest`, which
+   * would make a straight line look crooked. A finger or a mouse records
+   * nothing while still.
+   */
+  function drawnPart(d, rest) {
+    const pts = d.stroke.points;
+    if (d.pointerType !== 'pen') return pts;
+    const reach = (HOLD_STILL_PEN_PX * 2) / d.pxPerUnit;
+    let end = pts.length - 1;
+    while (end > 0 && Math.hypot(pts[end][0] - rest[0], pts[end][1] - rest[1]) <= reach) end--;
+    return end >= 3 ? pts.slice(0, end + 1) : pts;
+  }
+
   /** The pen was held still: the stroke becomes the perfect shape it resembles (a highlighter only straightens). */
   function holdShape(d) {
     if (g.current.draw !== d || d.kind !== 'ink') return;
-    const found = recognizeShape(d.stroke.points);
+    const last = d.stroke.points[d.stroke.points.length - 1];
+    // Where the pen rests: its averaged position, settled on its last point
+    // for as long as nothing moved since (see watchHold).
+    const c = d.calm;
+    const k = c ? 1 - Math.exp(-(performance.now() - c.t) / PEN_CALM_MS) : 1;
+    const rest = c ? [c.x + (last[0] - c.x) * k, c.y + (last[1] - c.y) * k] : [last[0], last[1]];
+    const found = recognizeShape(drawnPart(d, rest));
     const highlighter = d.stroke.tool === 'highlighter';
     if (!found || (highlighter && found.shape !== 'line')) return;
-    const pressure = d.stroke.points[d.stroke.points.length - 1][2] ?? 0.5;
-    const pts = found.shape === 'line' ? [found.points[0], snapLine(found.points[0], found.points[1])] : found.points;
+    const pressure = last[2] ?? 0.5;
+    // A line ends where the pen rests (it then follows the pen until it lifts).
+    const pts = found.shape === 'line'
+      ? [found.points[0], snapLine(found.points[0], d.pointerType === 'pen' ? rest : found.points[1])]
+      : found.points;
     d.stroke = highlighter
       ? { ...d.stroke, points: pts.map(([x, y]) => [x, y, pressure]) }
       : { id: d.stroke.id, tool: 'shape', shape: found.shape, color: d.stroke.color, size: d.stroke.size, pen: false,
@@ -2146,7 +2187,8 @@ export default function NotebookEditor({
     let x = 0, y = 0;
     for (const ev of events.length ? events : [ne]) {
       [x, y] = toPage(ev, d.el, d.page);
-      if (d.kind === 'ink') d.stroke.points.push([x, y, pressureOf(ev)]);
+      // A stylus event without a pressure keeps the last one (not a jump to the default).
+      if (d.kind === 'ink') d.stroke.points.push([x, y, pressureOf(ev, d.stroke.points[d.stroke.points.length - 1][2])]);
       else if (d.kind === 'lasso') {
         if (d.rect) d.end = [x, y]; else d.pts.push([x, y]);
         d.far = Math.max(d.far, Math.hypot(x - d.start[0], y - d.start[1]));

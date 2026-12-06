@@ -26,7 +26,7 @@ import { iconBtn, popoverStyle, smallHeading, useDismiss } from './notebookUi';
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 export function Divider() {
-  return <span style={{ width: 1, height: 24, background: 'var(--border)', flexShrink: 0 }} />;
+  return <span data-divider="" style={{ width: 1, height: 24, background: 'var(--border)', flexShrink: 0 }} />;
 }
 
 export function Swatch({ color, selected, onClick, label, size = 26 }) {

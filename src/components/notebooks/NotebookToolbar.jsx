@@ -11,19 +11,30 @@
  * (NotebookToolOptions). All state lives in the editor; this only shows it
  * and reports changes.
  *
+ * The bar fits its width (notebookUi.useFitMode): one row with labels; one
+ * row with the save status and "stylus only" as icons (a tablet held
+ * sideways); or two planned rows, the tools above and the rest below, never
+ * a few buttons left over on a line of their own.
+ *
  * Props: see NotebookEditor (`tool`, `settings`, `onSettings(updater)`, …);
  * `renderStamps(close)` and `renderStudy(close)` give the content of those
  * two menus, which need the editor's state.
  */
 
+import { useRef } from 'react';
 import {
-  Undo2, Redo2, ZoomIn, ZoomOut, Plus, PenLine, Check, AlertTriangle, TriangleRight, ImagePlus, Ruler,
+  Undo2, Redo2, ZoomIn, ZoomOut, Plus, PenLine, Check, AlertTriangle, RefreshCw, TriangleRight, ImagePlus, Ruler,
   DraftingCompass, BookOpen, Files, Share2, Settings2, FileText, FileImage, Archive, Calculator, Stamp, GraduationCap,
   Columns2, Users, Globe,
 } from 'lucide-react';
 import { useTranslation } from '../../i18n';
 import { PopoverButton, Divider, Switch } from './NotebookControls';
-import { iconBtn, menuItem, toolList } from './notebookUi';
+import { iconBtn, menuItem, toolList, useFitMode } from './notebookUi';
+
+const FIT_MODES = ['full', 'compact', 'rows'];
+
+/** Read by screen readers, not shown. */
+const visuallyHidden = { position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' };
 
 /** A protractor, drawn like the lucide icons (24 grid, 2 px rounded strokes). */
 function ProtractorIcon({ size = 24, strokeWidth = 2 }) {
@@ -52,19 +63,33 @@ export default function NotebookToolbar({
   calcOpen, onToggleCalc, renderStamps, renderStudy, compareOpen, onToggleCompare, canShare = false,
 }) {
   const { t } = useTranslation();
+  const boxRef = useRef(null);
+  const rowRef = useRef(null);
+  const mode = useFitMode(boxRef, rowRef, FIT_MODES);
+  const labels = mode !== 'compact';
   const GeometryIcon = INSTRUMENT_UI.find(i => i.id === instrumentType)?.Icon || Ruler;
   const set = key => v => onSettings(s => ({ ...s, [key]: v }));
 
   const bar = { display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap', padding: '6px 12px' };
   const wide = { width: 'auto', padding: '0 10px', gap: 6, fontSize: '.74rem', fontWeight: 600 };
 
+  const saveText = saveState === 'saving' ? t('notebooks.saving') : saveState === 'saved' ? t('notebooks.saved') : t('notebooks.saveFailed');
+  const SaveIcon = saveState === 'error' ? AlertTriangle : saveState === 'saved' ? Check : RefreshCw;
+  // Compact: the icon alone (the words stay for screen readers and as a tooltip).
   const saveStatus = (
-    <span aria-live="polite" title={saveState === 'error' ? t('notebooks.saveFailed') : undefined}
-      style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: '.7rem', marginRight: 4,
+    <span aria-live="polite" title={saveText}
+      style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: '.7rem', marginRight: 4, flexShrink: 0, whiteSpace: 'nowrap',
         color: saveState === 'error' ? 'var(--danger)' : 'var(--text-muted)' }}>
-      {saveState === 'error' ? <AlertTriangle size={13} /> : saveState === 'saved' ? <Check size={13} /> : null}
-      {saveState === 'saving' ? t('notebooks.saving') : saveState === 'saved' ? t('notebooks.saved') : t('notebooks.saveFailed')}
+      {(labels ? saveState !== 'saving' : true) && <SaveIcon size={13} aria-hidden="true" />}
+      {labels ? saveText : <span style={visuallyHidden}>{saveText}</span>}
     </span>
+  );
+
+  const penOnlyButton = (
+    <button onClick={onTogglePenOnly} aria-pressed={penOnly} aria-label={t('notebooks.penOnly')} title={t('notebooks.penOnlyHint')}
+      style={labels ? { ...iconBtn(penOnly), ...wide, whiteSpace: 'nowrap' } : iconBtn(penOnly)}>
+      <PenLine size={labels ? 16 : 18} strokeWidth={2} /> {labels && t('notebooks.penOnly')}
+    </button>
   );
 
   const zoomControls = (
@@ -156,10 +181,10 @@ export default function NotebookToolbar({
     );
   }
 
-  return (
-    <div style={{ background: 'var(--bg-nav)', borderBottom: '1px solid var(--border)', backdropFilter: 'blur(14px)', position: 'relative', zIndex: 5 }}>
-      <div style={bar}>
-        {toolList(settings, t).map(({ id, Icon, label }) => (
+  // The writing tools, then undo / redo.
+  const toolsPart = (
+    <>
+      {toolList(settings, t).map(({ id, Icon, label }) => (
           <button key={id} onClick={() => onTool(id)} aria-pressed={tool === id} aria-label={label} title={label} style={iconBtn(tool === id)}>
             <Icon size={18} strokeWidth={2} />
           </button>
@@ -197,13 +222,13 @@ export default function NotebookToolbar({
           style={{ ...iconBtn(false), opacity: history.redo ? 1 : 0.35 }}>
           <Redo2 size={18} strokeWidth={2} />
         </button>
+    </>
+  );
 
-        <div style={{ flex: 1 }} />
-
-        {saveStatus}
-        <button onClick={onTogglePenOnly} aria-pressed={penOnly} title={t('notebooks.penOnlyHint')} style={{ ...iconBtn(penOnly), ...wide }}>
-          <PenLine size={16} strokeWidth={2} /> {t('notebooks.penOnly')}
-        </button>
+  // Everything about the notebook rather than the ink (the save status comes before).
+  const actionsPart = (
+    <>
+        {penOnlyButton}
         <PopoverButton icon={Settings2} label={t('notebooks.gestures')} align="right">
           {() => (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 2, width: 290 }}>
@@ -226,7 +251,28 @@ export default function NotebookToolbar({
         <button onClick={onAddPage} disabled={!canAddPage} aria-label={t('notebooks.addPage')} title={t('notebooks.addPage')} style={iconBtn(false)}>
           <Plus size={18} strokeWidth={2.2} />
         </button>
-      </div>
+    </>
+  );
+
+  return (
+    <div ref={boxRef} style={{ background: 'var(--bg-nav)', borderBottom: '1px solid var(--border)', backdropFilter: 'blur(14px)', position: 'relative', zIndex: 5 }}>
+      {mode === 'rows' ? (
+        <>
+          <div style={bar}>{toolsPart}</div>
+          <div style={{ ...bar, paddingTop: 0 }}>
+            {saveStatus}
+            <div style={{ flex: 1 }} />
+            {actionsPart}
+          </div>
+        </>
+      ) : (
+        <div ref={rowRef} style={{ ...bar, flexWrap: 'nowrap' }}>
+          {toolsPart}
+          <div style={{ flex: 1, minWidth: 12 }} />
+          {saveStatus}
+          {actionsPart}
+        </div>
+      )}
     </div>
   );
 }
