@@ -1132,6 +1132,8 @@ const fr = {
     pip: 'Fenêtre flottante : garder le minuteur visible par-dessus tes autres fenêtres',
     pipClose: 'Fermer la fenêtre flottante',
     pipFailed: 'La fenêtre flottante n\'a pas pu s\'ouvrir sur ce navigateur.',
+    pipTapAgain: 'Touche encore le bouton pour ouvrir la fenêtre flottante.',
+    pipUnsupported: 'La fenêtre flottante n’est pas disponible sur cet appareil.',
   },
   repetition: {
     mastered: 'maîtrisé',
@@ -2477,6 +2479,11 @@ const fr = {
     examTitle: "Examen de {name}",
     examBody_one: "C’est demain. Une dernière révision générale ?",
     examBody_other: "Dans {count} jours. Ton planning est prêt ?",
+    timerTitle: 'Minuteur terminé',
+    timerBody: 'Ta session de focus est terminée. Bien joué !',
+    timerBodySubject: 'Ta session de {name} est terminée. Bien joué !',
+    timerBreakTitle: 'Pause terminée',
+    timerBreakBody: 'On reprend ? Ton prochain bloc de focus t’attend.',
   },
   notifSettings: {
     title: "Rappels et notifications",
@@ -2521,6 +2528,8 @@ const fr = {
     socialFriends: "Les demandes d’amis",
     summaryOn: 'Activées sur cet appareil · toucher pour régler',
     summaryOff: 'Désactivées sur cet appareil · toucher pour régler',
+    timer: 'Fin du minuteur',
+    timerHint: 'Une notification quand ton minuteur de focus arrive à zéro, même avec l’app en arrière-plan. Activé par défaut.',
   },
   mute: {
     mute: "Mettre en sourdine",
@@ -4048,6 +4057,8 @@ const en = {
     pip: 'Floating window: keep the timer visible over your other windows',
     pipClose: 'Close the floating window',
     pipFailed: 'The floating window could not open in this browser.',
+    pipTapAgain: 'Tap the button again to open the floating window.',
+    pipUnsupported: 'The floating window isn’t available on this device.',
   },
   repetition: {
     mastered: 'mastered',
@@ -5391,6 +5402,11 @@ const en = {
     examTitle: "{name} exam",
     examBody_one: "It’s tomorrow. One last general review?",
     examBody_other: "In {count} days. Is your plan ready?",
+    timerTitle: 'Time’s up',
+    timerBody: 'Your focus session is over. Well done!',
+    timerBodySubject: 'Your {name} session is over. Well done!',
+    timerBreakTitle: 'Break’s over',
+    timerBreakBody: 'Ready? Your next focus block is waiting.',
   },
   notifSettings: {
     title: "Reminders & notifications",
@@ -5435,6 +5451,8 @@ const en = {
     socialFriends: "Friend requests",
     summaryOn: 'On for this device · tap to adjust',
     summaryOff: 'Off for this device · tap to adjust',
+    timer: 'Timer finished',
+    timerHint: 'A notification when your focus timer reaches zero, even with the app in the background. On by default.',
   },
   mute: {
     mute: "Mute",
@@ -6277,6 +6295,9 @@ const es = {
     historyTitle: 'Sesiones recientes',
     historyEmpty: 'Aún no hay sesiones.',
     daysLeft: 'D-{count}',
+    pipFailed: 'La ventana flotante no se pudo abrir en este navegador.',
+    pipTapAgain: 'Vuelve a tocar el botón para abrir la ventana flotante.',
+    pipUnsupported: 'La ventana flotante no está disponible en este dispositivo.',
   },
   repetition: {
     mastered: 'dominado',
@@ -7883,6 +7904,11 @@ const es = {
     examTitle: "Examen de {name}",
     examBody_one: "Es mañana. ¿Un último repaso general?",
     examBody_other: "Dentro de {count} días. ¿Tienes listo tu plan?",
+    timerTitle: 'Se acabó el tiempo',
+    timerBody: 'Tu sesión de concentración ha terminado. ¡Bien hecho!',
+    timerBodySubject: 'Tu sesión de {name} ha terminado. ¡Bien hecho!',
+    timerBreakTitle: 'Fin del descanso',
+    timerBreakBody: '¿Seguimos? Tu próximo bloque de concentración te espera.',
   },
   notifSettings: {
     title: "Recordatorios y notificaciones",
@@ -7919,6 +7945,8 @@ const es = {
     groupQuiz: "Se lanza un quiz en directo",
     groupDoc: "Se comparte un documento",
     groupMention: "Alguien me menciona (@)",
+    timer: 'Fin del temporizador',
+    timerHint: 'Una notificación cuando tu temporizador de concentración llega a cero, incluso con la app en segundo plano. Activado por defecto.',
   },
 };
 
@@ -8338,6 +8366,9 @@ const de = {
     historyTitle: 'Letzte Sitzungen',
     historyEmpty: 'Noch keine Sitzungen.',
     daysLeft: 'T-{count}',
+    pipFailed: 'Das schwebende Fenster konnte in diesem Browser nicht geöffnet werden.',
+    pipTapAgain: 'Tippe noch einmal auf die Schaltfläche, um das schwebende Fenster zu öffnen.',
+    pipUnsupported: 'Das schwebende Fenster ist auf diesem Gerät nicht verfügbar.',
   },
   repetition: {
     mastered: 'gemeistert',
@@ -9944,6 +9975,11 @@ const de = {
     examTitle: "Prüfung in {name}",
     examBody_one: "Sie ist morgen. Noch eine letzte Gesamtwiederholung?",
     examBody_other: "In {count} Tagen. Steht dein Plan?",
+    timerTitle: 'Die Zeit ist um',
+    timerBody: 'Deine Fokus-Session ist vorbei. Gut gemacht!',
+    timerBodySubject: 'Deine Session in {name} ist vorbei. Gut gemacht!',
+    timerBreakTitle: 'Pause vorbei',
+    timerBreakBody: 'Weiter geht’s? Dein nächster Fokusblock wartet.',
   },
   notifSettings: {
     title: "Erinnerungen & Benachrichtigungen",
@@ -9980,6 +10016,8 @@ const de = {
     groupQuiz: "Ein Live-Quiz startet",
     groupDoc: "Ein Dokument wird geteilt",
     groupMention: "Jemand erwähnt mich (@)",
+    timer: 'Timer abgelaufen',
+    timerHint: 'Eine Benachrichtigung, wenn dein Fokus-Timer null erreicht, auch wenn die App im Hintergrund läuft. Standardmäßig aktiv.',
   },
 };
 

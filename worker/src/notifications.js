@@ -27,7 +27,10 @@
  *
  * The worker never reads study data. The APP computes the upcoming reminders
  * (translated, in the student's time zone) and replaces its schedule here;
- * the cron trigger (`runScheduled`, every 15 min) sends what is due.
+ * the cron trigger (`runScheduled`, every minute) sends what is due. The end
+ * of a running focus timer is one of these items (kind 'timer', tag
+ * 'timer-end'): the app adds it when the timer starts and removes it when
+ * the timer is paused or stopped early; it is sent with a short lifetime.
  * Group activity is the exception: the acting member's app asks the worker
  * to notify the others. Membership and the member list are read from
  * Firestore with the caller's own token; only members who opted in to that
@@ -50,6 +53,9 @@ const MAX_MUTED = 100;             // per list (groups, users)
 const MAX_GROUP_FANOUT = 100;      // members notified for one group message
 const EVENT_FRESH_MS = 10 * 60_000; // a message older than this is not announced
 const NOTIFY_SENT_KEEP_MS = 2 * 86_400_000;
+const LATE_SKIP_MS = 6 * 3_600_000;        // a reminder this late is not sent any more
+const TIMER_LATE_SKIP_MS = 30 * 60_000;    // nor the end of a focus timer this late
+const TIMER_TTL_SEC = 15 * 60;             // the push service keeps a timer end this long
 const LANGS = new Set(['fr', 'en', 'es', 'de']);
 const TABS = new Set(['planning', 'study', 'syntheses', 'repetition', 'flashcards', 'stats', 'groups', 'exams', 'todo', 'journal', 'profile']);
 
@@ -442,8 +448,10 @@ export async function runScheduled(env) {
   let sent = 0;
   for (const r of results) {
     // Too late to be useful (e.g. the worker was down for hours): skip.
-    if (now - r.send_at > 6 * 3_600_000) continue;
-    sent += await pushToUser(env, r.uid, { title: r.title, body: r.body, tab: r.url, tag: r.tag || r.kind }, { ttl: 6 * 3600 });
+    const timer = r.kind === 'timer';
+    if (now - r.send_at > (timer ? TIMER_LATE_SKIP_MS : LATE_SKIP_MS)) continue;
+    sent += await pushToUser(env, r.uid, { title: r.title, body: r.body, tab: r.url, tag: r.tag || r.kind, kind: r.kind },
+      timer ? { ttl: TIMER_TTL_SEC, urgency: 'high' } : { ttl: 6 * 3600 });
   }
   return { sent };
 }

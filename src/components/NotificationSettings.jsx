@@ -10,6 +10,8 @@
  * 3. Messages & friends (on by default, independent of the reminders' master
  *    switch): every group message, every private message, friend requests,
  *    and the list of muted groups / people with a way to unmute them.
+ * 4. End of the focus timer (on by default, also independent of the master
+ *    switch): a notification when the solo timer reaches zero.
  *
  * The card is folded by default: its title and a one-line status ("on / off
  * on this device"); a tap unfolds the settings.
@@ -235,6 +237,12 @@ export default function NotificationSettings({ user }) {
                 ))}
               </div>
             )}
+          </div>
+
+          {/* End of the focus timer — on by default, not tied to the reminders switch */}
+          <div style={row}>
+            <Toggle checked={prefs.timer.on} onChange={v => set('timer', 'on', v)}
+              label={t('notifSettings.timer')} description={t('notifSettings.timerHint')} />
           </div>
 
           <div style={{ padding: '14px 0 10px', borderTop: '1px solid var(--border)' }}>

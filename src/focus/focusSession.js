@@ -66,3 +66,27 @@ export function liveElapsed(d, now = Date.now()) {
   if (!d) return 0;
   return d.elapsed + Math.max(0, Math.floor((now - d.ts) / 1000));
 }
+
+/**
+ * The running solo timer as the rest of the app needs it — { endAt, subjId,
+ * isBreak } (endAt: when it reaches zero, ms; isBreak: a Pomodoro break) — or
+ * null when none runs. Used for the end-of-timer notification and presence.
+ */
+export function runningTimer(d = current) {
+  if (!d?.running) return null;
+  const left = Math.max(0, (Number(d.totalTime) || 0) - (Number(d.elapsed) || 0));
+  return {
+    endAt: (Number(d.ts) || 0) + left * 1000,
+    subjId: d.subjId ?? null,
+    isBreak: (d.mode === 'pomodoro' || d.mode === 'pomodoro50') && d.pomoPhase === 'break',
+  };
+}
+
+/**
+ * Whether `a` and `b` are the same running timer: the store is rewritten
+ * every second, and its end time read again moves by a few milliseconds.
+ */
+export function sameTimer(a, b) {
+  if (!a || !b) return a === b;
+  return a.subjId === b.subjId && a.isBreak === b.isBreak && Math.abs(a.endAt - b.endAt) < 5000;
+}

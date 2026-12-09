@@ -248,7 +248,8 @@ export function GroupSessionBar({
   const waiting = phase === 'lobby';
 
   // The countdown, floating above other windows and apps (picture in picture).
-  // Only the host can pause it, as in the full-screen views.
+  // Only the host can pause it, as in the full-screen views. Offered (and, on
+  // Safari, prepared ahead of the click) only while the button is shown.
   const pip = useTimerPip({
     timeLeft: over ? 0 : Math.ceil((leftMs || 0) / 1000),
     totalTime: remainingPct > 0 ? Math.round(leftMs / remainingPct / 1000) : 0,
@@ -258,7 +259,7 @@ export function GroupSessionBar({
     detail: `${paused ? t('groups.sessionPausedBy') : phaseLabel(phase, t)} · ${t('groups.sessionRoundOf', { round, total: session?.rounds || 0 })}`,
     onToggle: isHost && !over && !waiting ? (paused ? onResume : onPause) : null,
     toggleLabel: paused ? t('groups.sessionResume') : t('groups.sessionPause'),
-  });
+  }, { enabled: !!session && joined && !over && !waiting });
 
   if (!session) return null;
 

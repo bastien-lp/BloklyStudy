@@ -15,17 +15,29 @@
  *   - re-published after every reconnection (`.info/connected`), because a
  *     network drop fires the server-side onDisconnect removal;
  *   - withdrawn after HIDDEN_GRACE_MS on a hidden tab, so a forgotten tab does
- *     not count as someone studying;
+ *     not count as someone studying — EXCEPT while the solo focus timer runs:
+ *     a student who starts a timer and switches to another app or tab is
+ *     studying, so stays online until the timer stops or ends. (A device
+ *     that drops the connection in the background, as iPhone / iPad do,
+ *     still goes offline: the server-side cleanup removes the entry.)
  *   - never published when the user turned off "show me online"
  *     (`profile.privacy.online === false`) — the caller simply doesn't start it.
  */
 
 import { ref as dbRef, onValue, onDisconnect, set, remove } from 'firebase/database';
 import { rtdb } from '../firebase/config';
+import { runningTimer, sameTimer, subscribeDraft } from '../focus/focusSession';
 
 const HIDDEN_GRACE_MS = 5 * 60 * 1000;
+const MAX_TIMEOUT_MS = 2 ** 31 - 1;
 
 const presenceRef = uid => dbRef(rtdb, `presence/${uid}`);
+
+/** Whether the solo focus timer runs and is not over yet. */
+function timerRunning() {
+  const timer = runningTimer();
+  return Boolean(timer && timer.endAt > Date.now());
+}
 
 /** Starts publishing my presence. Returns a stop function (which also withdraws it). */
 export function startPresence(uid) {
@@ -33,10 +45,11 @@ export function startPresence(uid) {
   let connected = false;
   let visible = document.visibilityState !== 'hidden';
   let hideTimer = null;
+  let endTimer = null;
 
   function publish() {
     if (!connected) return;
-    if (visible) {
+    if (visible || timerRunning()) {
       // Arm the server-side cleanup first, so a crash right after the write
       // can never leave a ghost entry behind.
       onDisconnect(myRef).remove()
@@ -55,7 +68,8 @@ export function startPresence(uid) {
   function onVisibility() {
     clearTimeout(hideTimer);
     if (document.visibilityState === 'hidden') {
-      hideTimer = setTimeout(() => { visible = false; publish(); }, HIDDEN_GRACE_MS);
+      // A running timer keeps me online: withdrawn only once it stops (below).
+      hideTimer = setTimeout(() => { visible = false; if (!timerRunning()) publish(); }, HIDDEN_GRACE_MS);
     } else if (!visible) {
       visible = true;
       publish();
@@ -63,10 +77,34 @@ export function startPresence(uid) {
   }
   document.addEventListener('visibilitychange', onVisibility);
 
+  // On a hidden tab, the timer stopping or ending withdraws me. The store is
+  // rewritten every second while it runs: only a timer started, stopped or
+  // ended matters. Its end is no event of its own (the study page may be
+  // closed): look again then.
+  function onTimerChange() {
+    clearTimeout(endTimer);
+    const timer = runningTimer();
+    if (timer && timer.endAt > Date.now()) {
+      endTimer = setTimeout(onTimerChange, Math.min(timer.endAt - Date.now() + 1000, MAX_TIMEOUT_MS));
+    } else if (!visible) {
+      publish();
+    }
+  }
+  let lastTimer = runningTimer();
+  const stopDraft = subscribeDraft(() => {
+    const next = runningTimer();
+    if (sameTimer(lastTimer, next)) return;
+    lastTimer = next;
+    onTimerChange();
+  });
+  onTimerChange();
+
   return () => {
     stopConnected();
+    stopDraft();
     document.removeEventListener('visibilitychange', onVisibility);
     clearTimeout(hideTimer);
+    clearTimeout(endTimer);
     onDisconnect(myRef).cancel().catch(() => {});
     remove(myRef).catch(() => {});
   };

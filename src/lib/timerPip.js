@@ -8,9 +8,11 @@
  *     caller renders into it (focus/useTimerPip, components/PipTimerView).
  *   - 'video': the classic video picture in picture (Safari, iPad, Android).
  *     Only a video can float there, so the timer is drawn on a canvas
- *     (drawTimer), streamed into a hidden video, and that video floats
- *     (openVideoPip). Its play / pause button drives the timer through the
- *     Media Session.
+ *     (drawTimer), streamed into a hidden video, and that video floats.
+ *     prepareVideoPip sets all of this up ahead of time, so that the click
+ *     only has to ask for the picture in picture (Safari on iPad refuses it
+ *     once anything was awaited in the click). Its play / pause button drives
+ *     the timer through the Media Session.
  *   - null: neither (Firefox): no button is offered.
  *
  * The timer state handed over (TimerState):
@@ -219,85 +221,153 @@ function isFloating(video) {
   return document.pictureInPictureElement === video || video.webkitPresentationMode === 'picture-in-picture';
 }
 
+/** A rejected promise carrying a DOMException named `name`. */
+function failWith(name, message) {
+  return Promise.reject(new DOMException(message, name));
+}
+
 /**
- * Floats the timer as a video (see the file header). Must be called from a
- * click. Returns { update(state), close() }; `onClose` runs once it is closed,
- * whoever closed it.
+ * Gets the timer ready to float as a video (see the file header), BEFORE any
+ * click: Safari on iPad only floats a video when the request is made in the
+ * click itself, with nothing awaited first, and the video already playing.
+ * So the canvas, its stream and a playing hidden video are set up here, and
+ * enter() asks for the picture in picture as its very first step.
+ *
+ * Returns a handle:
+ *   update(state)  hands it the latest timer state (repaints once)
+ *   enter()        floats it; call it synchronously from a click. Returns the
+ *                  browser's promise (rejects with NotAllowedError,
+ *                  InvalidStateError, NotSupportedError…)
+ *   exit()         stops floating; the video stays ready for the next enter()
+ *   isOpen()       whether it floats right now
+ *   dispose()      takes everything down (closes it first if it floats)
+ * `onOpen` / `onClose` run each time it starts / stops floating, whoever
+ * caused it (the page, the floating window's close button, the system).
+ *
+ * To spare the battery, the canvas is repainted 4 times a second only while
+ * it floats or the timer runs; otherwise once per update(). The play / pause
+ * handlers of the Media Session are only claimed while it floats.
  */
-export async function openVideoPip(first, onClose) {
+export function prepareVideoPip(first, { onOpen, onClose } = {}) {
   let state = first;
   let look = readLook(state);
-  let closed = false;
+  let open = false;
+  let disposed = false;
+  let stopTicker = null;
 
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = VIDEO_SIZE;
   const ctx = canvas.getContext('2d');
   const paint = () => drawTimer(ctx, VIDEO_SIZE, state, look, Date.now());
-  paint();
 
   const stream = canvas.captureStream();
+  paint(); // a first frame for the stream, so the video gets its size
   const video = document.createElement('video');
   video.muted = true;
+  video.setAttribute('muted', '');
   video.playsInline = true;
   video.setAttribute('playsinline', '');
-  // Kept in the page (some browsers only float an attached video), invisible.
+  video.setAttribute('aria-hidden', 'true');
+  // In the page and in the viewport, barely visible: Safari refuses to float a
+  // video it considers hidden (zero size, fully transparent, off screen).
   Object.assign(video.style, {
-    position: 'fixed', right: '0', bottom: '0', width: '2px', height: '2px', opacity: '0', pointerEvents: 'none',
+    position: 'fixed', right: '0', bottom: '0', width: '16px', height: '16px',
+    opacity: '0.01', pointerEvents: 'none',
   });
   video.srcObject = stream;
   document.body.appendChild(video);
+  video.addEventListener('loadedmetadata', paint);
+  video.play().catch(() => { /* retried by enter(), inside the click */ });
 
-  const stopTicker = startTicker(paint, VIDEO_TICK_MS);
+  // Repaint 4 times a second only while it floats or the timer runs.
+  const syncTicker = () => {
+    const wanted = !disposed && (open || state.running);
+    if (wanted && !stopTicker) stopTicker = startTicker(paint, VIDEO_TICK_MS);
+    else if (!wanted && stopTicker) { stopTicker(); stopTicker = null; }
+  };
 
-  // The floating window's play / pause button.
+  // The floating window's play / pause button, only while it floats.
   const session = navigator.mediaSession;
   const setAction = (action, fn) => { try { session?.setActionHandler(action, fn); } catch { /* not offered */ } };
-  const setPlayback = () => { if (session) session.playbackState = state.running ? 'playing' : 'paused'; };
-  setAction('play', () => { if (!state.running) state.onToggle?.(); });
-  setAction('pause', () => { if (state.running) state.onToggle?.(); });
-  setPlayback();
-
-  function close() {
-    if (closed) return;
-    closed = true;
-    stopTicker();
+  const setPlayback = () => { if (session && open) session.playbackState = state.running ? 'playing' : 'paused'; };
+  const claimSession = () => {
+    setAction('play', () => { if (!state.running) state.onToggle?.(); });
+    setAction('pause', () => { if (state.running) state.onToggle?.(); });
+    setPlayback();
+  };
+  const releaseSession = () => {
     setAction('play', null);
     setAction('pause', null);
     if (session) session.playbackState = 'none';
-    if (document.pictureInPictureElement === video) document.exitPictureInPicture().catch(() => {});
-    else if (video.webkitPresentationMode === 'picture-in-picture') video.webkitSetPresentationMode('inline');
-    stream.getTracks().forEach(track => track.stop());
-    video.remove();
-    onClose();
-  }
+  };
 
-  video.addEventListener('leavepictureinpicture', close);
-  video.addEventListener('webkitpresentationmodechanged', () => { if (!isFloating(video)) close(); });
+  const opened = () => {
+    if (open || disposed) return;
+    open = true;
+    claimSession();
+    syncTicker();
+    paint();
+    onOpen?.();
+  };
+  const closed = () => {
+    if (!open) return;
+    open = false;
+    releaseSession();
+    syncTicker();
+    onClose?.();
+  };
+
+  video.addEventListener('enterpictureinpicture', opened);
+  video.addEventListener('leavepictureinpicture', closed);
+  video.addEventListener('webkitpresentationmodechanged', () => { if (isFloating(video)) opened(); else closed(); });
   // The video must keep playing for its frames to show: a pause that does not
   // come from the timer (the system, the floating window) is undone; the
   // timer's own play / pause goes through the Media Session above.
-  video.addEventListener('pause', () => { if (!closed) video.play().catch(() => {}); });
+  video.addEventListener('pause', () => { if (!disposed) video.play().catch(() => {}); });
 
-  try {
-    await video.play();
-    if (video.readyState < 1) await new Promise(res => video.addEventListener('loadedmetadata', res, { once: true }));
+  syncTicker();
+
+  function enter() {
+    let request;
+    // First, before anything else: the request must stay inside the click.
+    if (video.requestPictureInPicture && document.pictureInPictureEnabled) request = video.requestPictureInPicture();
+    else if (video.webkitSetPresentationMode) {
+      try { video.webkitSetPresentationMode('picture-in-picture'); request = Promise.resolve(); }
+      catch (error) { request = Promise.reject(error); }
+    } else request = failWith('NotSupportedError', 'Picture in picture is not offered here');
+    if (video.paused) video.play().catch(() => {});
     paint();
-    if (video.requestPictureInPicture && document.pictureInPictureEnabled) await video.requestPictureInPicture();
-    else video.webkitSetPresentationMode('picture-in-picture');
-  } catch (error) {
-    close();
-    throw error;
+    // The standard API also says so by an event; either way opened() runs once.
+    return request.then(() => { if (isFloating(video)) opened(); });
+  }
+
+  function exit() {
+    if (document.pictureInPictureElement === video) document.exitPictureInPicture().catch(() => {});
+    else if (video.webkitPresentationMode === 'picture-in-picture') video.webkitSetPresentationMode('inline');
+    closed();
   }
 
   return {
     update(next) {
-      if (closed) return;
+      if (disposed) return;
       const restyle = next.running !== state.running || next.color !== state.color || next.titleColor !== state.titleColor;
       state = next;
       if (restyle) look = readLook(state);
       setPlayback();
+      syncTicker();
       paint();
     },
-    close,
+    enter,
+    exit,
+    isOpen: () => open,
+    dispose() {
+      if (disposed) return;
+      if (open) exit();
+      disposed = true;
+      syncTicker();
+      stream.getTracks().forEach(track => track.stop());
+      video.srcObject = null;
+      video.remove();
+    },
   };
 }

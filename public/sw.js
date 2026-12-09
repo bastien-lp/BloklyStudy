@@ -119,7 +119,24 @@ self.addEventListener('fetch', event => {
 // A chat message (kind 'message' | 'dm') is not shown while Blokly is open and
 // on screen: the app already rings and shows its unread badge.
 
+// The end of a focus timer (tag 'timer-end') may already have been announced by
+// the app itself, from a background tab that was still running (see
+// lib/notifications.js, showTimerEndNotice): the push then only replaces that
+// notice, silently, instead of ringing a second time.
+
 const CHAT_KINDS = new Set(['message', 'dm']);
+const TIMER_TAG = 'timer-end';
+const TIMER_RECENT_MS = 10 * 60_000;
+
+/** Whether the end of a timer was announced on this device a moment ago. */
+async function timerEndShownRecently() {
+  try {
+    const shown = await self.registration.getNotifications({ tag: TIMER_TAG });
+    return shown.some(n => Date.now() - (n.timestamp || 0) < TIMER_RECENT_MS);
+  } catch {
+    return false;
+  }
+}
 
 self.addEventListener('push', event => {
   let data = {};
@@ -129,12 +146,13 @@ self.addEventListener('push', event => {
       const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
       if (windows.some(w => w.visibilityState === 'visible' && w.focused)) return;
     }
+    const quiet = data.tag === TIMER_TAG && await timerEndShownRecently();
     await self.registration.showNotification(data.title || 'Blokly', {
       body: data.body || '',
       icon: BASE + 'icons/icon-192.png',
       badge: BASE + 'icons/icon-192.png',
       tag: data.tag || undefined,
-      renotify: Boolean(data.tag),
+      renotify: Boolean(data.tag) && !quiet,
       data: { tab: data.tab || '' },
     });
   })());

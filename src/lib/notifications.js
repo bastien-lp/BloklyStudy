@@ -19,6 +19,15 @@
  * back from Firestore before announcing it. Groups and people can be muted
  * (`setMuted`, stored in the prefs, shared by all devices).
  *
+ * The END OF A FOCUS TIMER (`prefs.timer`, on by default, also independent of
+ * the master switch): while the solo timer runs, the schedule holds one item
+ * for the moment it reaches zero (computeSchedule's `timer` argument; AppPage
+ * syncs it as soon as the timer starts, pauses or stops). It reaches the
+ * student whose app is in the background or closed. When the app itself sees
+ * the timer end while hidden (a background tab still running), it announces
+ * it on this device (showTimerEndNotice) and drops the item; the service
+ * worker makes a push arriving anyway replace that notice silently.
+ *
  * A browser never lets a site turn notifications on by itself: the student
  * has to accept once per browser. `ensurePushSubscription` registers the
  * device silently when that permission is already granted; otherwise the app
@@ -46,6 +55,7 @@ export const DEFAULT_NOTIFICATION_PREFS = {
   weekly: { on: true, day: 6, time: '19:00' },                                          // 6 = Sunday
   group:  { quiz: true, doc: true, mention: true },
   social: { groupMessages: true, dms: true, friendRequests: true },                     // on by default, see above
+  timer:  { on: true },                                                                 // on by default, see above
 };
 
 /** Stored prefs merged over the defaults (so new options get a value). */
@@ -60,6 +70,7 @@ export function withDefaults(prefs) {
     weekly: { ...d.weekly, ...p.weekly },
     group: { ...d.group, ...p.group },
     social: { ...d.social, ...p.social },
+    timer: { ...d.timer, ...p.timer },
   };
 }
 
@@ -196,15 +207,40 @@ const midnight = d => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 const plannerDateStr = day => midnight(day).toISOString().slice(0, 10); // same convention as the planner
 const weekday = d => (d.getDay() + 6) % 7;                                  // 0 = Monday
 
+/** The tag shared by the end-of-timer push and the app's own notice (see the header). */
+export const TIMER_TAG = 'timer-end';
+
+/**
+ * The notification for the end of the running focus timer.
+ * `timer`: { endAt (ms), subjId, isBreak } — isBreak: a Pomodoro break.
+ */
+export function timerEndItem(main, timer, t) {
+  const subjects = Array.isArray(main?.subjects) ? main.subjects : [];
+  const subject = subjects.find(s => String(s?.id) === String(timer.subjId));
+  let body = t('notify.timerBody');
+  if (timer.isBreak) body = t('notify.timerBreakBody');
+  else if (subject?.name) body = t('notify.timerBodySubject', { name: subject.name });
+  return {
+    sendAt: Math.round(timer.endAt), kind: 'timer', tag: TIMER_TAG, tab: 'study',
+    title: t(timer.isBreak ? 'notify.timerBreakTitle' : 'notify.timerTitle'),
+    body,
+  };
+}
+
 /**
  * Reminders for the next SCHEDULE_DAYS days: [{ sendAt, kind, title, body, tab, tag }].
- * `t` is the i18n function (texts are sent already translated).
+ * `t` is the i18n function (texts are sent already translated). `timer`, while
+ * the solo focus timer runs: { endAt, subjId, isBreak } (see timerEndItem).
  */
-export function computeSchedule(main, prefsIn, t, now = new Date()) {
+export function computeSchedule(main, prefsIn, t, now = new Date(), timer = null) {
   const prefs = withDefaults(prefsIn);
-  if (!prefs.enabled) return [];
   const items = [];
   const push = item => { if (item.sendAt > now.getTime()) items.push(item); };
+
+  // The end of the running focus timer: independent of the master switch.
+  if (prefs.timer.on && timer?.endAt) push(timerEndItem(main, timer, t));
+  if (!prefs.enabled) return items;
+
   const subjects = Array.isArray(main?.subjects) ? main.subjects : [];
   const blocks = Array.isArray(main?.blocks) ? main.blocks : [];
   const srData = main?.srData || {};
@@ -275,14 +311,37 @@ export function computeSchedule(main, prefsIn, t, now = new Date()) {
   return items.sort((a, b) => a.sendAt - b.sendAt).slice(0, MAX_ITEMS);
 }
 
+let scheduleQueue = Promise.resolve();
+
 /**
  * Replaces the worker's schedule with `items`, unless it already holds exactly
- * these (a hash is remembered per account in this browser).
+ * these (a hash is remembered per account in this browser). Calls run one
+ * after the other, so a timer started then paused at once never leaves the
+ * older schedule last.
  */
-export async function syncSchedule(user, items) {
-  const hash = JSON.stringify(items);
-  const key = `blokly-notif-schedule-${user.uid}`;
-  try { if (localStorage.getItem(key) === hash) return; } catch { /* no storage: always sync */ }
-  await api(user, 'PUT', '/notifications/schedule', { items });
-  try { localStorage.setItem(key, hash); } catch { /* ignore */ }
+export function syncSchedule(user, items) {
+  const run = scheduleQueue.then(async () => {
+    const hash = JSON.stringify(items);
+    const key = `blokly-notif-schedule-${user.uid}`;
+    try { if (localStorage.getItem(key) === hash) return; } catch { /* no storage: always sync */ }
+    await api(user, 'PUT', '/notifications/schedule', { items });
+    try { localStorage.setItem(key, hash); } catch { /* ignore */ }
+  });
+  scheduleQueue = run.catch(() => {});
+  return run;
+}
+
+/**
+ * Announces the end of the focus timer on THIS device, from the app itself:
+ * for a timer that ends while the app is hidden but still running (a
+ * background tab). Same tag as the push, so the two never stack. Does nothing
+ * without the browser's permission or when the student switched this device off.
+ */
+export async function showTimerEndNotice(user, item) {
+  if (!user || pushSupport() !== 'supported' || notificationPermission() !== 'granted') return;
+  try { if (localStorage.getItem(`blokly-push-off-${user.uid}`) === '1') return; } catch { /* no storage */ }
+  const reg = await navigator.serviceWorker.getRegistration(import.meta.env.BASE_URL);
+  if (!reg) return;
+  const icon = `${import.meta.env.BASE_URL}icons/icon-192.png`;
+  await reg.showNotification(item.title, { body: item.body, tag: TIMER_TAG, icon, badge: icon, data: { tab: item.tab } });
 }

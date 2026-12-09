@@ -40,7 +40,11 @@ import { auditBadges } from '../lib/badgeAudit';
 import InstallPrompt from '../components/InstallPrompt';
 import DraggableDock, { DockSeparator } from '../components/DraggableDock';
 import { dockLift } from '../lib/dockEdge';
-import { pushSupport, loadNotificationPrefs, computeSchedule, syncSchedule, ensurePushSubscription } from '../lib/notifications';
+import {
+  pushSupport, loadNotificationPrefs, computeSchedule, syncSchedule, ensurePushSubscription,
+  timerEndItem, showTimerEndNotice,
+} from '../lib/notifications';
+import { getDraft, subscribeDraft, runningTimer, sameTimer } from '../focus/focusSession';
 import { loadMutes, useMutes } from '../lib/mutes';
 import { subscribeFriendRequests } from '../lib/friends';
 import NotificationPrompt from '../components/NotificationPrompt';
@@ -590,13 +594,39 @@ export default function AppPage({ user, prefs, setPrefs, setUserXp, devUnlocked,
     return () => { alive = false; window.removeEventListener('blokly:notif-prefs', onPrefs); };
   }, [user]);
 
+  // The running solo timer ({ endAt, subjId, isBreak } or null): its end is
+  // part of the schedule (lib/notifications.js). When it ends on its own while
+  // the app is hidden but still running (a background tab), this device
+  // announces it itself, and the end leaves the schedule.
+  const [focusTimer, setFocusTimer] = useState(() => runningTimer(getDraft()));
+  const timerNoticeRef = useRef(null);
+  useEffect(() => { timerNoticeRef.current = { user, mainDoc, notifPrefs, t }; });
+  useEffect(() => {
+    let last = runningTimer(getDraft());
+    return subscribeDraft(d => {
+      const next = runningTimer(d);
+      if (sameTimer(last, next)) return;
+      const endedOnItsOwn = last && !next && last.endAt - Date.now() < 2000;
+      const ctx = timerNoticeRef.current;
+      if (endedOnItsOwn && document.visibilityState === 'hidden' && ctx?.notifPrefs?.timer?.on) {
+        showTimerEndNotice(ctx.user, timerEndItem(ctx.mainDoc, last, ctx.t)).catch(() => {});
+      }
+      last = next;
+      setFocusTimer(next);
+    });
+  }, []);
+
+  // A timer started, paused or stopped is synced at once; data changes are debounced.
+  const syncedTimerRef = useRef(focusTimer);
   useEffect(() => {
     if (!user || !notifPrefs || !mainDoc) return undefined;
+    const urgent = syncedTimerRef.current !== focusTimer;
     const id = setTimeout(() => {
-      syncSchedule(user, computeSchedule(mainDoc, notifPrefs, t)).catch(() => {});
-    }, 4000);
+      syncedTimerRef.current = focusTimer;
+      syncSchedule(user, computeSchedule(mainDoc, notifPrefs, t, new Date(), focusTimer)).catch(() => {});
+    }, urgent ? 0 : 4000);
     return () => clearTimeout(id);
-  }, [user, mainDoc, notifPrefs, t]);
+  }, [user, mainDoc, notifPrefs, t, focusTimer]);
 
   // Publish my own presence (see lib/presence.js) unless I opted out.
   useEffect(() => {

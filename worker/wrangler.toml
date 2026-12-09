@@ -33,9 +33,10 @@ ADMIN_UIDS = "VgHygV4pt5Qq7hL6yYQfXA0yql02"
 VAPID_PUBLIC_KEY = "BPsnp-kb_4Wrzxdgsd4qf8sJwYuCLlXd0OThJN5XM0ZlIdhpgmaQSMGL0Ps_i3V20z3dTVxVG0llkAnEtrWUpn0"
 VAPID_SUBJECT = "https://bastien-lp.github.io/BloklyStudy/"
 
-# Cron trigger: sends the reminders that are due, every 15 minutes (free plan).
+# Cron trigger: sends the reminders that are due, every minute (the end of a
+# focus timer must arrive on time). Cheap: one indexed query when nothing is due.
 [triggers]
-crons = ["*/15 * * * *"]
+crons = ["* * * * *"]
 
 # Workers AI (free: 10,000 neurons/day, account-wide). Always runs on
 # Cloudflare, even under `wrangler dev`, so it needs `npx wrangler login`.
