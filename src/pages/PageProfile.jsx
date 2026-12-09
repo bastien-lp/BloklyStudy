@@ -6,7 +6,10 @@
  *
  * Firestore touchpoints:
  *   users/{uid}/data/main          : xp/level/streak/profile/photoURL (own)
- *   leaderboard/{uid}              : pseudo (own)
+ *   leaderboard/{uid}              : pseudo, hidden (own; merged, so it works
+ *                                    before the first ranking update too)
+ *   The pseudo is also kept in users/{uid}/data/main.profile.pseudo, which
+ *   others read (see lib/publicName).
  *   friendRequests/{toUid}/requests/{myUid}  : send/accept/decline (through lib/friends.js)
  *   friends/{uid}/list, friends/{otherUid}/list : add/remove (both sides)
  *
@@ -23,7 +26,7 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
-  doc, getDocs, deleteDoc, updateDoc,
+  doc, getDocs, deleteDoc, updateDoc, setDoc,
   collection, onSnapshot,
 } from 'firebase/firestore';
 import { updateProfile } from 'firebase/auth';
@@ -138,6 +141,7 @@ export default function PageProfile({ user, onOpenConv }) {
   const [photoURL, setPhotoURL] = useState(user?.photoURL || null);
   const [uploading, setUploading] = useState(false);
   const fileRef = useRef(null);
+  const pseudoLoaded = useRef(false);   // the stored pseudo fills the field once, never over typing
 
   const userColor = `hsl(${(user?.uid?.charCodeAt(0) * 47 || 0) % 360},60%,50%)`;
 
@@ -178,6 +182,9 @@ export default function PageProfile({ user, onOpenConv }) {
         setBadges(d.earnedBadges || []);
         setPhotoURL(resolveOwnPhoto(d, user));
         if (d.profile) {
+          // The published pseudo (it may differ from the account's Auth name).
+          if (d.profile.pseudo && !pseudoLoaded.current) setPseudo(d.profile.pseudo);
+          pseudoLoaded.current = true;
           setSchool(d.profile.school || '');
           setStudies(d.profile.studies || '');
           setYear(d.profile.year || '');
@@ -220,9 +227,11 @@ export default function PageProfile({ user, onOpenConv }) {
     try {
       await updateProfile(auth.currentUser, { displayName: pseudo.trim() });
       await updateDoc(doc(db, 'users', user.uid, 'data', 'main'), {
-        profile: { school, studies, year, bio, privacy },
+        profile: { school, studies, year, bio, privacy, pseudo: pseudo.trim() },
       });
-      await updateDoc(doc(db, 'leaderboard', user.uid), { pseudo: pseudo.trim(), hidden: privacy.leaderboard === false }).catch(() => {});
+      // Merged, not updated: an update fails when the account has no ranking
+      // document yet, which left the name unpublished (lib/publicName).
+      await setDoc(doc(db, 'leaderboard', user.uid), { pseudo: pseudo.trim(), hidden: privacy.leaderboard === false }, { merge: true }).catch(() => {});
       setSaved(true);
       setTimeout(() => setSaved(false), 2000);
     } catch (e) { reportSaveError(e, 'Profile — save'); }

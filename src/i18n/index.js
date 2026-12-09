@@ -374,7 +374,7 @@ const fr = {
     home: {
       s0: { title: 'Tes pièces de bambou', text: 'La monnaie du jardin. Tu en gagnes en récoltant tes bambous, et tu les dépenses en boutique pour meubler ta maison.' },
       s1: { title: 'Jardin, Boutique, Ma maison', text: 'Trois espaces : le jardin où poussent tes bambous, la boutique pour acheter des meubles, et ta maison pour les installer.' },
-      s2: { title: 'Le jardin', text: 'Un seul bambou pour tout ton travail : chaque minute de chronomètre le fait pousser, quelle que soit la matière. Une heure et il est mûr — coupe-le pour encaisser 2 pièces par minute accumulée.' },
+      s2: { title: 'Le jardin', text: 'Un seul bambou pour tout ton travail : chaque minute de chronomètre le fait pousser, quelle que soit la matière. Au bout de {minutes} minutes il est mûr — coupe-le pour encaisser {coins} pièces par minute accumulée.' },
       s3: { title: 'Planter plus de bambous', text: 'Avec tes pièces tu peux planter jusqu’à 3 bambous : plus de temps accumulé avant de couper, et un bonus de 25, 50 ou 100 pièces selon le nombre de bambous mûrs coupés d’un coup.' },
     },
     todo: {
@@ -2104,6 +2104,15 @@ const fr = {
     fedBy: "Nourri par",
     otherSubject: "Autre",
     emptyText: "Lance le chronomètre : chaque minute, quelle que soit la matière, fait pousser ce bambou.",
+    harvesterName: 'Récolteuse automatique',
+    harvesterText: 'Quand ton jardin est plein, elle le coupe pour toi pendant ta session : les pièces sont encaissées et aucune minute n\'est perdue.',
+    harvesterBuy: 'Acheter',
+    harvesterOn: 'Récolte auto activée',
+    autoHarvested: 'Récolte automatique : +{coins} pièces',
+    shopSayPoor: 'Reviens quand tu auras récolté un peu plus de bambou.',
+    shopSayFancy: 'Une belle pièce, tu as l\'œil !',
+    shopSayAgain: 'Encore un ? Tu aimes vraiment celui-là, dis donc.',
+    shopSayDone: 'Et voilà, emballé c\'est pesé.',
   },
   grove: {
     advantage: "Une minute de session partagée compte deux fois : elle fait pousser ton jardin ET la bambouseraie du groupe, qui paie {rate} pièces la minute, plus {bonus} pièces à l'objectif. Travailler ensemble rapporte environ 2,5 fois plus que seul.",
@@ -3281,7 +3290,7 @@ const en = {
     home: {
       s0: { title: 'Your bamboo coins', text: 'The garden\'s currency. You earn them by harvesting your bamboo, and spend them in the shop to furnish your house.' },
       s1: { title: 'Garden, Shop, My house', text: 'Three spaces: the garden where your bamboo grows, the shop to buy furniture, and your house to place it.' },
-      s2: { title: 'The garden', text: 'One bamboo for all your work: every minute on the timer grows it, whatever the subject. An hour and it is ripe — cut it to collect 2 coins per minute banked.' },
+      s2: { title: 'The garden', text: 'One bamboo for all your work: every minute on the timer grows it, whatever the subject. After {minutes} minutes it is ripe — cut it to collect {coins} coins per minute banked.' },
       s3: { title: 'Planting more bamboo', text: 'Coins let you plant up to 3 bamboos: more time banked before cutting, and a bonus of 25, 50 or 100 coins depending on how many ripe bamboos you cut at once.' },
     },
     todo: {
@@ -5009,6 +5018,15 @@ const en = {
     fedBy: "Fed by",
     otherSubject: "Other",
     emptyText: "Start the timer: every minute, whatever the subject, grows this bamboo.",
+    harvesterName: 'Auto-harvester',
+    harvesterText: 'When your grove is full, it cuts it for you during your session: the coins are banked and not a minute is lost.',
+    harvesterBuy: 'Buy',
+    harvesterOn: 'Auto-harvest on',
+    autoHarvested: 'Auto-harvest: +{coins} coins',
+    shopSayPoor: 'Come back when you have harvested a little more bamboo.',
+    shopSayFancy: 'A fine piece — you have a good eye!',
+    shopSayAgain: 'Another one? You really like that one, don\'t you.',
+    shopSayDone: 'There you go, all wrapped up.',
   },
   grove: {
     advantage: "A minute of a shared session counts twice: it grows your own garden AND the group grove, which pays {rate} coins a minute plus {bonus} coins at the goal. Working together pays about 2.5 times what working alone does.",
@@ -6086,7 +6104,7 @@ const es = {
     home: {
       s0: { title: 'Tes pièces de bambou', text: 'La monnaie du jardin. Tu en gagnes en récoltant tes bambous, et tu les dépenses en boutique pour meubler ta maison.' },
       s1: { title: 'Jardin, Boutique, Ma maison', text: 'Trois espaces : le jardin où poussent tes bambous, la boutique pour acheter des meubles, et ta maison pour les installer.' },
-      s2: { title: 'El jardín', text: 'Un solo bambú para todo tu trabajo: cada minuto del cronómetro lo hace crecer, sea cual sea la asignatura. Una hora y está maduro: córtalo para cobrar 2 monedas por minuto acumulado.' },
+      s2: { title: 'El jardín', text: 'Un solo bambú para todo tu trabajo: cada minuto del cronómetro lo hace crecer, sea cual sea la asignatura. A los {minutes} minutos está maduro: córtalo para cobrar {coins} monedas por minuto acumulado.' },
       s3: { title: 'Plantar más bambúes', text: 'Con tus monedas puedes plantar hasta 3 bambúes: más tiempo acumulado antes de cortar y un bono de 25, 50 o 100 monedas según cuántos bambúes maduros cortes de una vez.' },
     },
     todo: {
@@ -7678,6 +7696,15 @@ const es = {
     fedBy: "Alimentado por",
     otherSubject: "Otra",
     emptyText: "Pon en marcha el cronómetro: cada minuto, sea cual sea la asignatura, hace crecer este bambú.",
+    harvesterName: 'Cosechadora automática',
+    harvesterText: 'Cuando tu bambudal está lleno, lo corta por ti durante tu sesión: las monedas se cobran y no se pierde ni un minuto.',
+    harvesterBuy: 'Comprar',
+    harvesterOn: 'Cosecha automática activada',
+    autoHarvested: 'Cosecha automática: +{coins} monedas',
+    shopSayPoor: 'Vuelve cuando hayas cosechado un poco más de bambú.',
+    shopSayFancy: 'Una pieza preciosa, ¡tienes buen ojo!',
+    shopSayAgain: '¿Otro más? Sí que te gusta ese, ¿eh?',
+    shopSayDone: 'Listo, envuelto y pesado.',
   },
   grove: {
     advantage: "Un minuto de sesión compartida cuenta dos veces: hace crecer tu jardín Y el bambudal del grupo, que paga {rate} monedas por minuto, más {bonus} monedas al alcanzar el objetivo. Trabajar juntos rinde unas 2,5 veces más que solo.",
@@ -8138,7 +8165,7 @@ const de = {
     home: {
       s0: { title: 'Tes pièces de bambou', text: 'La monnaie du jardin. Tu en gagnes en récoltant tes bambous, et tu les dépenses en boutique pour meubler ta maison.' },
       s1: { title: 'Jardin, Boutique, Ma maison', text: 'Trois espaces : le jardin où poussent tes bambous, la boutique pour acheter des meubles, et ta maison pour les installer.' },
-      s2: { title: 'Der Garten', text: 'Ein einziger Bambus für deine ganze Arbeit: jede Minute mit der Uhr lässt ihn wachsen, egal in welchem Fach. Nach einer Stunde ist er reif — schneide ihn für 2 Münzen pro gesammelter Minute.' },
+      s2: { title: 'Der Garten', text: 'Ein einziger Bambus für deine ganze Arbeit: jede Minute mit der Uhr lässt ihn wachsen, egal in welchem Fach. Nach {minutes} Minuten ist er reif — schneide ihn für {coins} Münzen pro gesammelter Minute.' },
       s3: { title: 'Mehr Bambus pflanzen', text: 'Mit Münzen pflanzt du bis zu 3 Bambusse: mehr gesammelte Zeit vor dem Schneiden und ein Bonus von 25, 50 oder 100 Münzen, je nachdem wie viele reife Bambusse du auf einmal schneidest.' },
     },
     todo: {
@@ -9730,6 +9757,15 @@ const de = {
     fedBy: "Genährt von",
     otherSubject: "Andere",
     emptyText: "Starte die Uhr: jede Minute, egal in welchem Fach, lässt diesen Bambus wachsen.",
+    harvesterName: 'Automatischer Ernter',
+    harvesterText: 'Wenn dein Hain voll ist, schneidet er ihn während deiner Einheit für dich: Die Münzen werden gutgeschrieben und keine Minute geht verloren.',
+    harvesterBuy: 'Kaufen',
+    harvesterOn: 'Auto-Ernte aktiv',
+    autoHarvested: 'Auto-Ernte: +{coins} Münzen',
+    shopSayPoor: 'Komm wieder, wenn du etwas mehr Bambus geerntet hast.',
+    shopSayFancy: 'Ein schönes Stück, du hast ein gutes Auge!',
+    shopSayAgain: 'Noch einer? Den magst du aber wirklich.',
+    shopSayDone: 'Bitte schön, schon eingepackt.',
   },
   grove: {
     advantage: "Eine Minute gemeinsamer Einheit zählt doppelt: sie lässt deinen Garten UND den Gruppenhain wachsen, der {rate} Münzen pro Minute zahlt, plus {bonus} Münzen beim Ziel. Gemeinsam lernen bringt rund 2,5-mal so viel wie allein.",

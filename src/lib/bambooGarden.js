@@ -7,23 +7,39 @@
  *
  * THE RULES (what a student sees):
  *   - every minute of the timer feeds the SAME grove, whatever the subject;
- *   - a bamboo is ripe after MINUTES_PER_BAMBOO minutes;
+ *   - a bamboo is ripe after MINUTES_PER_BAMBOO (120) minutes;
  *   - cutting pays COINS_PER_MINUTE coins per minute banked, plus a bonus of
- *     25 / 50 / 100 coins when 1 / 2 / 3 bamboos are cut ripe at once;
+ *     25 / 50 / 100 coins when 1 / 2 / 3 or more bamboos are cut ripe at once;
  *   - coins buy a 2nd and a 3rd bamboo, and more bamboos means more time can
- *     be banked before the grove is full (minutes over capacity are lost, so
- *     cutting regularly is the point).
+ *     be banked before the grove is full;
+ *   - without the auto-harvester, minutes over capacity are lost, so cutting
+ *     regularly is the point (addMinutes);
+ *   - the auto-harvester (bought once, HARVESTER_PRICE coins) cuts a full
+ *     grove by itself during a session, at its full value, bonus included,
+ *     and keeps the rest growing (addMinutesWithHarvest, run by focusBank).
+ *     Cutting by hand still works for everyone.
+ *
+ * PER-ACCOUNT RULES (gardenRules): every account plays by STANDARD_RULES,
+ * except the test accounts (the administrators and one tester), whose grove
+ * shows 30 one-minute bamboos, with nothing to buy, and whose harvester costs
+ * 50 000 coins. Nothing of this is stored: their `slots` stays 1..3 in the
+ * document, so taking an account off the list gives it back its own grove.
+ * Every function below takes the rules last, the standard ones by default.
  *
  * STORAGE (`users/{uid}/data/reserve`, additive — nothing was renamed):
  *   bamboo: { v: 2, pool: minutes banked, slots: 1..3, by: { subjId: minutes } }
+ *   purchasedCounts.autoHarvester: 1 once the harvester is bought (the map
+ *     the shop already uses; the house ignores ids it does not sell)
  * Which species is planted is NOT here: it is a preference (prefs.plantId).
  * The old per-subject fields (`studyTime`, `harvested`, `potLevels`,
  * `potProgress`, `diversity`) are LEFT UNTOUCHED: `readGarden` converts them
  * into the first pool once, and they stay in the document as history.
  */
 
+import { ADMIN_UIDS } from './admin';
+
 /** Minutes of focus for one ripe bamboo. */
-export const MINUTES_PER_BAMBOO = 60;
+export const MINUTES_PER_BAMBOO = 120;
 /** Coins paid per minute banked when the grove is cut. */
 export const COINS_PER_MINUTE = 2;
 /** How many bamboos a garden can hold at most. */
@@ -32,17 +48,50 @@ export const MAX_SLOTS = 3;
 export const FULL_BONUS = [0, 25, 50, 100];
 /** Price of the 2nd and the 3rd bamboo (index = the slot being bought). */
 export const SLOT_PRICES = [0, 0, 200, 500];
+/** The auto-harvester: its key in `purchasedCounts`, and its price. */
+export const HARVESTER_ID = 'autoHarvester';
+export const HARVESTER_PRICE = 300;
+
+/** The rules every account plays by. `fixedSlots`: bamboos shown whatever is owned (null: the owned ones). */
+export const STANDARD_RULES = Object.freeze({
+  minutesPerBamboo: MINUTES_PER_BAMBOO, fixedSlots: null, harvesterPrice: HARVESTER_PRICE,
+});
+
+/** The test accounts' rules: 30 one-minute bamboos, an expensive harvester. */
+const TEST_RULES = Object.freeze({ minutesPerBamboo: 1, fixedSlots: 30, harvesterPrice: 50000 });
+const TEST_UIDS = [...ADMIN_UIDS, '7QwaL3T4XdbmslYxomZLp7Skels1'];
+
+/** The garden rules of an account (see PER-ACCOUNT RULES above). */
+export function gardenRules(uid) {
+  return TEST_UIDS.includes(uid) ? TEST_RULES : STANDARD_RULES;
+}
+
+/** True when the shop counts show the auto-harvester bought. */
+export function hasHarvester(purchasedCounts) {
+  return num(purchasedCounts?.[HARVESTER_ID]) >= 1;
+}
 
 const num = (v, fallback = 0) => (Number.isFinite(Number(v)) ? Number(v) : fallback);
 
-/** Price of the next bamboo, or null when the garden is already full. */
-export function nextSlotPrice(slots) {
+/** Price of the next bamboo, or null when there is none to buy. */
+export function nextSlotPrice(slots, rules = STANDARD_RULES) {
+  if (rules.fixedSlots) return null;
   const next = clampSlots(slots) + 1;
   return next <= MAX_SLOTS ? SLOT_PRICES[next] : null;
 }
 
 function clampSlots(slots) {
   return Math.min(MAX_SLOTS, Math.max(1, Math.round(num(slots, 1))));
+}
+
+/** How many bamboos the grove shows: the owned ones, or the rules' fixed count. */
+function plotCount(slots, rules) {
+  return rules.fixedSlots || clampSlots(slots);
+}
+
+/** Minutes the grove holds before it is full. */
+export function gardenCapacity(slots, rules = STANDARD_RULES) {
+  return plotCount(slots, rules) * rules.minutesPerBamboo;
 }
 
 /**
@@ -85,13 +134,14 @@ export function writeGarden({ pool, slots, by }) {
  *          `overflow` is the time banked beyond capacity — only ever there
  *          after the migration of a long-unharvested old garden.
  */
-export function gardenState(pool, slots) {
-  const s = clampSlots(slots);
+export function gardenState(pool, slots, rules = STANDARD_RULES) {
+  const s = plotCount(slots, rules);
+  const per = rules.minutesPerBamboo;
   const banked = Math.max(0, Math.round(num(pool)));
-  const capacity = s * MINUTES_PER_BAMBOO;
+  const capacity = s * per;
   const plants = Array.from({ length: s }, (_, i) => {
-    const mins = Math.min(MINUTES_PER_BAMBOO, Math.max(0, banked - i * MINUTES_PER_BAMBOO));
-    return { index: i, mins, pct: mins / MINUTES_PER_BAMBOO, ripe: mins >= MINUTES_PER_BAMBOO };
+    const mins = Math.min(per, Math.max(0, banked - i * per));
+    return { index: i, mins, pct: mins / per, ripe: mins >= per };
   });
   return {
     capacity,
@@ -106,9 +156,9 @@ export function gardenState(pool, slots) {
  * What cutting the whole grove pays.
  * @returns {{ base, bonus, coins, ripeCount }}
  */
-export function cutValue(pool, slots) {
+export function cutValue(pool, slots, rules = STANDARD_RULES) {
   const banked = Math.max(0, Math.round(num(pool)));
-  const { ripeCount } = gardenState(banked, slots);
+  const { ripeCount } = gardenState(banked, slots, rules);
   const base = banked * COINS_PER_MINUTE;
   const bonus = FULL_BONUS[Math.min(ripeCount, MAX_SLOTS)] || 0;
   return { base, bonus, coins: base + bonus, ripeCount };
@@ -118,14 +168,48 @@ export function cutValue(pool, slots) {
  * Adds focused minutes to the grove, per subject, never past capacity.
  * @returns the new garden value (same shape as `readGarden`, minus `migrated`)
  */
-export function addMinutes(garden, mins, subjId = '') {
+export function addMinutes(garden, mins, subjId = '', rules = STANDARD_RULES) {
   const slots = clampSlots(garden?.slots);
-  const capacity = slots * MINUTES_PER_BAMBOO;
+  const capacity = gardenCapacity(slots, rules);
   const pool = Math.max(0, Math.round(num(garden?.pool)));
   const added = Math.max(0, Math.min(Math.round(num(mins)), Math.max(0, capacity - pool)));
   const by = { ...(garden?.by || {}) };
   if (added > 0 && subjId) by[subjId] = Math.max(0, num(by[subjId])) + added;
   return { ...garden, pool: pool + added, slots, by, added };
+}
+
+/**
+ * Adds focused minutes like addMinutes, but with the auto-harvester: when the
+ * time would go past capacity, the grove is filled, cut at its full value
+ * (cutValue of a full grove: the minutes plus the ripe bonus), and the rest
+ * keeps growing in the empty grove — again and again for a very long session.
+ * After a cut the subjects' breakdown starts over, the rest credited to
+ * `subjId`. A grove that is exactly full is not cut: the next minute will.
+ * @returns {{ garden, coins, cuts }} the new garden (shape of readGarden,
+ *          minus `migrated`), the coins earned by the cuts, how many cuts
+ */
+export function addMinutesWithHarvest(garden, mins, subjId = '', rules = STANDARD_RULES) {
+  const slots = clampSlots(garden?.slots);
+  const capacity = gardenCapacity(slots, rules);
+  let pool = Math.max(0, Math.round(num(garden?.pool)));
+  let by = { ...(garden?.by || {}) };
+  let left = Math.max(0, Math.round(num(mins)));
+  let coins = 0;
+  let cuts = 0;
+  const credit = n => { if (n > 0 && subjId) by[subjId] = Math.max(0, num(by[subjId])) + n; };
+
+  while (pool + left > capacity) {
+    // Fill what is left of the grove (nothing if a migrated grove already
+    // holds more than its capacity: it is cut as it stands, like by hand).
+    const fill = Math.max(0, capacity - pool);
+    coins += cutValue(pool + fill, slots, rules).coins;
+    cuts += 1;
+    left -= fill;
+    pool = 0;
+    by = {};
+  }
+  credit(left);
+  return { garden: { ...garden, pool: pool + left, slots, by }, coins, cuts };
 }
 
 /** The grove after a cut: empty, same slots. */

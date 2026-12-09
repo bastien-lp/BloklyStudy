@@ -8,7 +8,9 @@
  * What it does:
  *   - Stats   : live figures derived from the public `leaderboard` collection
  *   - En ligne: who is connected right now and what each account uses
- *   - Users   : inspect and adjust a player's XP / level / streak
+ *   - Users   : inspect and adjust a player's XP / level / streak, and their
+ *               coin balance (users/{uid}/data/reserve.coins, the only field
+ *               of that document it writes)
  *   - Groups  : inspect groups, and delete one with its messages
  *   - Themes  : unlock every theme for the current session (local only)
  *   - Config  : the announcement banner, the maintenance switch, and which
@@ -41,6 +43,7 @@ import { auth, db } from '../firebase/config';
 import { THEMES, FONTS } from '../themes/themes';
 import { BADGES } from '../data/badges';
 import { levelFromXp } from '../data/levels';
+import { hasHarvester } from '../lib/bambooGarden';
 import { reportSaveError, notify } from '../lib/notify';
 import { sendPrivateMessage } from '../lib/privateMessages';
 import { useTranslation } from '../i18n';
@@ -287,6 +290,8 @@ function TabUsers() {
   const [saving, setSaving] = useState(false);
   const [busy, setBusy] = useState(false);
   const [search, setSearch] = useState('');
+  const [coinsForm, setCoinsForm] = useState('');   // the coin balance being edited
+  const [savingCoins, setSavingCoins] = useState(false);
 
   async function openUser(uid) {
     setDetailLoading(true);
@@ -300,7 +305,33 @@ function TabUsers() {
       reportSaveError(e, 'DevPanel — user detail');
       setSelected({ uid, exists: false });
     }
+    // The coins live in the reserve document, read on its own: a refusal
+    // there must not hide the rest of the account. null = could not be read.
+    let reserve = null;
+    try {
+      const snap = await getDoc(doc(db, 'users', uid, 'data', 'reserve'));
+      const r = snap.exists() ? snap.data() : {};
+      reserve = { coins: Number(r.coins) || 0, harvester: hasHarvester(r.purchasedCounts) };
+    } catch (e) { reportSaveError(e, 'DevPanel — user reserve'); }
+    setSelected(s => (s?.uid === uid ? { ...s, reserve } : s));
+    setCoinsForm(String(reserve?.coins ?? 0));
     setDetailLoading(false);
+  }
+
+  /**
+   * Sets the account's coin balance. Only `coins` is written (merge), so the
+   * grove, the purchases and the house are left as they are.
+   */
+  async function saveCoins() {
+    if (!selected?.uid || savingCoins) return;
+    const coins = Math.max(0, parseInt(coinsForm, 10) || 0);
+    setSavingCoins(true);
+    try {
+      await setDoc(doc(db, 'users', selected.uid, 'data', 'reserve'), { coins }, { merge: true });
+      setSelected(s => ({ ...s, reserve: { ...(s.reserve || {}), coins } }));
+      setCoinsForm(String(coins));
+    } catch (e) { reportSaveError(e, 'DevPanel — save coins'); }
+    setSavingCoins(false);
   }
 
   /**
@@ -490,6 +521,43 @@ function TabUsers() {
                 </ToolButton>
               </div>
             )}
+
+            {/* Coins: the reserve's balance, set to an exact value (the quick
+                buttons only change the field; nothing is written before Apply). */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <span style={{ fontSize: '.7rem', color: 'var(--text-muted)' }}>Pièces (réserve)</span>
+              {selected.reserve ? (
+                <>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <input type="number" min="0" value={coinsForm}
+                      onChange={e => setCoinsForm(e.target.value)}
+                      style={{ ...inputStyle, flex: 1, minWidth: 0 }} />
+                    <span style={{ fontSize: '.66rem', color: '#C9A227', fontWeight: 700, width: 70, textAlign: 'right' }}>
+                      {fmt(selected.reserve.coins)}
+                    </span>
+                  </div>
+                  <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                    {[1000, 10000, 50000].map(n => (
+                      <ToolButton key={n} onClick={() => setCoinsForm(v => String(Math.max(0, parseInt(v, 10) || 0) + n))}>
+                        +{fmt(n)}
+                      </ToolButton>
+                    ))}
+                    <ToolButton onClick={() => setCoinsForm('0')}>0</ToolButton>
+                  </div>
+                  <div style={{ fontSize: '.66rem', color: 'var(--text-muted)' }}>
+                    Récolteuse automatique : <b style={{ color: 'var(--text-secondary)' }}>
+                      {selected.reserve.harvester ? 'achetée' : 'pas achetée'}</b>
+                  </div>
+                  <ToolButton icon={Save} onClick={saveCoins} disabled={savingCoins} tone="var(--accent)">
+                    {savingCoins ? 'Enregistrement…' : 'Appliquer les pièces'}
+                  </ToolButton>
+                </>
+              ) : (
+                <div style={{ fontSize: '.7rem', color: 'var(--danger)' }}>
+                  La réserve de ce compte n'a pas pu être lue (droits Firestore ?).
+                </div>
+              )}
+            </div>
 
             {/* Private message — available whatever the account holds, since
                 it writes to the conversation, not to the user document. */}

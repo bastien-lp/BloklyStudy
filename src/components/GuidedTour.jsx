@@ -3,8 +3,11 @@ import { motion, AnimatePresence } from 'motion/react';
 import { HelpCircle } from 'lucide-react';
 import { useTranslation } from '../i18n';
 import { asset } from '../lib/assets';
+import { MINUTES_PER_BAMBOO, COINS_PER_MINUTE } from '../lib/bambooGarden';
 
 // ── TOUTES LES ÉTAPES PAR PAGE ──
+// A step's optional `textParams` fills the tokens of its text (rules that
+// live in code, such as the garden's, are never written into the dictionary).
 export const TOUR_STEPS = {
 
   planning: [
@@ -319,6 +322,7 @@ export const TOUR_STEPS = {
       target: 'tour-home-garden',
       titleKey: 'tour.home.s2.title',
       textKey: 'tour.home.s2.text',
+      textParams: { minutes: MINUTES_PER_BAMBOO, coins: COINS_PER_MINUTE },
       position: 'top',
       mascot: asset('soso/id%C3%A9e2.png'),
     },
@@ -570,7 +574,7 @@ export function GuidedTour({ active, step, steps, onNext, onPrev, onStop }) {
 
           {/* Texte */}
           <div style={{ fontSize: '.78rem', color: 'var(--text-secondary)', lineHeight: 1.65 }}>
-            {t(currentStep.textKey)}
+            {t(currentStep.textKey, currentStep.textParams)}
           </div>
 
           {/* Barre de progression */}

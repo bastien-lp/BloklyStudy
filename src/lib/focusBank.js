@@ -13,18 +13,21 @@
  *   groupGroves/{groupId}/{uid}  : the group grove, in the Realtime Database,
  *                              for a live group session only
  *   users/{uid}/data/reserve : bamboo (the garden), studyTime[subjId],
- *                              energy, lastStudyDay
+ *                              energy, lastStudyDay, and coins when the
+ *                              auto-harvester cut the grove — in a
+ *                              transaction, so two sessions banked at once
+ *                              can never credit the same coins twice
  *
  * XP rule: 10 XP per FULL minute focused (a 59-second session earns nothing).
  */
 
-import { doc, getDoc, updateDoc, setDoc, increment } from 'firebase/firestore';
+import { doc, getDoc, updateDoc, increment, runTransaction } from 'firebase/firestore';
 import { db } from '../firebase/config';
 import { levelFromXp } from '../data/levels';
 import { dayKey, daysBetween } from './dayKeys';
 import { syncLeaderboard } from './leaderboard';
-import { reportSaveError } from './notify';
-import { readGarden, writeGarden, addMinutes } from './bambooGarden';
+import { reportSaveError, notify } from './notify';
+import { readGarden, writeGarden, addMinutes, addMinutesWithHarvest, gardenRules, hasHarvester } from './bambooGarden';
 import { addGroveMinutes } from './groupGrove';
 
 /** XP earned for a number of focused seconds (10 XP per full minute). */
@@ -88,26 +91,46 @@ export async function bankFocusSession(uid, secs, xp, { subjId = '', mode = 'fre
     });
 
     // Publish the new standing so the daily/weekly rankings actually move.
-    await syncLeaderboard(uid, newXp, sessions, d.photoURL || '');
+    await syncLeaderboard(uid, newXp, sessions, d.photoURL || '', myPseudo);
   } catch (e) { reportSaveError(e, `${context} — main session save`); }
 
   // Reserve doc: the bamboo grove, plus energy and the per-subject totals.
   //
   // The grove is fed by EVERY session, subject or not — one grove for the
   // whole account, capped by how many bamboos are planted (lib/bambooGarden).
+  // With the auto-harvester, a grove that fills up is cut on the spot and its
+  // coins are added to the balance in the same write; without it, the
+  // minutes over capacity are lost, as they always were.
   // `studyTime` keeps being written next to it: it is the history the old
   // per-subject garden was built on, and nothing reads it as a live value any
   // more, so it stays as a record rather than being dropped.
+  //
+  // A transaction (read, compute, write as one): the balance it credits must
+  // be the one it read. The function may run again if the document changed
+  // meanwhile, so it only computes; the toast waits for the commit.
   if (mins > 0) {
     try {
       const ref = doc(db, 'users', uid, 'data', 'reserve');
-      const snap = await getDoc(ref);
-      const d = snap.exists() ? snap.data() : {};
-      const energy = Math.min(100, (d.energy ?? 50) + Math.ceil(mins / 3));
-      const grove = writeGarden(addMinutes(readGarden(d), mins, subjId));
-      const patch = { bamboo: grove, energy, lastStudyDay: today };
-      if (subjId) patch.studyTime = { ...(d.studyTime || {}), [subjId]: (d.studyTime?.[subjId] || 0) + mins };
-      await setDoc(ref, patch, { merge: true });
+      const rules = gardenRules(uid);
+      const harvested = await runTransaction(db, async tx => {
+        const snap = await tx.get(ref);
+        const d = snap.exists() ? snap.data() : {};
+        const energy = Math.min(100, (d.energy ?? 50) + Math.ceil(mins / 3));
+        const patch = { energy, lastStudyDay: today };
+        let gain = 0;
+        if (hasHarvester(d.purchasedCounts)) {
+          const run = addMinutesWithHarvest(readGarden(d), mins, subjId, rules);
+          patch.bamboo = writeGarden(run.garden);
+          gain = run.coins;
+          if (gain > 0) patch.coins = (Number(d.coins) || 0) + gain;
+        } else {
+          patch.bamboo = writeGarden(addMinutes(readGarden(d), mins, subjId, rules));
+        }
+        if (subjId) patch.studyTime = { ...(d.studyTime || {}), [subjId]: (d.studyTime?.[subjId] || 0) + mins };
+        tx.set(ref, patch, { merge: true });
+        return gain;
+      });
+      if (harvested > 0) notify('garden.autoHarvested', 'success', { params: { coins: harvested } });
     } catch (e) { reportSaveError(e, `${context} — reserve save`); }
   }
 

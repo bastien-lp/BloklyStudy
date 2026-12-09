@@ -27,7 +27,8 @@ export function subscribeToNotifications(fn) {
  * Show a message to the user.
  * @param {string} key   i18n key, e.g. 'system.saveFailed'
  * @param {'error'|'success'|'info'|'offline'} tone
- * @param {object} [extra]  optional `{ action }` for an actionable toast
+ * @param {object} [extra]  optional `{ action }` for an actionable toast,
+ *                          `{ params }` for the values of the message's tokens
  */
 export function notify(key, tone = 'info', extra) {
   subscriber?.({ key, tone, ...extra });

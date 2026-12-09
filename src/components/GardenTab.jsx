@@ -1,29 +1,35 @@
 /**
  * GardenTab — the bamboo grove screen.
  * --------------------------------------------------------------------------
- * Presentation only: it receives the grove and two callbacks, and never talks
- * to Firestore. The rules it shows come from lib/bambooGarden.js, the drawing
- * from components/GardenScene.jsx.
+ * Presentation only: it receives the grove and its callbacks, and never talks
+ * to Firestore. The rules it shows come from lib/bambooGarden.js (the
+ * account's, see gardenRules), the drawing from components/GardenScene.jsx.
  *
- * What a student reads here, in order: how much time is banked in the grove,
- * the grove itself (one plot per bamboo owned, the free plots dotted), what
- * cutting pays right now, and which subjects fed it.
+ * What a student reads here, in order: how the grove works and how to make it
+ * bigger, the auto-harvester (buy it, or see it is on), the grove itself (one
+ * plot per bamboo owned, the free plots dotted; past three bamboos, as the
+ * test accounts have, a grid of small ones), what cutting pays right now, and
+ * which subjects fed it.
  *
  * Props:
  *   garden    { pool, slots, by }
+ *   rules     the account's garden rules (default: the standard ones)
  *   species   what to draw, from the preferences (personalisation panel)
  *   subjects  the main document's subjects (names and colours of the tints)
- *   coins     current balance, to know whether a plot can be bought
+ *   coins     current balance, to know whether a plot or the harvester can
+ *             be bought
+ *   harvester whether the auto-harvester is bought
  *   onCut()   cut the whole grove
  *   onBuyPlot() buy the next bamboo
+ *   onBuyHarvester() buy the auto-harvester
  */
 
 import { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Scissors, Sprout, Plus, Lock } from 'lucide-react';
+import { Scissors, Sprout, Plus, Lock, Tractor, Check } from 'lucide-react';
 import { useTranslation } from '../i18n';
 import {
-  MINUTES_PER_BAMBOO, MAX_SLOTS, COINS_PER_MINUTE, FULL_BONUS,
+  MAX_SLOTS, COINS_PER_MINUTE, FULL_BONUS, STANDARD_RULES,
   gardenState, cutValue, contributions, nextSlotPrice,
 } from '../lib/bambooGarden';
 import { SCENE } from '../lib/gardenPalette';
@@ -48,17 +54,31 @@ function PlotSign({ children, tone = SCENE.cream }) {
   );
 }
 
-export default function GardenTab({ garden, subjects = [], coins = 0, species = 'bamboo', onCut, onBuyPlot }) {
-  const { t } = useTranslation();
+/** The button style of the buys of this screen (a bamboo, the harvester). */
+const buyButton = enabled => ({
+  display: 'inline-flex', alignItems: 'center', gap: 7, padding: '8px 14px', borderRadius: 20,
+  border: 'none', cursor: enabled ? 'pointer' : 'not-allowed', opacity: enabled ? 1 : .55,
+  background: SCENE.leafDeep, color: SCENE.cream, fontSize: '.75rem', fontWeight: 700, flexShrink: 0,
+});
+
+export default function GardenTab({
+  garden, rules = STANDARD_RULES, subjects = [], coins = 0, species = 'bamboo', harvester = false,
+  onCut, onBuyPlot, onBuyHarvester,
+}) {
+  const { t, formatNumber } = useTranslation();
   const [fx, setFx] = useState(null);           // the coins that fly off after a cut
 
-  const state = gardenState(garden.pool, garden.slots);
-  const value = cutValue(garden.pool, garden.slots);
+  const state = gardenState(garden.pool, garden.slots, rules);
+  const value = cutValue(garden.pool, garden.slots, rules);
   const fed = contributions(garden.by, subjects);
   const tints = fed.map(c => c.color).filter(Boolean);
-  const price = nextSlotPrice(garden.slots);
+  const price = nextSlotPrice(garden.slots, rules);
   const canBuy = price != null && coins >= price;
-  const freePlots = MAX_SLOTS - state.plants.length;
+  const freePlots = rules.fixedSlots ? 0 : Math.max(0, MAX_SLOTS - state.plants.length);
+  // More bamboos than the ground has room for, side by side: a grid of small ones.
+  const mini = state.plants.length > MAX_SLOTS;
+  const harvesterPrice = rules.harvesterPrice;
+  const canBuyHarvester = !harvester && coins >= harvesterPrice;
 
   function cut() {
     if (garden.pool <= 0) return;
@@ -71,38 +91,65 @@ export default function GardenTab({ garden, subjects = [], coins = 0, species = 
     <motion.div key="garden" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
       style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
 
-      {/* ── How the grove works, and how to make it bigger ── */}
+      {/* ── How the grove works, how to make it bigger, and the auto-harvester ── */}
       <div data-tour="tour-home-slots" style={{
-        display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap',
+        display: 'flex', flexDirection: 'column', gap: 12,
         padding: '11px 14px', borderRadius: 14, background: 'var(--bg-card)',
       }}>
-        <Sprout size={18} strokeWidth={2} color={SCENE.leaf} style={{ flexShrink: 0 }} />
-        <div style={{ flex: 1, minWidth: 160 }}>
-          <div style={{ fontSize: '.8rem', fontWeight: 700, color: 'var(--text-primary)' }}>
-            {t('garden.plots', { count: garden.slots })}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+          <Sprout size={18} strokeWidth={2} color={SCENE.leaf} style={{ flexShrink: 0 }} />
+          <div style={{ flex: 1, minWidth: 160 }}>
+            <div style={{ fontSize: '.8rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+              {t('garden.plots', { count: state.plants.length })}
+            </div>
+            <div style={{ fontSize: '.68rem', color: 'var(--text-muted)' }}>
+              {t('garden.howTo', { minutes: rules.minutesPerBamboo, coins: COINS_PER_MINUTE })}
+            </div>
           </div>
-          <div style={{ fontSize: '.68rem', color: 'var(--text-muted)' }}>
-            {t('garden.howTo', { minutes: MINUTES_PER_BAMBOO, coins: COINS_PER_MINUTE })}
-          </div>
+          {price != null ? (
+            <motion.button type="button" whileHover={canBuy ? { scale: 1.03 } : {}} whileTap={canBuy ? { scale: .96 } : {}}
+              onClick={() => canBuy && onBuyPlot()} disabled={!canBuy}
+              title={canBuy ? t('garden.buyPlot') : t('garden.needCoins', { count: price - coins })}
+              style={buyButton(canBuy)}>
+              <Plus size={14} strokeWidth={2.4} />
+              {t('garden.buyPlot')}
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, opacity: .92 }}>
+                · {formatNumber(price)} <CoinIcon size={13} />
+              </span>
+            </motion.button>
+          ) : (
+            <span style={{ fontSize: '.72rem', fontWeight: 700, color: SCENE.leaf }}>{t('garden.plotsMax')}</span>
+          )}
         </div>
-        {price != null ? (
-          <motion.button type="button" whileHover={canBuy ? { scale: 1.03 } : {}} whileTap={canBuy ? { scale: .96 } : {}}
-            onClick={() => canBuy && onBuyPlot()} disabled={!canBuy}
-            title={canBuy ? t('garden.buyPlot') : t('garden.needCoins', { count: price - coins })}
-            style={{
-              display: 'inline-flex', alignItems: 'center', gap: 7, padding: '8px 14px', borderRadius: 20,
-              border: 'none', cursor: canBuy ? 'pointer' : 'not-allowed', opacity: canBuy ? 1 : .55,
-              background: SCENE.leafDeep, color: SCENE.cream, fontSize: '.75rem', fontWeight: 700,
-            }}>
-            <Plus size={14} strokeWidth={2.4} />
-            {t('garden.buyPlot')}
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, opacity: .92 }}>
-              · {price} <CoinIcon size={13} />
+
+        {/* The auto-harvester: bought once, then it cuts a full grove by itself. */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+          <Tractor size={18} strokeWidth={2} color={SCENE.leaf} style={{ flexShrink: 0 }} />
+          <div style={{ flex: 1, minWidth: 160 }}>
+            <div style={{ fontSize: '.8rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+              {t('garden.harvesterName')}
+            </div>
+            <div style={{ fontSize: '.68rem', color: 'var(--text-muted)' }}>
+              {t('garden.harvesterText')}
+            </div>
+          </div>
+          {harvester ? (
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: '.72rem', fontWeight: 700, color: SCENE.leaf }}>
+              <Check size={14} strokeWidth={2.6} /> {t('garden.harvesterOn')}
             </span>
-          </motion.button>
-        ) : (
-          <span style={{ fontSize: '.72rem', fontWeight: 700, color: SCENE.leaf }}>{t('garden.plotsMax')}</span>
-        )}
+          ) : (
+            <motion.button type="button" whileHover={canBuyHarvester ? { scale: 1.03 } : {}} whileTap={canBuyHarvester ? { scale: .96 } : {}}
+              onClick={() => canBuyHarvester && onBuyHarvester?.()} disabled={!canBuyHarvester}
+              title={canBuyHarvester ? t('garden.harvesterName') : t('garden.needCoins', { count: harvesterPrice - coins })}
+              style={buyButton(canBuyHarvester)}>
+              <Plus size={14} strokeWidth={2.4} />
+              {t('garden.harvesterBuy')}
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, opacity: .92 }}>
+                · {formatNumber(harvesterPrice)} <CoinIcon size={13} />
+              </span>
+            </motion.button>
+          )}
+        </div>
       </div>
 
       {/* ── The grove ── */}
@@ -138,16 +185,36 @@ export default function GardenTab({ garden, subjects = [], coins = 0, species = 
           )}
         </AnimatePresence>
 
+        {/* Many bamboos (test accounts): a grid of small ones, each with its
+            minutes, in even rows of ten. */}
+        {mini && (
+          <div style={{
+            position: 'relative', display: 'grid', gridTemplateColumns: 'repeat(10, minmax(0, 1fr))',
+            gap: '4px 4px', alignItems: 'end',
+          }}>
+            {state.plants.map(plant => (
+              <div key={plant.index} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', minWidth: 0 }}
+                title={plant.ripe ? t('garden.ripe') : t('garden.minutesOf', { mins: plant.mins, total: rules.minutesPerBamboo })}>
+                <GardenPlant species={species} pct={plant.pct} ripe={plant.ripe} tints={tints} idle={false} />
+                <span style={{ display: 'inline-flex', height: 12, alignItems: 'center', fontSize: '.58rem', fontWeight: 800,
+                  color: plant.ripe ? SCENE.leafDeep : SCENE.bark }}>
+                  {plant.ripe ? <Check size={10} strokeWidth={3} /> : `${plant.mins}/${rules.minutesPerBamboo}`}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+
         {/* the plots, side by side on the same ground: one row that shrinks
             as a whole, never a plot dropped alone onto a second line */}
-        <div style={{
+        {!mini && <div style={{
           position: 'relative', display: 'flex', alignItems: 'flex-end', justifyContent: 'center', gap: 4,
         }}>
           {state.plants.map(plant => (
             <div key={plant.index} style={{ ...PLOT_COLUMN }}>
               <GardenPlant species={species} pct={plant.pct} ripe={plant.ripe} tints={tints} />
               <PlotSign tone={plant.ripe ? '#FFE6A8' : SCENE.cream}>
-                {plant.ripe ? t('garden.ripe') : t('garden.minutesOf', { mins: plant.mins, total: MINUTES_PER_BAMBOO })}
+                {plant.ripe ? t('garden.ripe') : t('garden.minutesOf', { mins: plant.mins, total: rules.minutesPerBamboo })}
               </PlotSign>
             </div>
           ))}
@@ -174,7 +241,7 @@ export default function GardenTab({ garden, subjects = [], coins = 0, species = 
               </div>
             );
           })}
-        </div>
+        </div>}
       </div>
 
       {/* ── Cutting ── */}

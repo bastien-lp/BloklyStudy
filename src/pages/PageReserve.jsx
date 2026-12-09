@@ -15,7 +15,10 @@ import { ROOMS, SHOP_CATALOG, itemById, dynamicPrice } from '../lib/houseCatalog
 import { SCENE } from '../lib/gardenPalette';
 import { CoinIcon } from '../components/GardenScene';
 import GardenTab from '../components/GardenTab';
-import { readGarden, writeGarden, afterCut, cutValue, nextSlotPrice, MAX_SLOTS } from '../lib/bambooGarden';
+import {
+  readGarden, writeGarden, afterCut, cutValue, nextSlotPrice, MAX_SLOTS,
+  gardenRules, hasHarvester, HARVESTER_ID,
+} from '../lib/bambooGarden';
 import { questState, claimQuest } from '../lib/dailyQuests';
 import DailyQuests from '../components/DailyQuests';
 import { useFeature } from '../lib/appConfig';
@@ -159,11 +162,14 @@ export default function PageReserve({ user, prefs }) {
     return owned - placedTotal;
   }
 
+  // This account's garden rules (lib/bambooGarden: the test accounts differ).
+  const rules = gardenRules(user?.uid);
+
   /** Cuts the whole grove: coins for the time banked, bonus for ripe bamboos. */
   async function cutGarden() {
     const garden = reserve.bamboo;
     if (!garden || garden.pool <= 0) return;
-    const gain = cutValue(garden.pool, garden.slots).coins;
+    const gain = cutValue(garden.pool, garden.slots, rules).coins;
     const next = writeGarden(afterCut(garden));
     const newCoins = (reserve.coins || 0) + gain;
 
@@ -177,7 +183,7 @@ export default function PageReserve({ user, prefs }) {
   /** Buys the next bamboo, so more time can be banked before cutting. */
   async function buyPlot() {
     const garden = reserve.bamboo;
-    const price = nextSlotPrice(garden.slots);
+    const price = nextSlotPrice(garden.slots, rules);
     if (price == null || garden.slots >= MAX_SLOTS || (reserve.coins || 0) < price) return;
     const next = writeGarden({ ...garden, slots: garden.slots + 1 });
     const newCoins = reserve.coins - price;
@@ -186,6 +192,24 @@ export default function PageReserve({ user, prefs }) {
     try {
       await setDoc(doc(db, 'users', user.uid, 'data', 'reserve'),
         { coins: newCoins, bamboo: next }, { merge: true });
+    } catch (e) { reportSaveError(e); }
+  }
+
+  /**
+   * Buys the auto-harvester, once: from then on a grove that fills up during a
+   * session is cut by itself (lib/focusBank). Recorded in the shop's own
+   * `purchasedCounts` map; it is not furniture, so the house never lists it.
+   */
+  async function buyHarvester() {
+    const price = rules.harvesterPrice;
+    if (hasHarvester(reserve.purchasedCounts) || (reserve.coins || 0) < price) return;
+    const newCoins = reserve.coins - price;
+    const newCounts = { ...reserve.purchasedCounts, [HARVESTER_ID]: 1 };
+
+    setReserve(r => ({ ...r, coins: newCoins, purchasedCounts: newCounts }));
+    try {
+      await setDoc(doc(db, 'users', user.uid, 'data', 'reserve'),
+        { coins: newCoins, purchasedCounts: newCounts }, { merge: true });
     } catch (e) { reportSaveError(e); }
   }
 
@@ -220,12 +244,12 @@ export default function PageReserve({ user, prefs }) {
     const owned = reserve.purchasedCounts[item.id] || 0;
     const price = dynamicPrice(item, owned);
     if ((reserve.coins || 0) < price) {
-      shopSay('Reviens quand tu auras récolté un peu plus de bambou.');
+      shopSay(t('garden.shopSayPoor'));
       return;
     }
-    if (price >= 120) shopSay('Une belle pièce, tu as l\'œil !');
-    else if (owned >= 2) shopSay('Encore un ? Tu aimes vraiment celui-là, dis donc.');
-    else shopSay('Et voilà, emballé c\'est pesé.');
+    if (price >= 120) shopSay(t('garden.shopSayFancy'));
+    else if (owned >= 2) shopSay(t('garden.shopSayAgain'));
+    else shopSay(t('garden.shopSayDone'));
     const newCoins = reserve.coins - price;
     const newCounts = { ...reserve.purchasedCounts, [item.id]: owned + 1 };
     setReserve(r => ({ ...r, coins: newCoins, purchasedCounts: newCounts }));
@@ -378,8 +402,9 @@ export default function PageReserve({ user, prefs }) {
               <DailyQuests state={questState(main || {}, reserve, user.uid, questDay)}
                 onClaim={claimDailyQuest} busyId={claiming} />
             )}
-            <GardenTab garden={reserve.bamboo} subjects={subjects} coins={reserve.coins}
-              species={prefs?.plantId} onCut={cutGarden} onBuyPlot={buyPlot} />
+            <GardenTab garden={reserve.bamboo} rules={rules} subjects={subjects} coins={reserve.coins}
+              species={prefs?.plantId} harvester={hasHarvester(reserve.purchasedCounts)}
+              onCut={cutGarden} onBuyPlot={buyPlot} onBuyHarvester={buyHarvester} />
           </motion.div>
         )}
 

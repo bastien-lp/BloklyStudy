@@ -71,12 +71,15 @@ export function windowedXp(sessions = []) {
  * @param {number} totalXp   all-time XP, from `main.xp`
  * @param {Array}  sessions  `main.sessions` (the app keeps the last 30)
  * @param {string} [photoURL] the account picture, if it is a link
+ * @param {string} [pseudo]   the account's published name (main.profile.pseudo),
+ *                            carried along so the ranking always has one
+ *                            (lib/publicName); left out when empty
  */
-export async function syncLeaderboard(uid, totalXp, sessions, photoURL = '') {
+export async function syncLeaderboard(uid, totalXp, sessions, photoURL = '', pseudo = '') {
   if (!uid) return;
   const { xpToday, xpThisWeek, todayKey, weekKey: wk } = windowedXp(sessions);
   try {
-    // merge: the document also carries `pseudo` and `hidden`, owned elsewhere.
+    // merge: the document also carries `hidden`, owned by the profile page.
     await setDoc(doc(db, 'leaderboard', uid), {
       xp: Number(totalXp) || 0,
       xpToday,
@@ -85,6 +88,7 @@ export async function syncLeaderboard(uid, totalXp, sessions, photoURL = '') {
       weekKey: wk,
       updatedAt: new Date().toISOString(),
       ...(publicPhoto(photoURL) ? { photoURL: publicPhoto(photoURL) } : {}),
+      ...(String(pseudo || '').trim() ? { pseudo: String(pseudo).trim().slice(0, 40) } : {}),
     }, { merge: true });
   } catch (e) {
     reportSaveError(e, 'leaderboard sync');

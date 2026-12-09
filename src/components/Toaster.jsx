@@ -38,12 +38,12 @@ export default function Toaster() {
     if (timer) { clearTimeout(timer); timers.current.delete(id); }
   }, []);
 
-  const push = useCallback(({ key, tone, action }) => {
+  const push = useCallback(({ key, tone, action, params }) => {
     const id = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     setToasts(list => {
       // Same message already on screen? Keep the first instead of stacking.
       if (list.some(item => item.key === key)) return list;
-      return [...list, { id, key, tone, action }].slice(-MAX_VISIBLE);
+      return [...list, { id, key, tone, action, params }].slice(-MAX_VISIBLE);
     });
     // A toast offering an action stays until the user deals with it.
     if (!action) timers.current.set(id, setTimeout(() => dismiss(id), DISMISS_MS));
@@ -100,7 +100,7 @@ export default function Toaster() {
                 boxShadow: `0 0 0 1px ${color}55, 0 12px 32px -12px rgba(0,0,0,.7)` }}>
               <Icon size={17} strokeWidth={2.2} color={color} style={{ flexShrink: 0, marginTop: 1 }} />
               <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 8 }}>
-                <span style={{ fontSize: '.79rem', lineHeight: 1.45 }}>{t(toast.key)}</span>
+                <span style={{ fontSize: '.79rem', lineHeight: 1.45 }}>{t(toast.key, toast.params)}</span>
                 {toast.action && (
                   <button onClick={() => { toast.action.run(); dismiss(toast.id); }}
                     style={{ alignSelf: 'flex-start', display: 'inline-flex', alignItems: 'center', gap: 5,

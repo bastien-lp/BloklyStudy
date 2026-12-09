@@ -3,6 +3,9 @@
  * Rendered pre-login from LandingPage (inside the LanguageProvider, so the
  * language follows the persisted preference).
  *
+ * An e-mail sign-up publishes the pseudo typed here as the name other
+ * students see (lib/publicName), as soon as the account exists.
+ *
  * Props: { onBack, defaultTab }  // defaultTab: 'login' | 'signup'
  */
 
@@ -17,6 +20,7 @@ import {
 } from 'firebase/auth';
 import { auth } from '../firebase/config';
 import { useTranslation } from '../i18n';
+import { publishPublicName } from '../lib/publicName';
 
 // Firebase error code → i18n key.
 const ERR_KEYS = {
@@ -59,6 +63,8 @@ export default function AuthPage({ onBack, defaultTab = 'login' }) {
     try {
       const cred = await createUserWithEmailAndPassword(auth, email, pass);
       await updateProfile(cred.user, { displayName: pseudo.trim() });
+      // The app may already have read the new account without its name: publish it now.
+      await publishPublicName(cred.user.uid, pseudo.trim());
     } catch (e) { setErr(firebaseErr(e.code)); }
     setLoading(false);
   }

@@ -32,6 +32,7 @@ import { GroupSessionEngine } from '../components/GroupSessionEngine';
 import { ChronoStack } from '../components/ChronoStack';
 import { reportSaveError } from '../lib/notify';
 import { resolveOwnPhoto, adoptAccountPhoto } from '../lib/profilePhoto';
+import { adoptPublicName } from '../lib/publicName';
 import { visibleTabs, featureOfTab, isEnabled } from '../lib/features';
 import { startPresence, clearPresence } from '../lib/presence';
 import { isAdmin, ADMIN_UIDS } from '../lib/admin';
@@ -696,6 +697,9 @@ export default function AppPage({ user, prefs, setPrefs, setUserXp, devUnlocked,
         // First sign-in with a Google account: store its picture once, so the
         // groups, the friends list and the profile card show it as well.
         adoptAccountPhoto(user.uid, d, user).catch(() => {});
+        // The name others see: published wherever it is still missing
+        // (without it, other students saw this account as "Anonyme").
+        adoptPublicName(user, d).catch(() => {});
         setShowOnline(d.profile?.privacy?.online !== false);
         setMainDoc(d);
 
