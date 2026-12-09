@@ -2,8 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   Sprout, Store, Home, Check, TrendingUp,
-  ChevronLeft, ChevronRight, Lock, Unlock, RotateCw, Plus, Minus,
-  ArrowUp, ArrowDown, Trash2, X,
+  ChevronLeft, ChevronRight, Lock, Plus, X,
 } from 'lucide-react';
 import { doc, onSnapshot, setDoc } from 'firebase/firestore';
 import { db } from '../firebase/config';
@@ -15,6 +14,7 @@ import { ROOMS, SHOP_CATALOG, itemById, dynamicPrice } from '../lib/houseCatalog
 import { SCENE } from '../lib/gardenPalette';
 import { CoinIcon } from '../components/GardenScene';
 import GardenTab from '../components/GardenTab';
+import RoomSelection from '../components/RoomSelection';
 import {
   readGarden, writeGarden, afterCut, cutValue, nextSlotPrice, MAX_SLOTS,
   gardenRules, hasHarvester, HARVESTER_ID,
@@ -63,23 +63,21 @@ export default function PageReserve({ user, prefs }) {
   const [tab, setTab] = useState('garden');
   const [activeRoomId, setActiveRoomId] = useState(null); // null = vue plan
   const [addPickerOpen, setAddPickerOpen] = useState(false);
+  // The selected object of the room (a tap selects it): framed with its
+  // handles and its bubble (components/RoomSelection).
   const [selectedUid, setSelectedUid] = useState(null);
-  const [userXp, setUserXp] = useState(0); // objet sélectionné (double-tap)
+  // While a handle is dragged: { uid, patch } previewed on that object, saved at the end.
+  const [preview, setPreview] = useState(null);
+  // The object being dragged across the room: its handles step aside meanwhile.
+  const [draggingUid, setDraggingUid] = useState(null);
+  const [userXp, setUserXp] = useState(0);
   const roomRef = useRef(null);
-  const lastTapRef = useRef({ uid: null, time: 0 });
   // The old garden is converted once; without this a second snapshot
   // arriving before the write lands would convert it all over again.
   const migratedRef = useRef(false);
 
-  // Détecte un double-tap manuellement (Motion intercepte onDoubleClick)
   function handleTap(uid) {
-    const now = Date.now();
-    if (lastTapRef.current.uid === uid && now - lastTapRef.current.time < 350) {
-      setSelectedUid(uid);
-      lastTapRef.current = { uid: null, time: 0 };
-    } else {
-      lastTapRef.current = { uid, time: now };
-    }
+    setSelectedUid(uid);
   }
   const [roomSize, setRoomSize] = useState({ w: 0, h: 0 });
 
@@ -101,7 +99,9 @@ export default function PageReserve({ user, prefs }) {
       window.removeEventListener('resize', measure);
       window.removeEventListener('orientationchange', measure);
     };
-  }, [tab]);
+    // The room only exists once one is opened: measure it then too, so a
+    // rotation (which may resize it) is followed.
+  }, [tab, activeRoomId]);
   const [loading, setLoading] = useState(true);
   const [shopCat, setShopCat] = useState('Tout');
   const [buyFx, setBuyFx] = useState(null);
@@ -267,6 +267,26 @@ export default function PageReserve({ user, prefs }) {
     return (reserve.rooms || {})[activeRoomId]?.placedItems || [];
   }
 
+  /** A placed object with the value of a handle being dragged on it, if any. */
+  function withPreview(p) {
+    return preview?.uid === p.uid ? { ...p, ...preview.patch } : p;
+  }
+
+  /** The object's square in the room, px: its side and its top-left corner. */
+  function objectBox(p, item) {
+    // Le sol commence vers 68% de la hauteur. Au-dessus (mur) = taille fixe.
+    // En dessous (sol) = agrandissement selon la profondeur.
+    const FLOOR_START = 68;
+    const sizePct = p.y <= FLOOR_START
+      ? 16  // sur le mur : taille constante
+      : 16 + ((p.y - FLOOR_START) / (100 - FLOOR_START)) * 10; // sur le sol : 16 → 26
+    const userScale = p.scale ?? 1;
+    const baseSize = item.size ?? 1;  // taille propre à l'objet
+    const sizePx = (sizePct / 100) * roomSize.w * userScale * baseSize;  // en pixels
+    // position en pixels (coin haut-gauche, l'objet étant centré sur x / y)
+    return { sizePx, px: (p.x / 100) * roomSize.w - sizePx / 2, py: (p.y / 100) * roomSize.h - sizePx / 2 };
+  }
+
   function persistPlaced(list) {
     if (!activeRoomId) return;
     const newRooms = { ...reserve.rooms, [activeRoomId]: { placedItems: list } };
@@ -348,6 +368,15 @@ export default function PageReserve({ user, prefs }) {
           .shop-grid { grid-template-columns: repeat(2, 1fr) !important; }
           .rooms-grid { gap: 10px !important; }
           .reserve-tabs button { padding: 7px 11px !important; font-size: .76rem !important; }
+        }
+        /* A room being furnished, on a wide landscape screen (a tablet turned
+           sideways, a computer): sized to the screen's height, so the whole
+           room stays in view while an object is adjusted. 170px: the app's
+           top bars, the room's own top bar and a margin. */
+        @media (orientation: landscape) and (min-width: 900px) {
+          .room-canvas {
+            width: min(100%, clamp(320px, calc((100dvh - var(--dock-h) - 170px) * 4 / 3), 760px)) !important;
+          }
         }
       `}</style>
 
@@ -685,7 +714,7 @@ export default function PageReserve({ user, prefs }) {
             </div>
 
             {/* La pièce */}
-            <div ref={el => {
+            <div className="room-canvas" ref={el => {
                 roomRef.current = el;
                 if (el) {
                   const r = el.getBoundingClientRect();
@@ -705,24 +734,13 @@ export default function PageReserve({ user, prefs }) {
               userSelect: 'none', WebkitUserSelect: 'none' }}>
 
               {/* Objets placés — positionnés 100% par Motion (x/y en pixels) */}
-              {roomSize.w > 0 && [...placedItems].sort((a, b) => a.y - b.y).map(p => {
+              {roomSize.w > 0 && [...placedItems].sort((a, b) => a.y - b.y).map(placed => {
+                const p = withPreview(placed);
                 const item = itemById(p.itemId);
                 if (!item) return null;
-                // Le sol commence vers 68% de la hauteur. Au-dessus (mur) = taille fixe.
-                // En dessous (sol) = agrandissement selon la profondeur.
-                const FLOOR_START = 68;
-                const sizePct = p.y <= FLOOR_START
-                  ? 16  // sur le mur : taille constante
-                  : 16 + ((p.y - FLOOR_START) / (100 - FLOOR_START)) * 10; // sur le sol : 16 → 26
-                const userScale = p.scale ?? 1;
-                const baseSize = item.size ?? 1;  // taille propre à l'objet
-                const sizePx = (sizePct / 100) * roomSize.w * userScale * baseSize;  // en pixels
-                // position initiale en pixels (centre de l'objet)
-                const px = (p.x / 100) * roomSize.w - sizePx / 2;
-                const py = (p.y / 100) * roomSize.h - sizePx / 2;
+                const { sizePx, px, py } = objectBox(p, item);
                 // ordre : manuel (z) si défini, sinon automatique par la hauteur
                 const zOrder = p.z != null ? 200 + p.z : Math.round(p.y);
-                const isSelected = selectedUid === p.uid;
                 return (
                   <motion.div key={p.uid}
                     drag={!p.locked} dragMomentum={false} dragElastic={0}
@@ -731,7 +749,9 @@ export default function PageReserve({ user, prefs }) {
                     animate={{ x: px, y: py }}
                     transition={{ type: false }}
                     onTap={() => handleTap(p.uid)}
+                    onDragStart={() => { setSelectedUid(p.uid); setDraggingUid(p.uid); }}
                     onDragEnd={(e, info) => {
+                      setDraggingUid(null);
                       const finalPx = px + info.offset.x + sizePx / 2;
                       const finalPy = py + info.offset.y + sizePx / 2;
                       const nx = (finalPx / roomSize.w) * 100;
@@ -744,10 +764,7 @@ export default function PageReserve({ user, prefs }) {
                       display: 'flex', alignItems: 'center', justifyContent: 'center',
                       cursor: p.locked ? 'default' : 'grab', touchAction: 'none', zIndex: zOrder,
                       borderRadius: 12,
-                      outline: isSelected ? '2px solid var(--accent)' : 'none', outlineOffset: 4,
-                      filter: isSelected
-                        ? `drop-shadow(0 0 10px var(--accent-glow)) drop-shadow(0 5px 8px rgba(0,0,0,.4))`
-                        : 'drop-shadow(0 3px 3px rgba(0,0,0,.28))' }}>
+                      filter: 'drop-shadow(0 3px 3px rgba(0,0,0,.28))' }}>
                     <div style={{ pointerEvents: 'none', width: '100%', height: '100%',
                       transform: `rotate(${p.rot || 0}deg)`,
                       display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
@@ -771,6 +788,29 @@ export default function PageReserve({ user, prefs }) {
                   </span>
                 </div>
               )}
+
+              {/* The selected object: its frame, its handles and its bubble (out of the way while it is dragged) */}
+              {roomSize.w > 0 && draggingUid !== selectedUid && (() => {
+                const placed = placedItems.find(o => o.uid === selectedUid);
+                const item = placed && itemById(placed.itemId);
+                if (!item) return null;
+                const p = withPreview(placed);
+                const { sizePx, px, py } = objectBox(p, item);
+                // A handle being dragged previews its value; its last one is saved.
+                const change = key => (value, done) => {
+                  if (done) { setPreview(null); updateObject(p.uid, { [key]: value }); }
+                  else setPreview({ uid: p.uid, patch: { [key]: value } });
+                };
+                return (
+                  <RoomSelection key={p.uid} box={{ x: px, y: py, size: sizePx }}
+                    roomW={roomSize.w} roomH={roomSize.h} roomRef={roomRef}
+                    rot={p.rot || 0} scale={p.scale ?? 1} locked={!!p.locked}
+                    onRotate={change('rot')} onScale={change('scale')}
+                    onFront={() => bringFront(p.uid)} onBack={() => sendBack(p.uid)}
+                    onToggleLock={() => updateObject(p.uid, { locked: !p.locked })}
+                    onRemove={() => { removeObject(p.uid); setSelectedUid(null); }} />
+                );
+              })()}
             </div>
 
             {/* Ajouter un objet */}
@@ -783,82 +823,9 @@ export default function PageReserve({ user, prefs }) {
               <Plus size={16} strokeWidth={2.6} />
               Ajouter un objet
             </motion.button>
-
-            {/* Réglages de l'objet sélectionné — sous la pièce, pour ne pas la faire sauter */}
-            <AnimatePresence>
-              {selectedUid ? (() => {
-                const sel = placedItems.find(p => p.uid === selectedUid);
-                if (!sel) return null;
-                const selItem = itemById(sel.itemId);
-                /** Un bouton d'action du panneau : icône au-dessus, libellé en dessous. */
-                const action = (label, Icon, onClick, tone) => (
-                  <motion.button key={label} whileTap={{ scale: .92 }} onClick={onClick}
-                    style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4,
-                      padding: '9px 4px', borderRadius: 12, cursor: 'pointer', minWidth: 52, flex: 1,
-                      border: 'none', transition: 'background .15s',
-                      background: tone ? tone.bg : 'var(--bg-card-hover)',
-                      color: tone ? tone.color : 'var(--text-secondary)' }}>
-                    <Icon size={17} strokeWidth={2.1} />
-                    <span style={{ fontSize: '.58rem', fontWeight: 600 }}>{label}</span>
-                  </motion.button>
-                );
-                return (
-                  <motion.div key="editor"
-                    initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 10 }}
-                    transition={{ duration: .22, ease: 'easeOut' }}
-                    style={{ background: 'var(--bg-card)', borderRadius: 18, padding: 14,
-                      display: 'flex', flexDirection: 'column', gap: 10,
-                      boxShadow: '0 0 0 1px var(--accent-subtle), 0 10px 26px -20px rgba(0,0,0,.8)' }}>
-                    {/* En-tête : aperçu de l'objet et son état */}
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 11 }}>
-                      <div style={{ width: 46, height: 46, borderRadius: 12, flexShrink: 0, padding: 5,
-                        display: 'flex', alignItems: 'center', justifyContent: 'center',
-                        background: 'radial-gradient(120% 90% at 50% 0%, var(--accent-subtle) 0%, transparent 70%), var(--bg-input)' }}>
-                        {selItem?.image
-                          ? <img src={selItem.image} alt="" style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
-                          : <span style={{ fontSize: '1.6rem' }}>{selItem?.emoji}</span>}
-                      </div>
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ fontSize: '.86rem', fontWeight: 800, color: 'var(--text-primary)' }}>
-                          {selItem?.name || 'Objet'}
-                        </div>
-                        <div style={{ fontSize: '.66rem', color: 'var(--text-muted)' }}>
-                          Taille {Math.round((sel.scale || 1) * 100)} % · {sel.rot || 0}°{sel.locked ? ' · fixé' : ''}
-                        </div>
-                      </div>
-                      <motion.button whileTap={{ scale: .9 }} onClick={() => setSelectedUid(null)}
-                        aria-label={t('a11y.closeSettings')}
-                        style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-                          width: 30, height: 30, borderRadius: '50%', border: 'none', flexShrink: 0,
-                          background: 'var(--bg-card-hover)', color: 'var(--text-muted)', cursor: 'pointer' }}>
-                        <X size={15} strokeWidth={2.4} />
-                      </motion.button>
-                    </div>
-                    {/* Placement */}
-                    <div style={{ display: 'flex', gap: 6 }}>
-                      {action('Tourner', RotateCw, () => updateObject(selectedUid, { rot: ((sel.rot || 0) + 15) % 360 }))}
-                      {action('Agrandir', Plus, () => updateObject(selectedUid, { scale: Math.min(2.5, (sel.scale || 1) + 0.15) }))}
-                      {action('Réduire', Minus, () => updateObject(selectedUid, { scale: Math.max(0.4, (sel.scale || 1) - 0.15) }))}
-                      {action('Devant', ArrowUp, () => bringFront(selectedUid))}
-                      {action('Derrière', ArrowDown, () => sendBack(selectedUid))}
-                    </div>
-                    {/* Verrouillage et retrait */}
-                    <div style={{ display: 'flex', gap: 6 }}>
-                      {action(sel.locked ? 'Libérer' : 'Fixer', sel.locked ? Lock : Unlock,
-                        () => updateObject(selectedUid, { locked: !sel.locked }),
-                        sel.locked ? { bg: 'rgba(216,162,60,.14)', color: '#D8A23C' } : null)}
-                      {action('Retirer', Trash2, () => { removeObject(selectedUid); setSelectedUid(null); },
-                        { bg: 'rgba(231,76,60,.12)', color: 'var(--danger)' })}
-                    </div>
-                  </motion.div>
-                );
-              })() : (
-                <motion.p key="hint" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-                  style={{ margin: 0, textAlign: 'center', fontSize: '.7rem', color: 'var(--text-muted)' }}>
-                  Glisse un objet pour le déplacer · double-clic pour le régler
-                </motion.p>
-              )}
-            </AnimatePresence>
+            <p style={{ margin: 0, textAlign: 'center', fontSize: '.7rem', color: 'var(--text-muted)' }}>
+              {t('house.editHint')}
+            </p>
             </>);
           })()}
           </motion.div>
