@@ -16,12 +16,22 @@
  * token does nothing: two flights started a few frames apart (the toolbar
  * mounting changes the framing) can never leave a frozen camera or a stale
  * `settled` behind.
+ *
+ * SHARPNESS: while the camera moves, the world layer (`layerRef`) carries
+ * the class `is-moving` (will-change: transform in home.css), so the
+ * browser slides one picture of it instead of repainting the scene at every
+ * frame; REST_MS after the last move the class goes, and the browser paints
+ * the scene again at the zoom it stopped on. Kept on, will-change would keep
+ * the picture taken at the first zoom, and a room seen up close would be a
+ * blurred enlargement of the whole-house view.
  */
 
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMotionValue, useTransform } from 'motion/react';
 
 const FLY_MS = 850;
+/** How long the camera stays still before the scene is painted again at its zoom. */
+const REST_MS = 220;
 /** Critically damped spring from 0 to 1, reaching 0.995 at t = 1, exactly 1 after. */
 const SPRING_W = 7.43;
 const springEase = t => (t >= 1 ? 1 : 1 - (1 + SPRING_W * t) * Math.exp(-SPRING_W * t));
@@ -51,11 +61,20 @@ export default function useCamera() {
   const invK = useTransform(k, v => 1 / v);
   const [settled, setSettled] = useState(null);
   const token = useRef(0);
+  const layerRef = useRef(null);
+  const restTimer = useRef(null);
+  useEffect(() => () => clearTimeout(restTimer.current), []);
 
   const api = useMemo(() => {
     const current = () => ({ x: x.get(), y: y.get(), k: k.get() });
     const stop = () => { token.current += 1; };
-    const set = c => { x.set(c.x); y.set(c.y); k.set(c.k); };
+    // The layer slides as one picture while it moves (see SHARPNESS above).
+    const moving = () => {
+      layerRef.current?.classList.add('is-moving');
+      clearTimeout(restTimer.current);
+      restTimer.current = setTimeout(() => layerRef.current?.classList.remove('is-moving'), REST_MS);
+    };
+    const set = c => { moving(); x.set(c.x); y.set(c.y); k.set(c.k); };
     // Settling is announced on the next frame (never synchronously from an
     // effect), and only if nothing moved the camera in between.
     const announce = (c, id) => requestAnimationFrame(() => { if (token.current === id) setSettled(c); });
@@ -95,5 +114,5 @@ export default function useCamera() {
     };
   }, [x, y, k]);
 
-  return { mv: { x, y, k, invK }, settled, api };
+  return { mv: { x, y, k, invK }, settled, api, layerRef };
 }

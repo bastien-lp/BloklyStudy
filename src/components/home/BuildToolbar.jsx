@@ -2,9 +2,9 @@
  * BuildToolbar — the "Construire" toolbar of the whole-house view.
  * --------------------------------------------------------------------------
  * Four tabs:
- *   - Rooms: the room tapped in the scene (its name, enlarge it one size,
- *     change its kind, take it down), or the "+" slot tapped (buy a new room
- *     there). With
+ *   - Rooms: the room tapped in the scene (its size and floor — rooms carry
+ *     no name —, enlarge it one size, take it down), or the "+" slot tapped
+ *     (buy a new room there). With
  *     nothing tapped, one button per floor that has room for another room
  *     arms the same purchase as its "+" — easier than a small target on a
  *     phone, and reachable from the keyboard;
@@ -17,21 +17,19 @@
  * The slots themselves are drawn in the scene by HomeView.
  *
  * Presentation only. Props:
- *   house, labels (id → name), coins
+ *   house, coins
  *   selectedId        the room selected in the scene, or null
  *   slot              the "+" slot armed in the scene { type, floor } or null
  *   onPickSlot(slot), onCancelSlot()
  *   onAddRoom(floor), onAddFloor(), onAddTerrace(floor)
- *   onEnlarge(id), onKind(id, kind), onRemove(id)
+ *   onEnlarge(id), onRemove(id)
  *   onExterior(patch), onBuyExterior(group, id), onPreviewExterior(patch | null)
  */
 
 import { useState } from 'react';
 import { Check, X, Maximize2, Layers, Plus, Trash2 } from 'lucide-react';
 import { useTranslation } from '../../i18n';
-import {
-  OPTION_GROUPS, KINDS,
-} from '../../lib/house/materials';
+import { OPTION_GROUPS } from '../../lib/house/materials';
 import {
   ownsOption, moduleById, canEnlarge, nextWidth, canAddFloor, canAddModule, floorsOf, terraceFloors, MAX_FLOORS,
   removeBlock,
@@ -75,7 +73,7 @@ function BuyStep({ label, price, coins, onBuy, icon: Icon = Plus, armed: armedPr
  * Taking a room down: first tap asks (and says what happens to its furniture),
  * second tap removes. When the house's rules forbid it, says why instead.
  */
-function RemoveStep({ house, id, name, onRemove }) {
+function RemoveStep({ house, id, onRemove }) {
   const { t } = useTranslation();
   const [armed, setArmed] = useState(false);
   const block = removeBlock(house, id);
@@ -90,7 +88,7 @@ function RemoveStep({ house, id, name, onRemove }) {
   }
   return (
     <span className="hv-row hv-row-wrap" role="status">
-      <span className="hv-text hv-grow">{t('homeScene.removeAsk', { name })}</span>
+      <span className="hv-text hv-grow">{t('homeScene.removeAsk')}</span>
       <button type="button" className="hv-btn hv-btn-quiet" aria-label={t('common.cancel')} onClick={() => setArmed(false)}>
         <X size={15} strokeWidth={2.4} aria-hidden="true" />
       </button>
@@ -105,8 +103,8 @@ function RemoveStep({ house, id, name, onRemove }) {
 const TABS = ['rooms', 'floors', 'roof', 'facade'];
 
 export default function BuildToolbar({
-  house, labels, coins, selectedId, slot, onPickSlot, onCancelSlot,
-  onAddRoom, onAddFloor, onAddTerrace, onEnlarge, onKind, onRemove,
+  house, coins, selectedId, slot, onPickSlot, onCancelSlot,
+  onAddRoom, onAddFloor, onAddTerrace, onEnlarge, onRemove,
   onExterior, onBuyExterior, onPreviewExterior,
 }) {
   const { t } = useTranslation();
@@ -145,7 +143,7 @@ export default function BuildToolbar({
         <>
           <div className="hv-row hv-row-wrap">
             <span className="hv-grow">
-              <span className="hv-strong">{labels[selected.id]}</span>
+              <span className="hv-strong">{t(selected.terrace ? 'homeScene.terraceWord' : 'homeScene.roomWord')}</span>
               <span className="hv-text"> · {t(`homeScene.width.${selected.width}`)} · {floorLabel(selected.floor, t)}</span>
             </span>
             {to && canEnlarge(house, selected.id) ? (
@@ -156,18 +154,8 @@ export default function BuildToolbar({
               <span className="hv-text">{to ? t('homeScene.noRoomToGrow') : t('homeScene.largest')}</span>
             )}
           </div>
-          {!selected.terrace && (
-            <div className="hv-chips" role="group" aria-label={t('homeScene.group.kind')}>
-              {KINDS.map(k => (
-                <button key={k} type="button" className="hv-chip" aria-pressed={selected.kind === k}
-                  onClick={() => selected.kind !== k && onKind(selected.id, k)}>
-                  {t(`homeScene.kind.${k}`)}
-                </button>
-              ))}
-            </div>
-          )}
           <div className="hv-row hv-row-wrap">
-            <RemoveStep key={selected.id} house={house} id={selected.id} name={labels[selected.id]}
+            <RemoveStep key={selected.id} house={house} id={selected.id}
               onRemove={() => onRemove(selected.id)} />
           </div>
         </>

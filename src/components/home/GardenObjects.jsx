@@ -1,37 +1,60 @@
 /**
- * GardenObjects — what stands in the garden: the bamboo and the objects and
- * trees a student placed.
+ * GardenObjects — what stands outdoors: the objects and trees a student
+ * placed, and the bamboo.
  * --------------------------------------------------------------------------
- * HTML in the scene's world layer, over the garden's ground band, so the
- * objects stack by depth (further back = drawn first) and can be dragged.
- * Each object is its painted picture (materials.js, GARDEN_ITEM_SPECS); at
- * night a veil of the night's blue cut to the picture's shape (a CSS mask of
- * the same picture) darkens it like the rest of the outdoors, and the lights
- * glow (LightingLayer).
+ * HTML in the scene's world layer, positioned in world units, so the objects
+ * stack by depth (further back = drawn first) and can be dragged. The layer
+ * is its own stacking context (`isolation`): that depth order stays inside
+ * it, so the scene's layers keep theirs — a terrace's glass railing, drawn
+ * after the objects standing on the terrace, stays in front of them. The
+ * scene draws it twice (HouseScene): once for the objects standing on a
+ * terrace, before the railings, and once for the ground and the flat roofs,
+ * above the house, with the bamboo — an object on the front strip stands in
+ * front of the house.
  *
- * Positions: x / y in % of the band (lib/house/houseModel.js, GardenItem);
- * `band` gives the band in world units. Every object has one size wherever it
- * stands (no growth towards the front) and stays whole inside the garden
- * (gardenItemSpot). An object hung on the fence (a wall fountain, a wall
- * lantern) sits half-way up it and only slides along it. While `editable`
- * (the garden's Decor tab), an object follows the finger, within the garden,
- * and is saved when released; a tap selects it. The bamboo never moves.
+ * Each object is its picture: a garden object or tree at its garden size,
+ * any other shop item at the house's scale (lib/house/outdoor.js), resized
+ * by its `scale` and turned by its `rot` (the handles, like furniture); a
+ * shop item's width is known once its picture has loaded, and the layer
+ * draws again then. A pet is its animated sprite (PetSprite), always alive,
+ * wandering around its spot (gardenRoam) and never turned. Where an object
+ * is drawn is lib/house/gardenPlace.js: anywhere along the ground, in front
+ * of the house where the house stands, hung on the fence, on a terrace or
+ * on a flat roof. With `veil`, a veil of the night's blue cut to the
+ * picture's shape (a CSS mask of the same picture) darkens it like the rest
+ * of the outdoors; the lights glow (LightingLayer).
  *
- * Props: { band, bamboo, items, fence, editable, selectedUid, night,
- *          onSelect(uid), onMove(uid, x, y), plant (the BambooStalk element) }
+ * While `editable` (the garden in Décorer), an object follows the finger
+ * anywhere in the scene — onto a terrace or a roof too — and is saved when
+ * released (the spot it is drawn at); a tap selects it (the page draws its
+ * handles). A pet is caught by its sprite: a tap stops it where it is and
+ * keeps that spot. The bamboo never moves. The object being dragged stays in
+ * the layer it started in until it is dropped.
+ *
+ * Props: { layout, items, fence, veil, plant (the BambooStalk element, or
+ *          null), editable, selectedUid, preview ({ uid, patch } a handle
+ *          being moved), night, onSelect(uid), onMove(uid, { x, y, on }),
+ *          onDragChange(uid | null), children (drawn among the objects, by
+ *          depth: the harvesting panda) }
  */
 
-import { memo, useRef, useState } from 'react';
-import { GARDEN_ITEM_SIZE, GARDEN_ITEM_SPECS, gardenItemSpot } from '../../lib/house/materials';
+import { memo, useCallback, useRef, useState } from 'react';
+import { gardenItemPlace, gardenSpotAt, gardenRoam } from '../../lib/house/gardenPlace';
+import { outdoorSpec } from '../../lib/house/outdoor';
+import { learnPicture, pictureInfo } from '../../lib/house/furniture';
 import { NIGHT_INK, NIGHT_MIX } from '../../lib/house/dayLight';
+import { PET_ATLASES } from '../../lib/house/pets';
+import PetSprite from './PetSprite';
 
 /** A garden object's picture, darkened at night by a veil cut to its own shape. */
-function Picture({ src, night }) {
-  const veil = night * NIGHT_MIX;
+function Picture({ src, night, hidden = false, onLearn }) {
+  const veil = hidden ? 0 : night * NIGHT_MIX;
   return (
     <>
       <img src={src} alt="" draggable={false} decoding="async"
-        style={{ width: '100%', height: '100%', display: 'block', userSelect: 'none', WebkitUserSelect: 'none', pointerEvents: 'none' }} />
+        onLoad={e => { if (!pictureInfo(src) && learnPicture(src, e.currentTarget)) onLearn?.(); }}
+        style={{ width: '100%', height: '100%', display: 'block', userSelect: 'none', WebkitUserSelect: 'none', pointerEvents: 'none',
+          visibility: hidden ? 'hidden' : 'visible' }} />
       {veil > 0 && (
         <span aria-hidden="true" style={{
           position: 'absolute', inset: 0, background: NIGHT_INK, opacity: veil, pointerEvents: 'none',
@@ -43,17 +66,44 @@ function Picture({ src, night }) {
   );
 }
 
-function GardenObjects({ band, bamboo, items, fence = 'none', editable, selectedUid, night, onSelect, onMove, plant }) {
-  const [drag, setDrag] = useState(null);   // { uid, x, y } while an object is dragged
-  const start = useRef(null);
+/** A living pet on its feet, wandering around its spot (world units → atlas pixels). */
+function OutdoorPet({ pet, at, roam, veil, paused, hit, onTrack }) {
+  const atlas = PET_ATLASES[pet];
+  const unit = at.h / atlas.stand;
+  const track = useCallback(get => onTrack?.(() => get() * unit), [onTrack, unit]);
+  return (
+    <div style={{ position: 'absolute', left: '50%', top: '100%', width: 0, height: 0 }}>
+      <PetSprite pet={pet} k={`${unit}px`} roam={[roam[0] / unit, roam[1] / unit]}
+        veil={veil} paused={paused} hit={hit} track={track} />
+    </div>
+  );
+}
 
-  function down(e, item) {
+function GardenObjects({
+  layout, items, fence = 'none', veil = true, plant = null, editable, selectedUid, preview = null, night,
+  onSelect, onMove, onDragChange, children = null,
+}) {
+  const [drag, setDrag] = useState(null);   // { uid, x, y, on } the stored spot while an object is dragged
+  // bumped when a shop item's picture is first known: its width is drawn from it
+  const [, setLearnt] = useState(0);
+  const learnt = () => setLearnt(n => n + 1);
+  const start = useRef(null);
+  const boxRef = useRef(null);
+  // where each pet is now: uid → () => world units from its spot
+  const pets = useRef(new Map());
+  const onTrack = useCallback((uid, get) => pets.current.set(uid, get), []);
+  const { world } = layout;
+
+  function down(e, item, at) {
     if (!editable) return;
     e.stopPropagation();
     e.currentTarget.setPointerCapture?.(e.pointerId);
-    const rect = e.currentTarget.parentElement.getBoundingClientRect();
-    const at = gardenItemSpot(item, band, fence);
-    start.current = { uid: item.uid, kind: item.kind, px: e.clientX, py: e.clientY, x: at.x, y: at.y, rect, moved: false };
+    // screen pixels per world unit, from the layer's drawn width
+    const k = boxRef.current.getBoundingClientRect().width / world.w;
+    // a pet is caught where it has walked to
+    const away = outdoorSpec(item.kind)?.pet ? (pets.current.get(item.uid)?.() || 0) : 0;
+    const caught = Math.abs(away) > 2 ? gardenSpotAt(item, at.x + away, at.y, layout, fence) : null;
+    start.current = { uid: item.uid, item, px: e.clientX, py: e.clientY, x: at.x + away, y: at.y, k, caught, moved: false };
   }
   function move(e) {
     const s = start.current;
@@ -61,54 +111,74 @@ function GardenObjects({ band, bamboo, items, fence = 'none', editable, selected
     const dx = e.clientX - s.px;
     const dy = e.clientY - s.py;
     if (!s.moved && Math.hypot(dx, dy) < 6) return;
+    if (!s.moved) onDragChange?.(s.uid);
     s.moved = true;
-    const at = gardenItemSpot({ kind: s.kind, x: s.x + (dx / s.rect.width) * 100, y: s.y + (dy / s.rect.height) * 100 }, band, fence);
-    setDrag({ uid: s.uid, x: Math.round(at.x * 100) / 100, y: Math.round(at.y * 100) / 100 });
+    // kept on the gesture too: a quick drop can come before the next render
+    s.spot = gardenSpotAt(s.item, s.x + dx / s.k, s.y + dy / s.k, layout, fence);
+    setDrag({ uid: s.uid, ...s.spot });
   }
   function up() {
     const s = start.current;
     start.current = null;
     if (!s) return;
-    if (!s.moved) { onSelect?.(s.uid); return; }
+    if (!s.moved) {
+      if (s.caught) onMove?.(s.uid, s.caught);
+      onSelect?.(s.uid);
+      return;
+    }
+    onDragChange?.(null);
     setDrag(null);
-    if (drag?.uid === s.uid) onMove?.(s.uid, drag.x, drag.y);
+    if (s.spot) onMove?.(s.uid, { x: s.spot.x, y: s.spot.y, on: s.spot.on });
   }
 
-  // The bamboo stands among the objects, by depth.
-  const bambooY = ((bamboo.y - band.y) / band.h) * 100;
+  const bamboo = layout.garden.bamboo;
 
   return (
-    <div style={{ position: 'absolute', left: band.x, top: band.y, width: band.w, height: band.h, pointerEvents: 'none' }}>
-      <div data-bamboo-anchor data-tour="tour-home-garden" style={{
-        position: 'absolute', left: `${((bamboo.x - band.x) / band.w) * 100}%`, top: `${bambooY}%`,
-        width: 220, height: 480, marginLeft: -110, marginTop: -462, zIndex: Math.round(bambooY) + 10,
-      }}>
-        {plant}
-      </div>
+    <div ref={boxRef} style={{
+      position: 'absolute', left: 0, top: 0, width: world.w, height: world.h, pointerEvents: 'none', isolation: 'isolate',
+    }}>
+      {plant && (
+        // The bamboo stands among the objects, by depth.
+        <div data-bamboo-anchor data-tour="tour-home-garden" style={{
+          position: 'absolute', left: bamboo.x - 110, top: bamboo.y - 462,
+          width: 220, height: 480, zIndex: Math.round(bamboo.y) + 10,
+        }}>
+          {plant}
+        </div>
+      )}
 
       {items.map(raw => {
-        const spec = GARDEN_ITEM_SPECS[raw.kind];
+        const spec = outdoorSpec(raw.kind);
         if (!spec) return null;
-        const item = drag?.uid === raw.uid ? { ...raw, x: drag.x, y: drag.y } : raw;
-        const size = GARDEN_ITEM_SIZE[item.kind];
-        const at = gardenItemSpot(item, band, fence);
-        const selected = editable && selectedUid === item.uid;
+        let item = preview?.uid === raw.uid ? { ...raw, ...preview.patch } : raw;
+        if (drag?.uid === raw.uid) item = { ...item, ...drag };
+        const at = gardenItemPlace(item, layout, fence);
+        const dragging = drag?.uid === raw.uid;
+        const selected = editable && selectedUid === raw.uid;
+        const pet = spec.pet && PET_ATLASES[spec.pet] ? spec.pet : null;
         return (
-          <div key={item.uid}
-            onPointerDown={e => down(e, item)} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
+          <div key={raw.uid}
+            onPointerDown={e => down(e, item, at)} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
             style={{
-              position: 'absolute', left: `${at.x}%`, top: `${at.y}%`,
-              width: size.w, height: size.h,
-              marginLeft: -size.w / 2, marginTop: -size.h - at.lift,
-              // hung on the fence: behind everything standing on the grass
-              zIndex: at.hung ? 5 : Math.round(at.y) + 10,
-              pointerEvents: editable ? 'auto' : 'none', touchAction: 'none', cursor: editable ? 'grab' : 'default',
-              outline: selected ? '3px dashed rgba(255,255,255,.9)' : 'none', outlineOffset: 6, borderRadius: 8,
+              position: 'absolute', left: at.x - at.w / 2, top: at.y - at.h - at.lift,
+              width: at.w, height: at.h,
+              // hung on the fence: behind everything standing on the ground
+              zIndex: (at.hung ? 5 : Math.round(at.y) + 10) + (dragging ? 2000 : 0),
+              // a pet is caught by its sprite, wherever it has walked to
+              pointerEvents: editable && !pet ? 'auto' : 'none', touchAction: 'none', cursor: editable ? 'grab' : 'default',
+              transform: !pet && item.rot ? `rotate(${item.rot}deg)` : undefined,
             }}>
-            <Picture src={spec.src} night={night} />
+            <Picture src={spec.src} night={veil ? night : 0} hidden={!!pet} onLearn={learnt} />
+            {pet && (
+              // a new spot (dropped, or caught by a tap) starts the pet there afresh
+              <OutdoorPet key={`${item.x},${item.y},${item.on || ''}`} pet={pet} at={at}
+                roam={gardenRoam(item, at, layout)} veil={veil ? night * NIGHT_MIX : 0}
+                paused={selected || dragging} hit={!!editable} onTrack={get => onTrack(raw.uid, get)} />
+            )}
           </div>
         );
       })}
+      {children}
     </div>
   );
 }

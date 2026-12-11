@@ -14,7 +14,7 @@
  * Props: { uid, pseudo, visibility, isFriend, isSelf, onClose }
  */
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
 import { Home, X, ChevronLeft, Lock, DoorClosed } from 'lucide-react';
 import { useTranslation } from '../i18n';
@@ -22,7 +22,6 @@ import { canVisitHouse, visitDenialReason, loadHouse, houseSize } from '../lib/h
 import { moduleById } from '../lib/house/houseModel';
 import { countDrawn } from '../lib/houseCatalog';
 import HouseScene from './home/HouseScene';
-import { moduleLabels } from './home/labels';
 
 export default function HouseVisit({ uid, pseudo, visibility, isFriend, isSelf, onClose }) {
   const { t } = useTranslation();
@@ -53,7 +52,6 @@ export default function HouseVisit({ uid, pseudo, visibility, isFriend, isSelf, 
 
   const denial = visitDenialReason({ visibility, isFriend, isSelf });
   const house = data?.house;
-  const labels = useMemo(() => (house ? moduleLabels(house, t) : {}), [house, t]);
   const room = house && focus.type === 'room' ? moduleById(house, focus.id) : null;
   const ownerName = pseudo || t('stats.anon');
 
@@ -84,7 +82,7 @@ export default function HouseVisit({ uid, pseudo, visibility, isFriend, isSelf, 
           )}
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontSize: '.95rem', fontWeight: 800, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-              {room ? labels[room.id] : t('house.title', { name: ownerName })}
+              {t('house.title', { name: ownerName })}
             </div>
             {house && (
               <div style={{ fontSize: '.68rem', color: 'var(--text-muted)' }}>

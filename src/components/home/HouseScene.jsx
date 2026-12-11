@@ -9,44 +9,69 @@
  *   1. main SVG — sky and horizon (SkyLayer), the ground and the garden's
  *      fixed decor (HomeGarden), the rooms (RoomBack), the shell
  *      (HouseStructure);
- *   2. garden objects and the bamboo (GardenObjects, HTML);
- *   3. the furniture of each room (FurnitureLayer, HTML);
- *   4. front SVG — terrace railings and night lighting (LightingLayer);
- *   5. `worldOverlay`: parent's elements in world units (build slots, the
+ *   2. the furniture of each room (FurnitureLayer, HTML); a pet wanders
+ *      along its whole floor (`spanLo` / `spanHi`), through the other rooms;
+ *   3. the garden objects standing on terraces (GardenObjects, HTML, its own
+ *      stacking context);
+ *   4. front SVG — terrace railings and the rooms' night lighting
+ *      (LightingLayer): the glass railing stays in front of what stands on
+ *      the terrace;
+ *   5. the garden objects on the ground and on the flat roofs, the bamboo
+ *      and the harvesting red panda (GardenObjects, HarvestPanda): in front
+ *      of the house, so one on the front strip covers it;
+ *   6. the glows of the garden's lights on the ground (GardenGlows);
+ *   7. `worldOverlay`: parent's elements in world units (build slots, the
  *      ready cue), which can keep a constant screen size with
  *      `transform: scale(var(--inv-k))`.
- * Then `renderOverlay(camera, layout)` in screen pixels (selection handles).
+ * Then `renderOverlay(camera, layout, stage)` in screen pixels (selection
+ * handles; `stage` is the stage's { w, h }).
  *
  * GESTURES: in the whole-house view, drag to pan, pinch or wheel to zoom,
  * always within the scene (boundCam: the view never leaves the world).
- * Everywhere, a tap on a room calls onTapRoom, on the garden onTapGarden.
- * In a focused view (a room, the garden), a swipe right or down, a pinch
- * out, or Escape calls onBack. Objects being edited stop their own pointer
- * events, so dragging a chair never pans the scene.
+ * Everywhere, a tap on the bamboo calls onTapBamboo, on a room onTapRoom,
+ * on the rest of the garden onTapGarden. In a focused view (a room, the
+ * garden), a swipe right or down, a pinch out, or Escape calls onBack —
+ * unless `freeCamera` (the garden in Décorer, where an object can be
+ * carried anywhere): the view then pans and zooms like the whole house.
+ * Objects being edited stop their own pointer events, so dragging a chair
+ * never pans the scene.
+ *
+ * PERFORMANCE: the layers are memoised on what they draw, and the props they
+ * get are kept stable (the layout's own boxes, callbacks that never change),
+ * so the sky's readings re-render the sky and little else.
  *
  * Props: see the destructuring below.
  */
 
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { motion, MotionConfig, useReducedMotion } from 'motion/react';
 import { Plus, Minus, Maximize2 } from 'lucide-react';
 import { useTranslation } from '../../i18n';
 import { layoutHouse } from '../../lib/house/houseLayout';
 import { GROUNDS, GROUND_IMAGES } from '../../lib/house/materials';
+import { terraceOf } from '../../lib/house/gardenPlace';
 import useDayPhase from './useDayPhase';
 import useCamera, { fitRect } from './useCamera';
 import SkyLayer from './SkyLayer';
 import HomeGarden from './HomeGarden';
 import HouseStructure from './HouseStructure';
 import GardenObjects from './GardenObjects';
+import HarvestPanda from './HarvestPanda';
 import FurnitureLayer from './FurnitureLayer';
-import LightingLayer from './LightingLayer';
+import LightingLayer, { GardenGlows } from './LightingLayer';
 import BambooStalk from './BambooStalk';
 import { SceneDefs, RoomBack } from './RoomModule';
 import './home.css';
 
 const TAP_PX = 8;
 const TAP_MS = 450;
+/** How far past its left and right sides the world may show: the sky
+ *  (SkyLayer SPAN_PAD) and the ground (HomeGarden PAD) are drawn 600 world
+ *  units further, so the stage's plain background never shows beside them. */
+const SIDE_PAD = 560;
+/** The bamboo as a tap target: half its width, and the height of one segment (BambooStalk). */
+const BAMBOO_HALF_W = 60;
+const BAMBOO_SEG_H = 44;
 
 /** The colour of the ground at the bottom of the scene (the stage shows it under the world). */
 const groundBottom = id => GROUND_IMAGES[id]?.bottom || (GROUNDS[id] || GROUNDS.lawn).deep;
@@ -57,7 +82,7 @@ function focusRect(layout, focus) {
     const m = layout.modules.find(b => b.id === focus.id);
     if (m) return { x: m.x - 14, y: m.y - 14, w: m.w + 28, h: m.h + 28 };
   }
-  if (focus?.type === 'garden') return layout.boxes.garden;
+  if (focus?.type === 'garden') return focus.id === 'bamboo' ? layout.boxes.bamboo : layout.boxes.garden;
   if (focus?.type === 'build' && layout.slots.length) {
     // the whole house and every "+" slot of the Build mode
     const b = layout.boxes.home;
@@ -73,18 +98,23 @@ function focusRect(layout, focus) {
 /**
  * The camera moved just enough for the scene to stay on the stage: zoomed
  * in, the world's edges never come inside the visible area (the stage minus
- * the toolbars' insets); zoomed out, the world stays whole inside it. Used
- * for every gesture and every framing, so the student can never drag the
- * view out of the scene.
+ * the toolbars' insets); zoomed out, the world stays whole inside it, and
+ * sideways no more than SIDE_PAD of the drawn margin shows beside it (wider
+ * still, the world is centred). Used for every gesture and every framing, so
+ * the student can never drag the view out of the scene.
  */
 function boundCam(c, world, stage, insets = {}) {
   const top = insets.top || 0;
   const bottom = insets.bottom || 0;
-  const axis = (v, start, view, size) => {
-    const free = view - size * c.k;
-    return Math.min(start + Math.max(0, free), Math.max(start + Math.min(0, free), v));
+  const axis = (v, start, view, size, pad = 0) => {
+    const free = view - size * c.k;          // < 0: the world is wider than the view
+    const margin = pad * c.k;
+    if (free > 2 * margin) return start + free / 2;
+    const lo = free <= 0 ? start + free : start + Math.max(0, free - margin);
+    const hi = free <= 0 ? start : start + Math.min(free, margin);
+    return Math.min(hi, Math.max(lo, v));
   };
-  return { k: c.k, x: axis(c.x, 0, stage.w, world.w), y: axis(c.y, top, stage.h - top - bottom, world.h) };
+  return { k: c.k, x: axis(c.x, 0, stage.w, world.w, SIDE_PAD), y: axis(c.y, top, stage.h - top - bottom, world.h) };
 }
 
 export default function HouseScene({
@@ -96,11 +126,16 @@ export default function HouseScene({
   insets = { top: 0, bottom: 0 },
   readOnly = false,
   editRoomId = null,      // the room whose furniture can be moved
+  selectedUid = null,     // the piece of furniture selected in that room (a pet stands still)
   preview = null,         // { uid, patch } previewed on a piece of furniture
   onFurnitureSelect, onFurnitureMove, onFurnitureDrag,
-  gardenEditable = false, gardenSelectedUid = null, onGardenSelect, onGardenMove,
+  gardenEditable = false, gardenSelectedUid = null, gardenPreview = null,
+  onGardenSelect, onGardenMove, onGardenDrag,
+  freeCamera = false,     // a focused view that still pans and zooms (the garden in Décorer)
   cutFx = null,
-  onTapRoom, onTapGarden, onTapEmpty, onBack,
+  harvest = null,         // { id } a harvest the red panda plays (HarvestPanda), or null
+  onHarvestStrike, onHarvestDone,
+  onTapBamboo, onTapRoom, onTapGarden, onTapEmpty, onBack,
   worldOverlay = null,
   renderOverlay = null,
   zoomControls = false,
@@ -113,20 +148,21 @@ export default function HouseScene({
   const stageRef = useRef(null);
   const [stage, setStage] = useState(null);
   const { sky, tint } = useDayPhase();
-  const { mv, settled, api } = useCamera();
+  const { mv, settled, api, layerRef } = useCamera();
   // the piece of furniture being moved: a window's cut in the wall waits for it
   const [lifted, setLifted] = useState(null);
   const layout = useMemo(() => layoutHouse(house), [house]);
   const rect = focusRect(layout, focus);
   const homeFit = stage ? fitRect(layout.boxes.home, stage, insets) : null;
   // Pan and zoom freely in the whole-house views; a room or the garden is framed.
-  const canZoom = focus?.type !== 'room' && focus?.type !== 'garden';
+  const canZoom = freeCamera || (focus?.type !== 'room' && focus?.type !== 'garden');
 
   // Everything the gesture handlers read, kept current after each render.
   const live = useRef({ layout, stage, insets, canZoom, minK: 0.1, maxK: 3 });
   useEffect(() => {
     live.current = {
-      layout, stage, insets, canZoom, onTapRoom, onTapGarden, onTapEmpty, onBack,
+      layout, stage, insets, canZoom, onTapBamboo, onTapRoom, onTapGarden, onTapEmpty, onBack, onFurnitureDrag, onGardenDrag,
+      segments: bamboo?.segments || 0,
       minK: homeFit ? homeFit.k * 0.8 : 0.1,
       maxK: homeFit ? Math.max(homeFit.k * 5, 2.4) : 3,
     };
@@ -145,7 +181,8 @@ export default function HouseScene({
   }, []);
 
   /* ── Fly to the focus whenever it (or the stage) changes ─────────────── */
-  const focusKey = `${focus?.type}:${focus?.id || ''}`;
+  // leaving the garden's Decor tab frames the garden again
+  const focusKey = `${focus?.type}:${focus?.id || ''}:${freeCamera}`;
   const firstFit = useRef(true);
   const rectKey = `${Math.round(rect.x)},${Math.round(rect.y)},${Math.round(rect.w)},${Math.round(rect.h)}`;
   const stageKey = stage ? `${Math.round(stage.w)}x${Math.round(stage.h)}` : '';
@@ -168,14 +205,18 @@ export default function HouseScene({
   }
 
   function tapAt(sx, sy) {
-    const { layout: L, onTapRoom: room, onTapGarden: garden, onTapEmpty: empty } = live.current;
+    const { layout: L, onTapBamboo: plant, onTapRoom: room, onTapGarden: garden, onTapEmpty: empty, segments } = live.current;
     const cam = api.current();
     const wx = (sx - cam.x) / cam.k;
     const wy = (sy - cam.y) / cam.k;
+    // the bamboo, drawn in front of the house: its stalk, as tall as it has grown
+    const b = L.garden.bamboo;
+    if (plant && Math.abs(wx - b.x) <= BAMBOO_HALF_W
+      && wy <= b.y + 24 && wy >= b.y - (Math.max(2, segments) * BAMBOO_SEG_H + 90)) { plant(); return; }
     const hit = L.modules.find(m => wx >= m.x && wx <= m.x + m.w && wy >= m.y && wy <= m.y + m.h);
     if (hit) { room?.(hit.id); return; }
-    const g = L.garden;
-    if (wx >= g.x && wx <= g.x + g.w && wy >= g.groundY - 470 && wy <= g.groundY + 60) { garden?.(); return; }
+    const g = L.boxes.garden;
+    if (wx >= g.x && wx <= g.x + g.w && wy >= g.y && wy <= g.y + g.h) { garden?.(); return; }
     empty?.();
   }
 
@@ -297,6 +338,10 @@ export default function HouseScene({
     if (e.key === 'Escape' && focus?.type !== 'home') { e.stopPropagation(); onBack?.(); }
   }
 
+  // Stable for the memoised layers (the parent's handler is read when called).
+  const onDragChange = useCallback(dragUid => { setLifted(dragUid); live.current.onFurnitureDrag?.(dragUid); }, []);
+  const onGardenDragChange = useCallback(dragUid => live.current.onGardenDrag?.(dragUid), []);
+
   function zoomBy(factor) {
     if (!stage) return;
     const cam = api.current();
@@ -308,10 +353,30 @@ export default function HouseScene({
 
   /* ── Drawing ─────────────────────────────────────────────────────────── */
   const { world, garden } = layout;
-  const plant = (
-    <BambooStalk pct={bamboo?.pct || 0} segments={bamboo?.segments || 0} ripe={!!bamboo?.ripe}
+  const pct = bamboo?.pct || 0;
+  const segments = bamboo?.segments || 0;
+  const ripe = !!bamboo?.ripe;
+  const plant = useMemo(() => (
+    <BambooStalk pct={pct} segments={segments} ripe={ripe}
       tints={tints} cutFx={cutFx} reduced={reduced} tint={tint} species={species} />
-  );
+  ), [pct, segments, ripe, tints, cutFx, reduced, tint, species]);
+  // Garden objects on a terrace are drawn with the rooms, the others in front of the house.
+  const [terraceItems, groundItems] = useMemo(() => {
+    const on = [];
+    const off = [];
+    house.garden.items.forEach(it => (terraceOf(it, layout) ? on : off).push(it));
+    return [on, off];
+  }, [house.garden.items, layout]);
+  const gardenEditing = gardenEditable && !readOnly;
+  // Each floor from end to end (world units): where its pets may wander.
+  const floorSpans = useMemo(() => {
+    const spans = new Map();
+    layout.modules.forEach(m => {
+      const s = spans.get(m.floor);
+      spans.set(m.floor, s ? [Math.min(s[0], m.x), Math.max(s[1], m.x + m.w)] : [m.x, m.x + m.w]);
+    });
+    return spans;
+  }, [layout]);
 
   return (
     <MotionConfig reducedMotion="user">
@@ -320,7 +385,7 @@ export default function HouseScene({
         onKeyDown={onKeyDown}
         style={{ background: `linear-gradient(${sky.top}, ${sky.low} 62%, ${tint(groundBottom(house.garden.ground))} 62%)`, ...style }}>
         {stage && (
-          <motion.div className="hs-world"
+          <motion.div ref={layerRef} className="hs-world"
             style={{ width: world.w, height: world.h, x: mv.x, y: mv.y, scale: mv.k, originX: 0, originY: 0, '--inv-k': mv.invK }}>
             <svg className="hs-layer" width={world.w} height={world.h} viewBox={`0 0 ${world.w} ${world.h}`} aria-hidden="true">
               <SceneDefs uid={uid} />
@@ -333,22 +398,46 @@ export default function HouseScene({
               <HouseStructure layout={layout} exterior={house.exterior} uid={uid} tint={tint} />
             </svg>
 
-            <GardenObjects band={garden.band} bamboo={garden.bamboo} items={house.garden.items} fence={house.garden.fence}
-              editable={gardenEditable && !readOnly} selectedUid={gardenSelectedUid} night={sky.night}
-              onSelect={onGardenSelect} onMove={onGardenMove} plant={plant} />
+            {layout.modules.map(box => {
+              const editing = !readOnly && editRoomId === box.id;
+              const span = floorSpans.get(box.floor);
+              return (
+                <FurnitureLayer key={box.id} box={box} items={box.module.placedItems}
+                  editable={editing} selectedUid={editing ? selectedUid : null}
+                  preview={editing ? preview : null}
+                  spanLo={span[0] - box.x} spanHi={span[1] - box.x}
+                  night={box.module.terrace ? sky.night : 0}
+                  onSelect={onFurnitureSelect} onMove={onFurnitureMove}
+                  onDragChange={onDragChange} />
+              );
+            })}
 
-            {layout.modules.map(box => (
-              <FurnitureLayer key={box.id} box={{ x: box.x, y: box.y, w: box.w, h: box.h }} items={box.module.placedItems}
-                editable={!readOnly && editRoomId === box.id}
-                preview={editRoomId === box.id ? preview : null}
-                onSelect={onFurnitureSelect} onMove={onFurnitureMove}
-                onDragChange={dragUid => { setLifted(dragUid); onFurnitureDrag?.(dragUid); }} />
-            ))}
+            {terraceItems.length > 0 && (
+              <GardenObjects layout={layout} items={terraceItems} fence={house.garden.fence}
+                editable={gardenEditing} selectedUid={gardenSelectedUid} preview={gardenPreview} night={sky.night}
+                onSelect={onGardenSelect} onMove={onGardenMove} onDragChange={onGardenDragChange} />
+            )}
 
             <svg className="hs-layer hs-front" width={world.w} height={world.h} viewBox={`0 0 ${world.w} ${world.h}`} aria-hidden="true">
               <SceneDefs uid={`${uid}f`} />
-              <LightingLayer layout={layout} house={house} night={sky.night} glowId={`${uid}f-glow`} band={garden.band} />
+              <LightingLayer layout={layout} house={house} night={sky.night} glowId={`${uid}f-glow`} />
             </svg>
+
+            <GardenObjects layout={layout} items={groundItems} fence={house.garden.fence}
+              editable={gardenEditing} selectedUid={gardenSelectedUid} preview={gardenPreview} night={sky.night}
+              onSelect={onGardenSelect} onMove={onGardenMove} onDragChange={onGardenDragChange} plant={plant}>
+              {harvest && (
+                <HarvestPanda layout={layout} run={harvest} night={sky.night}
+                  onStrike={onHarvestStrike} onDone={onHarvestDone} />
+              )}
+            </GardenObjects>
+
+            {sky.night > 0.02 && (
+              <svg className="hs-layer" width={world.w} height={world.h} viewBox={`0 0 ${world.w} ${world.h}`} aria-hidden="true">
+                <SceneDefs uid={`${uid}g`} />
+                <GardenGlows layout={layout} items={groundItems} fence={house.garden.fence} night={sky.night} glowId={`${uid}g-glow`} />
+              </svg>
+            )}
 
             {worldOverlay && (
               <div className="hs-world-overlay" onPointerDown={e => e.stopPropagation()}>
@@ -360,7 +449,7 @@ export default function HouseScene({
 
         {renderOverlay && settled && stage && (
           <div className="hs-overlay" onPointerDown={e => e.stopPropagation()}>
-            {renderOverlay(settled, layout)}
+            {renderOverlay(settled, layout, stage)}
           </div>
         )}
 
@@ -373,7 +462,7 @@ export default function HouseScene({
             <button type="button" onClick={() => zoomBy(1 / 1.4)} aria-label={t('homeScene.zoomOut')} title={t('homeScene.zoomOut')}>
               <Minus size={18} strokeWidth={2.2} aria-hidden="true" />
             </button>
-            <button type="button" onClick={() => stage && api.fly(boundCam(fitRect(layout.boxes.home, stage, insets), layout.world, stage, insets), stage, reduced)}
+            <button type="button" onClick={() => stage && api.fly(boundCam(fitRect(rect, stage, insets), layout.world, stage, insets), stage, reduced)}
               aria-label={t('homeScene.recenter')} title={t('homeScene.recenter')}>
               <Maximize2 size={16} strokeWidth={2.2} aria-hidden="true" />
             </button>

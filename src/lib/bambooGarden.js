@@ -20,10 +20,11 @@
  *     is recorded in `autoCut` so the garden can play the cut the next time it
  *     is shown. Cutting by hand still works for everyone.
  *
- * PER-ACCOUNT RULES (gardenRules): every account plays by STANDARD_RULES,
- * except the test accounts (the administrators and one tester), whose bamboo
- * fills in 8 minutes (one segment a minute) and whose harvester costs 50 000
- * coins. Nothing of this is stored.
+ * ONE SET OF RULES FOR EVERYONE (gardenRules): every account plays by
+ * STANDARD_RULES, the administrators and testers included — a 240-minute
+ * bamboo (an 8-minute test bamboo existed until 2026-12-11 and was removed at
+ * the owner's request). gardenRules(uid) stays so the callers keep one entry
+ * point should per-account rules ever come back. Nothing of this is stored.
  *
  * STORAGE (`users/{uid}/data/reserve`, additive — nothing was renamed):
  *   bamboo: { v: 3, pool, slots: 1, by: { subjId: minutes }, autoCut: { n, coins } | null }
@@ -39,8 +40,6 @@
  *     their standing minutes are planted, uncapped, as that migration always
  *     promised. The old fields are LEFT UNTOUCHED as history.
  */
-
-import { ADMIN_UIDS } from './admin';
 
 /** Minutes of focus a full bamboo holds. */
 export const MINUTES_PER_BAMBOO = 240;
@@ -67,13 +66,9 @@ export const STANDARD_RULES = Object.freeze({
   minutesPerBamboo: MINUTES_PER_BAMBOO, harvesterPrice: HARVESTER_PRICE,
 });
 
-/** The test accounts' rules: an 8-minute bamboo, an expensive harvester. */
-const TEST_RULES = Object.freeze({ minutesPerBamboo: 8, harvesterPrice: 50000 });
-const TEST_UIDS = [...ADMIN_UIDS, '7QwaL3T4XdbmslYxomZLp7Skels1'];
-
-/** The garden rules of an account (see PER-ACCOUNT RULES above). */
-export function gardenRules(uid) {
-  return TEST_UIDS.includes(uid) ? TEST_RULES : STANDARD_RULES;
+/** The garden rules of an account: the same for every account (see the header). */
+export function gardenRules() {
+  return STANDARD_RULES;
 }
 
 /** True when the shop counts show the auto-harvester bought. */
@@ -165,7 +160,8 @@ export function gardenState(pool, rules = STANDARD_RULES) {
   return {
     capacity,
     pct: held / capacity,
-    segments: Math.min(SEGMENTS, Math.ceil((held / capacity) * SEGMENTS - 1e-9)),
+    // Clamped at 0: an empty pool would otherwise give -0, shown as "-0".
+    segments: Math.max(0, Math.min(SEGMENTS, Math.ceil((held / capacity) * SEGMENTS - 1e-9))),
     ripe: banked >= capacity,
     full: banked >= capacity,
     overflow: Math.max(0, banked - capacity),

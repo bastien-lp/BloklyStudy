@@ -1044,7 +1044,7 @@ export default function AppPage({ user, prefs, setPrefs, setUserXp, devUnlocked,
       </main>
 
       {/* ── Dock (movable by mouse or touch, see DraggableDock) ── */}
-      <DraggableDock gripLabel={t('app.dockMove')}>
+      <DraggableDock gripLabel={t('app.dockMove')} showLabel={t('app.dockShow')}>
         {edge => (
           <>
             {[

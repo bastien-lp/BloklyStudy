@@ -6,7 +6,7 @@
 
 import {
   LayoutGrid, Armchair, Bath, WashingMachine, LampCeiling, CookingPot, Croissant, Grid2x2, Frame, Shapes, Leaf,
-  BrushCleaning, Guitar,
+  BrushCleaning, Guitar, Trees, PawPrint, Music, Dumbbell, PlugZap,
 } from 'lucide-react';
 
 export const AISLE_ICONS = {
@@ -14,6 +14,7 @@ export const AISLE_ICONS = {
   furniture: Armchair,
   bath: Bath,
   appliances: WashingMachine,
+  fixtures: PlugZap,
   lighting: LampCeiling,
   kitchenware: CookingPot,
   food: Croissant,
@@ -21,8 +22,12 @@ export const AISLE_ICONS = {
   paintings: Frame,
   decor: Shapes,
   plants: Leaf,
+  garden: Trees,
   household: BrushCleaning,
   hobbies: Guitar,
+  music: Music,
+  sport: Dumbbell,
+  pets: PawPrint,
 };
 
 /**

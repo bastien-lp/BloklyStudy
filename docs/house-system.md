@@ -17,36 +17,42 @@ prices or the interaction model.
 | `src/lib/house/houseModel.js` | Data model: constants, `readHouse` (migration), `writeHouse` (sanitiser), pure edit operations (add a module, enlarge it, remove it, add a floor or a terrace, restyle, place furniture). No React, no Firestore. |
 | `src/lib/house/houseLayout.js` | Geometry: turns a house into world rectangles (modules, slabs, walls, doors, roofs, the garden plot, the Build mode's "+" slots, the world bounds). Pure. |
 | `src/lib/house/housePrices.js` | **Every price of the house and garden in one object** (`HOUSE_PRICES`). Tune the economy here. |
-| `src/lib/house/materials.js` | Palettes and the list of options: paints, wallpapers, floors, skirtings, facades, roofs, garden ground (`GROUND_IMAGES` for the painted lawn), fences (`FENCE_IMAGES`), paths, horizons (`HORIZON_IMAGES` for the painted ones), garden objects and trees (`GARDEN_LIST`: picture size, height in the scene, limit, glow, hung on the fence; `gardenItemSpot` keeps one inside the garden). |
+| `src/lib/house/materials.js` | Palettes and the list of options: paints, wallpapers, floors, skirtings, facades, roofs, garden ground (`GROUND_IMAGES` for the painted ones: lawn, sand, forest floor, pavement, snow, autumn leaves), fences (`FENCE_IMAGES`), paths, horizons (`HORIZON_IMAGES` for the painted ones), garden objects and trees (`GARDEN_LIST`: picture size, height in the scene, glow, hung on the fence; they are sold in the shop, §4.3). |
+| `src/lib/house/gardenPlace.js` | Where an object placed outdoors stands in the world (`gardenItemPlace`) and where a drag sets it down (`gardenSpotAt`): anywhere on the ground, in front of the house over its footprint, on the fence for the hung ones, on a terrace or on a flat roof (`roofSurfaces`); `gardenRoam`, how far a pet standing outdoors may wander. Pure. |
+| `src/lib/house/outdoor.js` | `outdoorSpec(kind)`: how anything placed outdoors is drawn — a garden object at its garden size, any other shop item at the house's scale (from its picture), hung on the fence when it is a wall item. |
+| `src/lib/house/pets.js` | The animation atlases (the three pets, the harvesting panda): cell size, baseline, frames of each pose, walking speed. Pure data. |
 | `src/lib/house/furniture.js` | Furniture geometry: one real-world scale (`PX_PER_M`, `drawnHeight`), each object kept inside its room by its visible outline (`furnitureRect`), stacking, new objects; the cache of what each picture looks like. |
-| `src/lib/houseCatalog.js` | The furniture catalogue (`SHOP_CATALOG`): aisle, placement, real height, price, colour variants, delivery batch; the ids retired from sale (`RETIRED_PRICES`). |
-| `scripts/extract-sprites.mjs` | Cuts a generated sprite sheet into one trimmed PNG per object (`public/reserve/deco/`, `garden/`, `fences/`). Its header lists the commands and the cells left out of each batch. |
-| `scripts/key-ground.mjs` | Keys the white paper out of a painted ground (`public/reserve/grounds/lawn.png`): the grass blades keep their soft edges. |
+| `src/lib/houseCatalog.js` | The shop's catalogue (`SHOP_CATALOG`): aisle, placement, real height, price (from a real-world estimate in euros, `coinsFor`), colour variants, delivery batch; the garden objects (`outdoor: true`) and the pets (`pet`); the ids retired from sale (`RETIRED_PRICES`) and their one-time refund (`retiredRefundCoins`). |
+| `scripts/extract-sprites.mjs` | Cuts a generated sprite sheet into one trimmed PNG per object (`public/reserve/deco/`, `garden/`, `fences/`, the pets' still pictures). Its header lists the commands and the cells left out of each batch. |
+| `scripts/build-sprite-atlas.mjs` | Turns 4×4 animation sheets into one uniform atlas (every cell the same size, the feet on one baseline): the pets' walk and play sheets, the harvesting panda (`public/reserve/pets/*-sprites.png`). Its header lists the commands. |
+| `scripts/key-ground.mjs` | Keys the white paper out of a painted ground (`public/reserve/grounds/*.png`): the blades, grains or leaves of its top edge keep their soft edges. Its header lists the command used for each ground. |
 | `src/lib/house/windowPanes.js` | Finds the panes of each window picture (the transparent holes enclosed by its frame) and serves them as masks, so a window opens the wall it hangs on. |
 | `src/lib/house/dayLight.js` | The one-hour day / night cycle → sky colours, sun / moon position, night factor. Pure. |
 | `src/lib/bambooGarden.js` | The single bamboo: rules, migration of the old groves (refund), cutting, the auto-harvester. Pure. |
 | `src/lib/houseVisit.js` | Who may visit, and `loadHouse` (reads the owner's document through `readHouse`, never writes). |
-| `src/components/home/HomeView.jsx` | View state of the Réserve's home tab: which place is focused, which edit mode, which sheet. Composes the scene and the toolbars. |
+| `src/components/home/HomeView.jsx` | View state of the Réserve's home tab: which place is focused, which edit mode, which sheet, full screen. Composes the scene and the toolbars. |
 | `src/components/home/HouseScene.jsx` | The stage: gestures, camera bounds (`boundCam`), and the layers (sky, horizon, house, furniture, lighting, garden). Also used read-only by the visit screen. |
 | `src/components/home/useCamera.js` | Camera motion values, `fitRect`, and the flight (a token-guarded requestAnimationFrame loop). |
-| `src/components/home/useDayPhase.js` | Reads the cycle every 5 s; `?homeCycle` / `?homeTime` force it for testing. |
+| `src/components/home/useDayPhase.js` | Reads the cycle every 5 s, in steps (§4.4); `?homeCycle` / `?homeTime` force it for testing. |
 | `src/components/home/SkyLayer.jsx` | Sky gradient, sun / moon, stars, horizon backdrop (drawn in SVG, or a painted picture). |
 | `src/components/home/HouseStructure.jsx` | Shell of the house: slabs, walls, doorways, the garden door, roofs, facade. |
 | `src/components/home/RoomModule.jsx` | One room's interior (back wall, wallpaper, floor strip, skirting, depth cues; the wall is cut where a window's panes are). Also used by the shop's preview. |
 | `src/components/home/FurnitureLayer.jsx` | The furniture of one room (catalogue images), static or editable, always inside the room. |
-| `src/components/home/LightingLayer.jsx` | Terrace railings, the night shade and the warm glows (placed lamps, the garden objects that give light). |
+| `src/components/home/LightingLayer.jsx` | Terrace railings, the night shade and the warm glows (placed lamps, the garden objects that give light on a terrace); `GardenGlows`, the glows of the lights standing on the ground. |
 | `src/components/home/HomeGarden.jsx` | The garden plot's fixed decor: ground (the painted lawn, or gravel / meadow drawn in code), two painted trees beside the house, the fence panels, the path, the front lawn. |
-| `src/components/home/GardenObjects.jsx` | What stands in the garden: the placed objects and trees (pictures), draggable in the Decor tab, and the bamboo. |
-| `src/components/home/BambooStalk.jsx` | The bamboo: segment growth, leaves, sway, ripe glow, cut animation. |
+| `src/components/home/GardenObjects.jsx` | What stands outdoors: the placed objects (garden objects and any shop item, `outdoor.js`), draggable anywhere in the Decor tab (`gardenPlace.js`), the pets (walking about when not edited), the bamboo and the harvesting panda. Drawn twice: the objects on terraces and flat roofs, then those on the ground. |
+| `src/components/home/BambooStalk.jsx` | The bamboo: segment growth, leaves, sway, ripe glow, cut animation. No soil mound under it (removed 2026-12-11). |
+| `src/components/home/PetSprite.jsx` | A pet bought in the shop, alive: walks to and fro within its room, its terrace or roof, or a stretch of garden, and plays a pose now and then (sit, sleep, stretch…); still under reduced motion. `SpriteFrame` draws one frame of an atlas. |
+| `src/components/home/HarvestPanda.jsx` | The red panda that cuts the bamboo: walks in from the scene's right edge, swings its axe (the bamboo falls on the strike), fills its basket and walks back out. Plays for a cut by hand and for the auto-harvest. |
 | `src/components/home/CoinFlight.jsx` | `CoinFlight` (coins flying from the bamboo to the coin counter) and `CoinCounter` (the counter that ticks up). |
-| `src/components/home/labels.js` | Room names (numbered when two rooms share a kind) and floor names. |
+| `src/components/home/labels.js` | Where a room stands, for the places that still need a text ("Room 2 · Ground floor", "Terrace · First floor"): rooms carry no name since 2026-12-11. Floor names. |
 | `src/components/home/BuildToolbar.jsx`, `ArrangeToolbar.jsx`, `DecorToolbar.jsx`, `GardenToolbar.jsx` | The compact toolbar of each edit mode. |
 | `src/components/home/OptionRow.jsx` | Shared row of option swatches (owned / locked with price / selected), two-step purchase. |
 | `src/components/home/Swatches.jsx` | Small code-drawn previews of each option. |
-| `src/components/GardenTab.jsx` | The bamboo panel: the garden toolbar's Bamboo tab (progress, cut, auto-harvester). |
-| `src/pages/PageReserve.jsx` | The page: header (title, Home / Shop tabs, coins), the migration transaction, cutting with its coin flight, the auto-harvester replay. |
+| `src/components/GardenTab.jsx` | The bamboo panel: the garden toolbar's Bamboo tab (progress, cut, the auto-harvest: on, or a link to the shop that sells it). |
+| `src/pages/PageReserve.jsx` | The page: header (title, Home / Shop tabs, coins), the migration transaction (with the one-time refund of retired furniture), cutting (the panda's walk, then the coin flight), the auto-harvest replay. |
 | `src/components/HouseVisit.jsx` | Someone else's house, with the same renderer, read-only. |
-| `src/components/shop/*` | The Bamboutique (furniture shop). Its preview draws the room with `RoomModule`. |
+| `src/components/shop/*` | The Bamboutique. At the top, under the keeper, the auto-harvest offer (`HarvesterOffer`, a quiet card), then the aisles. Its preview draws the room with `RoomModule` (a garden object shows on a plain sky and lawn). A purchase goes to the student's things — a garden object to the shed — and is placed from a room ("Add an object") or from the garden (Decor → Your things); the shop does not ask where. |
 
 `src/components/GardenScene.jsx` (the older plant drawings, the coin icon) is
 still used by the group grove, the theme editor and the shop; the home scene
@@ -70,7 +76,7 @@ house: {
   garden: {
     ground: 'lawn', fence: 'picket', path: 'stones', horizon: 'forest',
     items: [GardenItem],      // placed garden objects
-    stock: { pond: 0, lantern: 0, bench: 0, oak: 0, ... },   // bought, not placed: one key per id of GARDEN_ITEMS
+    stock: { pond: 0, lantern: 0, bench: 0, oak: 0, ... },   // the shed: garden objects bought, not placed (one key per id of GARDEN_ITEMS)
   },
   unlocks: ['wallpaper:stripes', 'roof:gable', ...],   // options bought once
   migratedFrom: 'rooms',      // only on houses built from the old rooms
@@ -94,8 +100,24 @@ Module: {
 }
 
 PlacedItem: { uid, itemId, x, y, rot, scale, z, locked }   // x / y in % of the room
-GardenItem: { uid, kind, x, y }   // kind: an id of GARDEN_ITEMS (objects and trees); x / y in % of the garden plot
+GardenItem: { uid, kind, x, y, on?, rot?, scale? }   // kind: an id of GARDEN_ITEMS, or (since 2026-12-11) any catalogue id
+  // rot (0–359) and scale (0.4–2.5): optional, additive (2026-12-11, the handles outdoors);
+  // absent = 0 / 1, written only when not the default
+  // on absent: on the ground, x / y in % of the garden plot (may run past 0..100: anywhere in the scene)
+  // on: the id of a terrace module: x / y in % of that terrace
+  // on: 'roof:<floor>' (since 2026-12-11): on that floor's flat roof, x in % of its width, y unused (100)
 ```
+
+`on` was added with the owner's approval of an additive change (2026-12-11):
+an item without it is where it always was, on the ground. The same day, at
+the owner's request, any shop item may stand outdoors and a flat roof holds
+objects like a terrace, before any room is built there. A garden object
+(`GARDEN_ITEMS`) comes from the shed and goes back to it; any other shop item
+is counted as placed (`placedCounts` counts the garden too), so putting it
+away returns it to the student's things. Removing a terrace does the same for
+what stands on it. A roof that is no longer flat (another roof style, a floor
+built over it) leaves its objects drawn on the ground until they are moved.
+At most `GARDEN_MAX_ITEMS` (80) objects stand outdoors.
 
 `writeHouse` always writes the whole, sanitised object: unknown ids fall back
 to the defaults, numbers are clamped, at most `MAX_FLOORS` floors. Every write
@@ -106,9 +128,10 @@ Windows, ceiling lights and stairs were taken out before the house system
 shipped (2026-12-10): no account ever stored a `window`, `windowSize` or
 `light` style, and `writeHouse` only writes the four groups above.
 
-The kind is a label the student chooses; it changes nothing but the name shown
-and the shop's "suits this room" hint. Ids of the four old rooms are kept so
-nothing that referenced them breaks.
+The kind is no longer chosen nor shown: room naming was removed at the
+owner's request (2026-12-11), and `labels.js` describes a room by where it
+stands. It stays in the data, written as before. Ids of the four old rooms
+are kept so nothing that referenced them breaks.
 
 **Removing a room** (`removeBlock` says why it cannot, `removeModule` does it)
 takes the module out of `modules`; its furniture goes back to the student's
@@ -133,7 +156,16 @@ bamboo: {
 gardenNote: { v: 3, refund, seen }  // the one-off note about the new garden
 ```
 
-### 2.3 Untouched
+### 2.3 `retiredRefund` (new, 2026-12-11)
+
+```js
+retiredRefund: { v: 1, coins, seen }   // the one-time refund of retired furniture (§3.3)
+```
+
+Written once, with the coins, in the migration transaction; `seen` turns
+true when the student closes its note. Its presence means "already paid".
+
+### 2.4 Untouched
 
 `coins`, `purchasedCounts` (furniture ids and the `autoHarvester` key),
 `quests`, `energy`, `studyTime`, `harvested`, `lastStudyDay`. The old house
@@ -187,6 +219,17 @@ Nothing is deleted: `rooms` and `unlockedRooms` stay in the document.
 session banked before the Réserve was opened migrates (and refunds) the same
 way.
 
+### 3.3 Retired furniture: one-time refund (2026-12-11, owner's approval)
+
+`pendingRefund` (`PageReserve.jsx`): a document without `retiredRefund`
+whose `purchasedCounts` hold retired ids (`RETIRED_PRICES`) is paid what
+those copies cost — the base price, then 25 % more for each extra copy, as
+the shop charged (`retiredRefundCoins`, at most 100 copies an id). The coins
+and `retiredRefund` are written in the same transaction, so it is paid once;
+a document with nothing to refund gets nothing written. `purchasedCounts`
+and `placedItems` are not touched. A note in the scene ("Retired objects
+refunded", +coins) shows once, after the garden note.
+
 ---
 
 ## 4. Rendering
@@ -214,7 +257,16 @@ the wall. The stage holds two layers:
 **The view never leaves the scene** (`boundCam` in `HouseScene.jsx`): every
 pan, pinch, wheel, zoom button and framing is bounded so that, zoomed in, the
 world's edges never come inside the visible area (the stage minus the
-toolbars), and zoomed out the world stays whole inside it.
+toolbars), and zoomed out the world stays whole inside it, with at most
+`SIDE_PAD` (560 world units) of the drawn margin beside it: the sky and the
+ground run 600 units past the world, so the stage's plain background never
+shows; wider than that, the world is centred.
+
+**Sharpness.** The world layer gets `will-change: transform` only while the
+camera moves (`is-moving`, removed 220 ms after the last move, in
+`useCamera`). Kept on for good, the browser keeps the layer rasterised at
+the zoom it had when it was promoted, and a room zoomed into afterwards
+looks blurred.
 
 ### 4.2 Layers, back to front
 
@@ -233,16 +285,27 @@ toolbars), and zoomed out the world stays whole inside it.
    `homeScene.opt.horizon.<id>` label.
 2. Garden decor (`HomeGarden`): ground, two painted trees beside the house
    (a cypress and a poplar from `public/reserve/garden/`), the fence, the path.
-   - **The lawn** is a painted picture (`public/reserve/grounds/lawn.png`,
+   The plot was enlarged on 2026-12-11: 880 world units wide (`GARDEN_W`),
+   an object band 150 deep (`GARDEN_DEPTH`), and a garden view
+   (`boxes.garden`) 520 tall, so tall things fit above the fence. The Bamboo
+   tab frames `boxes.bamboo`, the right end of the garden where the bamboo
+   stands and where the panda comes in.
+   - **Painted grounds** — lawn, sand, forest floor, pavement, snow, autumn
+     leaves — work alike. The lawn is a painted picture (`public/reserve/grounds/lawn.png`,
      described in `GROUND_IMAGES`: its size, the row where the grass becomes
      solid, the colour it ends on). Its blades stand against the horizon at
      the ground line and it runs down over the whole front strip
-     (`SOIL_DEPTH`, 110 world units), so there is no block of earth under
+     (`SOIL_DEPTH`, 140 world units), so there is no block of earth under
      the house. It is laid as mirrored tiles across the world; a plain
      rect in its `bottom` colour continues it below, and the stage's
      background ends on the same colour, so a tall phone screen continues
-     the lawn. The picture was keyed from white paper with
-     `scripts/key-ground.mjs`.
+     the lawn. The pictures were keyed from white paper with
+     `scripts/key-ground.mjs` (the command for each in its header; the
+     generated sheets are in `assets-src/garden-02-*.png`). Adding one: key
+     it, add a `ground(id, height, solidRow, bottom)` line to
+     `GROUND_IMAGES` and a `GROUNDS` entry (its tones; the option list is
+     the keys of `GROUNDS`), a price and the `homeScene.opt.ground.<id>`
+     label.
    - Gravel and meadow are still drawn in code: a band, then a gradient
      from the ground's `front` colour to its `deep` one (`GROUNDS`), with a
      lip, tufts (pebbles on gravel) and a few flowers. The path is SVG too.
@@ -268,17 +331,28 @@ toolbars), and zoomed out the world stays whole inside it.
    shop's preview cuts the wall for the window it shows as well.
 4. Structure (`HouseStructure`): slabs, inner walls with their doorways, the
    outer walls in the facade material, the garden door, the roofs. No stairs.
-5. Garden objects, trees and the bamboo (`GardenObjects`, HTML pictures
-   from `public/reserve/garden/`, each with its night veil, a span masked by
-   the same picture). Every object stands on its base at its `height` in
-   world units; objects marked `mount: 'fence'` (wall fountain, wall
-   lantern) hang on the fence, halfway up its panels, in front of it.
-6. Furniture (`FurnitureLayer`, HTML images). No drop shadow.
-7. Front (`LightingLayer`, no pointer events): terrace railings, the night
-   shade, then warm radial glows from the lamps placed in the rooms
-   (catalogue items with `glow: true`) and the garden objects that give
-   light (a `glow` in `GARDEN_LIST`: the height on the picture where the
-   flame or bulb is, from the top).
+5. Furniture (`FurnitureLayer`, HTML images). No drop shadow.
+6. Objects standing on a terrace or a flat roof (`GardenObjects`), drawn at
+   most `TERRACE_MAX_H` (168) tall, between the terrace floor and its front,
+   or on the roof's board between its parapets.
+7. Front (`LightingLayer`, no pointer events): terrace railings (in front of
+   what stands on the terrace), the night shade, then warm radial glows from
+   the lamps placed in the rooms (catalogue items with `glow: true`) and the
+   lights on terraces.
+8. Objects on the ground, trees, the bamboo and the harvesting panda
+   (`GardenObjects`, HTML pictures — `public/reserve/garden/` or the shop's
+   pictures —, each with its night veil, a span masked by the same picture),
+   stacked by depth. A garden object stands on its base at its `height` in
+   world units; any other shop item at the house's scale (`outdoor.js`), a
+   wall item hung on the fence. A pet walks about (`PetSprite`) except in
+   the Decor tab, where it is a still picture to drag. They go anywhere in the
+   scene; over the house's footprint an object is set down in front of the
+   house (its base below the ground line). Objects marked `mount: 'fence'`
+   (wall fountain, wall lantern) hang on the fence, halfway up its panels,
+   in front of it, when dropped over it; elsewhere they stand on the ground.
+9. `GardenGlows`: the glows of the lights on the ground (a `glow` in
+   `GARDEN_LIST`: the height on the picture where the flame or bulb is,
+   from the top), only at night.
 
 Static layers are `memo` components keyed on the data they draw; the camera
 never re-renders them. There are no CSS filters on large areas: depth comes
@@ -308,12 +382,20 @@ preview alike:
 - **No drop shadow** (it made objects look like they floated).
 
 Sizes use container units (`cqw`), so the same component draws the room in
-the world and in the shop's preview. Garden objects follow the same rules:
-one size, kept inside the garden plot (`gardenItemSpot`).
+the world and in the shop's preview. A shop item placed outdoors keeps the
+same scale (`outdoor.js`); garden objects have their garden size.
 
-**The catalogue** (`houseCatalog.js`, 331 items in three deliveries). Each
-item has an aisle (`cat`: furniture, bath, appliances, lighting, kitchenware,
-food, windows, paintings, decor, plants, household, hobbies), a placement (`type`: `sol` floor, `mur` wall, `surface` on a piece
+**Pets** (aisle `pets`, `pet: 'panda' | 'shiba' | 'cat'`): a red panda, a
+shiba and a tabby cat. Bought like furniture and placed in a room, on a
+terrace or roof, or in the garden; once placed they walk to and fro and play
+a pose now and then (`PetSprite`, frames from `pets.js`). Their still
+picture is what the shop and the Decor mode show.
+
+**The catalogue** (`houseCatalog.js`, 458 items: four deliveries, the garden
+objects and the pets). Each item has an aisle (`cat`: furniture, bath,
+appliances, fixtures (switches and sockets), lighting, kitchenware, food,
+windows, paintings, decor, plants, garden, household, hobbies, music, sport,
+pets), a placement (`type`: `sol` floor, `mur` wall, `surface` on a piece
 of furniture, `plafond` hung from the ceiling, which starts at the top of the
 room and glows from its shade), `h`, a price, the rooms it suits and its
 delivery `batch` (`NEW_BATCH` gets the "new" badge). Items with the same
@@ -329,15 +411,23 @@ room opens its wall behind them (§4.2). Food is drawn a little from above, as
 plates and bowls are everywhere in the shop. Paintings show no photograph of
 a person.
 
+**Prices** (2026-12-11, owner's request: closer to real life, and higher, so
+the house fills more slowly). Each item carries `eur`, a rough real-world
+price, and its price in coins is `coinsFor(eur) = max(10, 6 · eur^0.6)`
+rounded to 5: the gaps follow real life, compressed (a mug 20, a bedside
+lamp 55, a painting about 125, a fridge 355, a leather sofa 485, a piano
+870). Pets have their own price (cat 900, shiba 1000, red panda 1500). Each
+extra copy still costs 25 % more.
+
 **Retired furniture.** The first set of pictures (48 ids) and the four photo
 frames of the second delivery (`cadreFamille`, `cadrePlage`, `cadreDouble`,
 `cadreOvale`), listed with their base price in `RETIRED_PRICES`, were
 withdrawn. They are no longer sold and no
 longer drawn: `itemById` does not know them, so the room and the night glows
 skip them, and room counts use `countDrawn`. Nothing in the student's data is
-rewritten: `purchasedCounts` and `placedItems` keep them as history. A
-one-time refund at those prices is possible but writes to accounts, so it
-waits for the owner's approval. Never reuse a retired id.
+rewritten: `purchasedCounts` and `placedItems` keep them as history. They
+were refunded once, at the prices paid, with the owner's approval (§3.3).
+Never reuse a retired id.
 
 ### 4.4 Time of day
 
@@ -346,8 +436,11 @@ clock's minutes (the same sky for everyone, so a visited house looks the same
 to its visitor): day from :00 to :30, night from :30 to :00. Dawn and dusk sit
 on those two edges, about 2.5 minutes each. `dayLight.js` interpolates between
 the key times of the cycle and returns the sky colours, the sun or moon
-position and a `night` factor 0..1; `useDayPhase` reads it every 5 seconds,
-so transitions are continuous. At night every room is dimmed — less when a
+position and a `night` factor 0..1; `useDayPhase` reads it every 5 seconds
+but only hands a new minute on in steps — half a minute while the sky holds
+still, every reading within 3.5 minutes of dawn or dusk — so the scene and
+its pictures re-render a few times a minute at most, and the transitions
+stay smooth. At night every room is dimmed — less when a
 lamp lights it, never so much that it cannot be decorated — and the light
 comes from the lamps placed in the rooms and the garden's lights.
 
@@ -359,9 +452,21 @@ time of day mapped onto the cycle: 6:00 is dawn, 18:00 dusk) forces the sky.
 The camera flies on a critically damped curve (850 ms, its own
 requestAnimationFrame loop; every new flight or gesture takes a new token, so
 two flights can never leave a frozen camera); springs for the toolbars; the
-bamboo sways with a CSS transform. `prefers-reduced-motion` (through `MotionConfig reducedMotion="user"`
+bamboo sways with a CSS transform (held, with the ripe glow, while the
+camera moves: both repaint their SVG). `prefers-reduced-motion` (through `MotionConfig reducedMotion="user"`
 and `useReducedMotion`): the camera jumps, the sway stops, the cut is a
 cross-fade.
+
+**The harvest** (2026-12-11). A cut — by hand or by the auto-harvest — is
+played by the red panda (`HarvestPanda`, the `harvester-sprites.png`
+atlas): it walks in from the scene's right edge, raises its axe, strikes
+(the bamboo falls then, and only then do the coins fly to the counter), fills
+its basket and walks back out the way it came. The coins are saved at once;
+the counter holds them back until the strike. If the panda cannot play (the
+page hidden, the garden left), a 15 s guard (`HARVEST_MAX_MS`) releases
+them. Under reduced motion there is no panda: the cut is the cross-fade.
+Pets walk at a calm pace (CSS background frames and timers, no React render
+per frame) and stand still under reduced motion.
 
 ---
 
@@ -370,13 +475,47 @@ cross-fade.
 | Where | Gestures | Toolbar |
 |---|---|---|
 | **House** (whole scene) | one finger / mouse drag: pan · pinch / wheel: zoom · tap a room: zoom on it (Decorate) · tap the garden: zoom on it | Build button, recentre |
-| **House, Build** | same, plus "+" slots at the end of each floor and above the top floor; tap a room to select it | Rooms (add — also one button per floor —, enlarge, kind, remove in two steps, or why it cannot be removed), Floors (add a floor, add a terrace), Roof (style, colour), Facade |
+| **House, Build** | same, plus "+" slots at the end of each floor and above the top floor; tap a room to select it | Rooms (add — also one button per floor —, enlarge, remove in two steps, or why it cannot be removed), Floors (add a floor, add a terrace), Roof (style, colour), Facade |
 | **Room, Decorate** | drag a piece of furniture to move it · tap it for its handles (turn, resize) and bubble (front, back, lock, remove) · swipe right or down on empty space: back · tap a neighbouring room: go there | Add an object, open the shop |
-| **Room, Arrange** | same navigation | Room kind, paint, wallpaper, floor, skirting |
-| **Garden** | drag a garden object to move it (Decor tab) · swipe: back | Bamboo (progress, cut, auto-harvester) · Decor (objects, trees, ground, fence, path, horizon; objects and trees are a row of tiles, the one selected shows how many are placed, places one from the shed or buys one) |
+| **Room, Arrange** | same navigation | Paint, wallpaper, floor, skirting |
+| **Garden, Decorate** | like a room: drag an object anywhere — the garden, in front of the house, onto a terrace or a flat roof —, tap it for its handles (turn, resize; a pet is never turned) and bubble (take out of the garden), pan and zoom like the whole house | Add an object (the shed's garden objects and trees, then every shop item bought and not placed), open the shop |
+| **Garden, Arrange** | swipe: back | Ground, fence, path, horizon |
+| **Bamboo** (a tap on the bamboo itself, or its pill) | swipe: back | The bamboo panel: progress, cut, auto-harvest (on, or "In the shop · price") |
 
-Every gesture stays within the scene (§4.1). Furniture and garden objects
-follow the finger only within their room or the garden.
+**Pets.** A pet (red panda, shiba, cat) is always alive, Decorate included:
+it wanders along its whole floor, through the other rooms (outdoors: around
+its spot, along its terrace or roof), and only within its own room while
+that room is decorated. A tap catches it where it is (that spot is saved);
+it stands still while selected or carried. What it does is a weighted mix of
+walks (stroll, trot, dash) and short sequences of poses (`pets.js`,
+PET_BEHAVIOURS), never the same one twice in a row; each weight is a
+[day, night] pair, so by night it mostly naps, and longer. In the shop, the
+animals have their own corner under the auto-harvest, alive on a strip of
+meadow; unfiltered, they are not on a shelf.
+
+**Terraces.** The objects standing on a terrace are drawn in their own
+stacking context (`isolation`), so the glass railing stays in front of
+them; at night only the terrace's floor is shaded, and its objects get the
+outdoors' night veil.
+
+Every gesture stays within the scene (§4.1). Furniture follows the finger
+only within its room; garden objects go anywhere in the scene.
+
+**Full screen.** A button at the end of the top bar shows the house over
+the whole screen, without the app's sides and dock (the view is mounted on
+`document.body`, z-index 600, under the dialogs), with the coins in its top
+bar. It also asks the browser for its full screen (best effort: an iPhone
+has none, and the view covers the viewport by itself). The button again,
+Escape at the whole-house level, or leaving the browser's full screen ends
+it.
+
+**Buying furniture.** The shop no longer asks for a room: a purchase goes
+to the student's things, with a line saying how many are waiting there, and
+is placed from a room (Decorate → Add an object) or outdoors (Garden → Decor
+→ Your things). A garden object goes to the shed and can only stand
+outdoors. The auto-harvest is bought at the top of the shop, in two taps. The shop's sort, room and
+placement filters sit behind one "Refine" button with a count of those in
+use; the aisles are one scrolling line.
 
 **Small screens.** Under 520 px the page header puts the title and the coins
 on one line and the Home / Shop tabs on the next; under 420 px the modes not
@@ -384,7 +523,8 @@ in use show only their icon (each button keeps a 44 px target) and the zoom
 buttons give way to the pinch. The dock scrolls when it is taller than 46 % of
 the stage, without ever squashing a row; the hint and the garden note wrap
 instead of being cut. The bamboo's ready pill is shown in the whole-house view
-only (in the garden, the Bamboo tab says the same).
+only (its panel says the same). In the shop, a round button above the dock
+goes back to the top once the storefront has scrolled away.
 
 The visit screen uses `HouseScene` with `readOnly`: pan, zoom, tap a room to
 zoom on it, back. No handle, no toolbar, nothing written.
@@ -402,17 +542,21 @@ second buys and applies. An option bought once is available everywhere.
   30 min).
 - `COINS_PER_MINUTE = 2`: a full bamboo pays 480. Cutting is possible at any
   time and pays the minutes banked. No bonus ladder any more.
-- Auto-harvester (`purchasedCounts.autoHarvester`): cuts automatically when the
-  bamboo is full during a session and pays the minutes; each cut is recorded
-  in `bamboo.autoCut` and animated the next time the garden is shown.
-- Test accounts (`gardenRules`): an 8-minute bamboo, the harvester at 50 000.
+- Auto-harvest ("Récolte automatique", `purchasedCounts.autoHarvester`, 300
+  coins, sold at the top of the shop): cuts automatically when the bamboo is
+  full during a session and pays the minutes; each cut is recorded in
+  `bamboo.autoCut` and played by the panda the next time the garden is shown.
+- Every account has the same rules (`gardenRules` returns `STANDARD_RULES`):
+  the 8-minute test bamboo was removed at the owner's request (2026-12-11).
 - The group grove (`src/lib/groupGrove.js`) is a separate system and is not
   affected.
 
 ### 6.2 Prices (`src/lib/house/housePrices.js`)
 
-One object, `HOUSE_PRICES`, scaled on the existing economy (furniture 10–160
-in `houseCatalog.js`, each extra copy 25 % dearer; a full bamboo 480). A price of 0 means free and needs no purchase.
+One object, `HOUSE_PRICES`, for the house and the garden's options (shop
+items are priced in `houseCatalog.js`, §4.3; a full bamboo pays 480). A
+price of 0 means free and needs no purchase. These were left as they were
+when the shop's prices went up (2026-12-11).
 
 | What | Price |
 |---|---|
@@ -424,25 +568,23 @@ in `houseCatalog.js`, each extra copy 25 % dearer; a full bamboo 480). A price o
 | Facade: render / light wood / white stone / brick | 0 / 120 / 140 / 120 |
 | Wallpapers | 40–80 |
 | Floors | 0 (light oak) – 80 |
-| Garden ground: lawn / gravel / meadow | 0 / 60 / 80 |
+| Garden ground: lawn / gravel / meadow, sand / pavement / forest floor, autumn leaves / snow | 0 / 60 / 80 / 90 / 100 / 120 |
 | Fences: picket / rail, rope / chain / woven / panel, lattice, bamboo / hedge, arched / slats / iron / modern, gabion / leaf / stone | 0 / 40 / 50 / 60 / 70 / 80 / 90 / 100 / 110 / 120 / 130 |
 | Paths: stones / gravel / boardwalk | 0 / 40 / 70 |
 | Horizons: forest / hills / city / sea / valley | 0 / 100 / 120 / 140 / 100 |
-| Garden lights: solar light / candle lantern / lamp post / wall lantern | 20 / 30 / 40 / 45 each |
-| Garden objects: birdhouse / birdbath / bench / sundial / stone bench / fire pit / wall fountain / arch / pond (lotus bowl) / swing / fountain | 60 / 70 / 80 / 80 / 90 / 100 / 110 / 120 / 140 / 160 / 180 each |
-| Trees: cypress, poplar / birch / pine, maple, olive, ginkgo, eucalyptus / oak, palm, chestnut, cedar / willow, cherry / baobab | 160 / 180 / 200 / 220 / 240 / 260 each |
 
-Paint colours, roof colours and skirting are free.
+Paint colours, roof colours and skirting are free. Garden objects and trees
+are shop items since 2026-12-11 (aisle `garden`), priced like the rest: a
+solar light 30, a birdhouse 55, a bench 185, an oak 280, a baobab 485.
 
 ### 6.3 Limits (`houseModel.js`)
 
 `MAX_FLOORS = 3` (ground + 2). A floor holds at most `FLOOR_MAX_UNITS` width
 units; an upper floor can never be wider than the floor below it. Terraces
-are only on upper floors and always at the right end of their floor. Garden
-objects (`limit` in `GARDEN_LIST`, placed and in the shed together): eight
-solar lights; six lamp posts and six candle lanterns; four wall lanterns; two
-of each bench (wooden and stone), birdbath, wall fountain and birdhouse; two
-of each tree; one of every other object.
+are only on upper floors and always at the right end of their floor.
+Outdoors: at most `GARDEN_MAX_ITEMS` (80) objects. The per-kind limits of
+the garden objects were dropped when they moved to the shop (2026-12-11):
+each extra copy costs 25 % more, like furniture.
 
 ---
 
@@ -475,10 +617,18 @@ of each tree; one of every other object.
 - The furniture pictures are generated; their real heights in the catalogue
   are estimates, tuned by eye against the room. An object's hit area is its
   whole picture box, transparent margins included.
-- Retired furniture disappears from rooms without a refund until the owner
-  approves one (§4.3).
+- Retired furniture disappears from rooms; it was refunded once (§3.3).
 - Terraces are open-air but still hold furniture; nothing stops a bathtub on a
-  terrace.
+  terrace. Objects on a terrace or a flat roof are drawn smaller (at most 168
+  world units); on a terrace they stand behind its railing.
+- At night the shade of a terrace covers its whole box, so the sky above a
+  terrace looks a little darker than around it.
+- The pets are drawn from 4×4 sheets at half size; a pet in the garden
+  wanders at most 190 world units each way from its spot.
+- A painted ground ends on a plain colour below the scene: a very tall
+  stage shows where its texture stops.
+- Full screen on an iPhone covers the page but not Safari's own bars (no
+  Fullscreen API for web pages there).
 - The day / night cycle is a fixed one-hour loop on the clock's minutes (no
   seasons, no local time): where the time zone is offset by 30 or 45 minutes,
   day starts at that offset instead of on the hour.

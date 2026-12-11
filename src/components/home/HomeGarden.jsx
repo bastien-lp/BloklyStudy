@@ -10,10 +10,11 @@
  * drawn by GardenObjects, in the HTML layer, so they can be dragged and
  * stacked by depth.
  *
- * Painted pictures where there are some (materials.js): the lawn is one
- * painted field (GROUND_IMAGES, repeated and mirrored), each fence a painted
- * panel repeated along the plot (FENCE_IMAGES), the trees the garden's own
- * pictures. Gravel, meadow and the paths are still drawn in code.
+ * Painted pictures where there are some (materials.js): lawn, sand, forest
+ * floor, pavement, snow and autumn leaves are each one painted field
+ * (GROUND_IMAGES, repeated and mirrored), each fence a painted panel repeated
+ * along the plot (FENCE_IMAGES), the trees the garden's own pictures. Gravel,
+ * meadow and the paths are still drawn in code.
  *
  * Outdoors, so everything darkens at night: drawn colours go through `tint`,
  * pictures get a veil of the night's blue cut to their own shape (Painted),

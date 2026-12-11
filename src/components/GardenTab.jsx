@@ -8,43 +8,39 @@
  *
  * What a student reads here, in order: how far the bamboo has grown (its
  * eight segments and the minutes banked), what cutting pays right now (it can
- * be cut at any time), the auto-harvester (buy it, or see it is on), and
- * which subjects fed the bamboo.
+ * be cut at any time), the auto-harvest (on, or a link to the shop, where it
+ * is bought since 2026-12-11), and which subjects fed the bamboo.
  *
  * Props:
  *   garden    { pool, by }
  *   rules     the account's garden rules (default: the standard ones)
  *   subjects  the main document's subjects (names and colours of the tints)
- *   coins     current balance, to know whether the harvester can be bought
- *   harvester whether the auto-harvester is bought
+ *   harvester whether the auto-harvest is bought
  *   cutting   true while a cut is being animated (the button rests)
  *   onCut()   cut the bamboo
- *   onBuyHarvester() buy the auto-harvester
+ *   onGoShop() open the shop, where the auto-harvest is sold
  */
 
-import { useState } from 'react';
 import { motion } from 'motion/react';
-import { Scissors, Tractor, Check, X } from 'lucide-react';
+import { Scissors, Check, Store } from 'lucide-react';
 import { useTranslation } from '../i18n';
 import {
   COINS_PER_MINUTE, SEGMENTS, STANDARD_RULES,
   gardenState, cutValue, contributions,
 } from '../lib/bambooGarden';
 import { SCENE } from '../lib/gardenPalette';
+import { asset } from '../lib/assets';
 import { CoinIcon } from './GardenScene';
 
 export default function GardenTab({
-  garden, rules = STANDARD_RULES, subjects = [], coins = 0, harvester = false, cutting = false,
-  onCut, onBuyHarvester,
+  garden, rules = STANDARD_RULES, subjects = [], harvester = false, cutting = false,
+  onCut, onGoShop,
 }) {
   const { t, formatNumber } = useTranslation();
-  const [confirmHarvester, setConfirmHarvester] = useState(false);
 
   const state = gardenState(garden.pool, rules);
   const value = cutValue(garden.pool);
   const fed = contributions(garden.by, subjects);
-  const harvesterPrice = rules.harvesterPrice;
-  const canBuyHarvester = !harvester && coins >= harvesterPrice;
   const canCut = garden.pool > 0 && !cutting;
   const held = Math.min(garden.pool, state.capacity);
 
@@ -93,9 +89,10 @@ export default function GardenTab({
         </button>
       </div>
 
-      {/* ── The auto-harvester: bought once, then it cuts a full bamboo by itself ── */}
+      {/* ── The auto-harvest: bought once (in the shop), then the red panda cuts a full bamboo ── */}
       <div className="hv-row hv-row-wrap" style={{ gap: 10 }}>
-        <Tractor size={18} strokeWidth={2} color={SCENE.leaf} style={{ flexShrink: 0 }} aria-hidden="true" />
+        <img src={asset('reserve/pets/pandaRoux.png')} alt="" width="30" height="36" draggable={false}
+          style={{ flexShrink: 0, objectFit: 'contain' }} />
         <div className="hv-grow" style={{ minWidth: 160 }}>
           <div className="hv-strong" style={{ fontSize: '.78rem' }}>{t('garden.harvesterName')}</div>
           <div className="hv-text" style={{ fontSize: '.68rem' }}>{t('garden.harvesterText', { minutes: state.capacity })}</div>
@@ -104,22 +101,10 @@ export default function GardenTab({
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: '.72rem', fontWeight: 700, color: SCENE.leaf }}>
             <Check size={14} strokeWidth={2.6} aria-hidden="true" /> {t('garden.harvesterOn')}
           </span>
-        ) : confirmHarvester ? (
-          <span className="hv-row">
-            <button type="button" className="hv-btn hv-btn-quiet" onClick={() => setConfirmHarvester(false)}
-              aria-label={t('common.cancel')}>
-              <X size={15} strokeWidth={2.4} aria-hidden="true" />
-            </button>
-            <button type="button" className="hv-btn" disabled={!canBuyHarvester}
-              onClick={() => { setConfirmHarvester(false); if (canBuyHarvester) onBuyHarvester?.(); }}>
-              <Check size={15} strokeWidth={2.6} aria-hidden="true" />
-              {t('homeScene.buyFor')} · {formatNumber(harvesterPrice)} <CoinIcon size={13} />
-            </button>
-          </span>
         ) : (
-          <button type="button" className="hv-btn hv-btn-quiet" onClick={() => setConfirmHarvester(true)}
-            title={canBuyHarvester ? t('garden.harvesterName') : t('garden.needCoins', { count: harvesterPrice - coins })}>
-            {t('garden.harvesterBuy')} · {formatNumber(harvesterPrice)} <CoinIcon size={13} />
+          <button type="button" className="hv-btn hv-btn-quiet" onClick={onGoShop}>
+            <Store size={15} strokeWidth={2.4} aria-hidden="true" />
+            {t('garden.harvesterInShop')} · {formatNumber(rules.harvesterPrice)} <CoinIcon size={13} />
           </button>
         )}
       </div>

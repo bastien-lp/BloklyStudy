@@ -12,6 +12,21 @@
  * THE SHAPE, in short:
  *   house = { v, modules[], exterior, garden, unlocks[], migratedFrom? }
  *   module = { id, floor, order, width S|M|L|XL, kind, terrace, style, placedItems[] }
+ *   garden item = { uid, kind, x, y, on? }: on the ground, x / y in % of the
+ *     garden's object band (past 0..100 when it stands beside the garden or
+ *     on the front strip); `on` (added later, absent = the ground) is the
+ *     terrace it stands on, x / y then in % of that terrace, or since
+ *     2026-12-11 a flat roof, `roof:<floor>` (gardenPlace.js).
+ *     `kind` is a garden object or tree (materials.js GARDEN_ITEMS) or,
+ *     since 2026-12-11, any shop item (houseCatalog.js): everything sold can
+ *     stand outdoors.
+ *   garden.stock = { [garden kind]: copies in the shed }: the garden objects
+ *     and trees owned but not placed. They are bought in the shop now, and
+ *     still kept there (the same field as before: nothing to migrate). A
+ *     shop item placed outdoors is not in the shed: like a piece of
+ *     furniture, it is owned in `purchasedCounts` and placed (placedCounts
+ *     counts the garden too), so putting it away returns it to the student's
+ *     things.
  * Floors are numbered from the ground (0) up to MAX_FLOORS - 1. Inside a floor
  * the rooms stand left to right by `order`; every floor starts at the house's
  * left wall, an upper floor is never wider than the floor below, and terraces
@@ -24,10 +39,8 @@
  * so a room taken down later (removeModule) never comes back from them.
  */
 
-import { ROOMS } from '../houseCatalog';
-import {
-  OPTION_GROUPS, cleanOption, KINDS, GARDEN_ITEMS, GARDEN_ITEM_LIMITS,
-} from './materials';
+import { ROOMS, itemById } from '../houseCatalog';
+import { OPTION_GROUPS, cleanOption, KINDS, GARDEN_ITEMS } from './materials';
 import { optionPrice } from './housePrices';
 
 export const HOUSE_VERSION = 1;
@@ -45,6 +58,22 @@ export const OUTER_WALL = 14;
 export const FLOOR_MAX_UNITS = 16;
 /** The kind every terrace carries. */
 export const TERRACE_KIND = 'terrace';
+/** Most things a garden can show at once (a long list would slow the scene and fill the document). */
+export const GARDEN_MAX_ITEMS = 80;
+/** `on` of a garden item standing on a flat roof: this prefix and the floor the roof covers. */
+export const ROOF_PREFIX = 'roof:';
+/** The `on` value of the flat roof over that floor. */
+export const roofTarget = floor => `${ROOF_PREFIX}${floor}`;
+/** The floor of a roof target, or null when `on` is not one. */
+export function roofFloor(on) {
+  const m = typeof on === 'string' && /^roof:(\d)$/.exec(on);
+  return m ? Number(m[1]) : null;
+}
+
+/** A garden object or tree: owned in the garden's shed, not in purchasedCounts. */
+export const isShedKind = kind => GARDEN_ITEMS.includes(kind);
+/** Whether a kind may stand outdoors: a garden object, or anything the shop sells. */
+export const isGardenKind = kind => isShedKind(kind) || !!itemById(kind);
 
 /** The old fixed rooms and the kind each one becomes. */
 const legacyKind = id => ROOMS.find(r => r.id === id)?.kind || 'living';
@@ -159,6 +188,32 @@ function normaliseModules(modules) {
   return out;
 }
 
+/** How far an object outdoors can be resized (the same range as the rooms' handles, RoomSelection). */
+export const GARDEN_SCALE_MIN = 0.4;
+export const GARDEN_SCALE_MAX = 2.5;
+
+/**
+ * One garden object. On the ground its x / y may go past the band (beside
+ * the garden, on the front strip: gardenPlace.js keeps it in the scene); on
+ * a terrace (`on`) they stay within it. `rot` (whole degrees) and `scale`
+ * (since 2026-12-11, turned and resized with the handles like furniture) are
+ * only written when they differ from 0 and 1, and `on` only when set:
+ * Firestore refuses undefined, and an object never turned stays as it was.
+ */
+function cleanGardenItem(it, i) {
+  const on = typeof it.on === 'string' && it.on ? it.on.slice(0, 40) : null;
+  const rot = ((Math.round(num(it.rot)) % 360) + 360) % 360;
+  const scale = Math.round(clamp(num(it.scale, 1), GARDEN_SCALE_MIN, GARDEN_SCALE_MAX) * 100) / 100;
+  return {
+    uid: String(it.uid ?? `g${i}`), kind: it.kind,
+    x: on ? clamp(num(it.x, 50), 0, 100) : clamp(num(it.x, 50), -2000, 300),
+    y: on ? clamp(num(it.y, 50), 0, 100) : clamp(num(it.y, 50), -50, 400),
+    ...(on ? { on } : {}),
+    ...(rot ? { rot } : {}),
+    ...(scale !== 1 ? { scale } : {}),
+  };
+}
+
 function cleanGarden(raw) {
   const g = asObject(raw);
   const stock = asObject(g.stock);
@@ -168,11 +223,9 @@ function cleanGarden(raw) {
     path: cleanOption('path', g.path ?? DEFAULT_GARDEN.path),
     horizon: cleanOption('horizon', g.horizon ?? DEFAULT_GARDEN.horizon),
     items: (Array.isArray(g.items) ? g.items : [])
-      .filter(it => it && GARDEN_ITEMS.includes(it.kind))
-      .map((it, i) => ({
-        uid: String(it.uid ?? `g${i}`), kind: it.kind,
-        x: clamp(num(it.x, 50), 0, 100), y: clamp(num(it.y, 50), 0, 100),
-      })),
+      .filter(it => it && isGardenKind(it.kind))
+      .slice(0, GARDEN_MAX_ITEMS)
+      .map((it, i) => cleanGardenItem(it, i)),
     stock: Object.fromEntries(GARDEN_ITEMS.map(k => [k, Math.max(0, Math.round(num(stock[k])))])),
   };
 }
@@ -307,13 +360,27 @@ function floorFits(floors, f, mods) {
   return true;
 }
 
-/** Copies of each furniture item placed in the house, every room together. */
+/**
+ * Copies of each item placed: every room, and outdoors (the garden, the
+ * terraces, the roofs). What a student still has to place is
+ * purchasedCounts minus this.
+ */
 export function placedCounts(house) {
   const counts = {};
   for (const m of house.modules) {
     for (const p of m.placedItems) counts[p.itemId] = (counts[p.itemId] || 0) + 1;
   }
+  for (const it of house.garden.items) counts[it.kind] = (counts[it.kind] || 0) + 1;
   return counts;
+}
+
+/**
+ * Copies of an item a student owns: a garden object or tree counts the shed
+ * and the garden; anything else its purchases (purchasedCounts).
+ */
+export function ownedCopies(house, purchasedCounts, id) {
+  if (!isShedKind(id)) return purchasedCounts?.[id] || 0;
+  return (house.garden.stock[id] || 0) + house.garden.items.filter(it => it.kind === id).length;
 }
 
 /** Whether an option is available: free, or bought once. */
@@ -410,12 +477,18 @@ export function removeBlock(house, id) {
 
 /**
  * Takes a room down. Its furniture goes back to the student's things (what is
- * owned but placed nowhere: purchasedCounts minus placedCounts); nothing is
+ * owned but placed nowhere: purchasedCounts minus placedCounts); what stood
+ * on a terrace goes back too, the garden objects to the shed. Nothing is
  * refunded. Returns null when removeBlock forbids it.
  */
 export function removeModule(house, id) {
   if (removeBlock(house, id)) return null;
-  return withModules(house, house.modules.filter(m => m.id !== id));
+  const next = withModules(house, house.modules.filter(m => m.id !== id));
+  const onIt = house.garden.items.filter(it => it.on === id);
+  if (!onIt.length) return next;
+  const stock = { ...house.garden.stock };
+  onIt.forEach(it => { if (isShedKind(it.kind)) stock[it.kind] = (stock[it.kind] || 0) + 1; });
+  return { ...next, garden: { ...next.garden, stock, items: house.garden.items.filter(it => it.on !== id) } };
 }
 
 /** Relabels a room (terraces keep their kind). */
@@ -465,35 +538,63 @@ export function setPlaced(house, moduleId, list) {
   return { ...house, modules: house.modules.map(m => (m.id === moduleId ? { ...m, placedItems: list } : m)) };
 }
 
-/* ── Garden objects ───────────────────────────────────────────────────── */
+/* ── Outdoors: the garden, the terraces, the roofs ────────────────────── */
 
-const gardenCount = (house, kind) =>
-  house.garden.items.filter(it => it.kind === kind).length + (house.garden.stock[kind] || 0);
-
-/** Whether one more copy of a garden object may be bought. */
-export function canBuyGardenItem(house, kind) {
-  return GARDEN_ITEMS.includes(kind) && gardenCount(house, kind) < GARDEN_ITEM_LIMITS[kind];
+/** A garden object or tree bought in the shop: one more copy in the shed. */
+export function addToShed(house, kind) {
+  if (!isShedKind(kind)) return null;
+  const stock = { ...house.garden.stock, [kind]: (house.garden.stock[kind] || 0) + 1 };
+  return { ...house, garden: { ...house.garden, stock } };
 }
 
-/** Puts a garden object in the garden, from a purchase or (fromStock) from the shed. */
-export function placeGardenItem(house, { uid, kind, x, y }, fromStock = false) {
-  if (fromStock && !(house.garden.stock[kind] > 0)) return null;
-  if (!fromStock && !canBuyGardenItem(house, kind)) return null;
+/** Whether one more thing can be set down outdoors. */
+export const canPlaceOutdoors = house => house.garden.items.length < GARDEN_MAX_ITEMS;
+
+/**
+ * Sets something down outdoors: a garden object or tree from the shed, or
+ * any other item from the student's things (the caller checks that a copy
+ * is left to place: purchasedCounts minus placedCounts).
+ */
+export function placeGardenItem(house, { uid, kind, x, y }) {
+  if (!isGardenKind(kind) || !canPlaceOutdoors(house)) return null;
   const stock = { ...house.garden.stock };
-  if (fromStock) stock[kind] -= 1;
+  if (isShedKind(kind)) {
+    if (!(stock[kind] > 0)) return null;
+    stock[kind] -= 1;
+  }
   return { ...house, garden: { ...house.garden, stock, items: [...house.garden.items, { uid, kind, x, y }] } };
 }
 
-/** Moves a garden object (x / y in % of the garden plot). */
-export function moveGardenItem(house, uid, x, y) {
-  const items = house.garden.items.map(it => (it.uid === uid ? { ...it, x: clamp(x, 0, 100), y: clamp(y, 0, 100) } : it));
+/**
+ * Moves a garden object to a spot (gardenPlace.js gardenSpotAt): on the
+ * ground, or on a terrace or a flat roof when `spot.on` names one.
+ */
+export function moveGardenItem(house, uid, spot) {
+  const items = house.garden.items.map((it, i) => {
+    if (it.uid !== uid) return it;
+    const onTerrace = spot.on && house.modules.some(m => m.id === spot.on && m.terrace);
+    const on = onTerrace || roofFloor(spot.on) != null ? spot.on : null;
+    return cleanGardenItem({ ...it, x: spot.x, y: spot.y, on }, i);
+  });
   return { ...house, garden: { ...house.garden, items } };
 }
 
-/** Takes a garden object back to the shed: nothing bought is ever lost. */
+/** Turns or resizes something placed outdoors: `changes` holds `rot` and / or `scale`. */
+export function setGardenItem(house, uid, changes) {
+  const items = house.garden.items.map((it, i) => (it.uid === uid
+    ? cleanGardenItem({ ...it, rot: changes.rot ?? it.rot, scale: changes.scale ?? it.scale }, i)
+    : it));
+  return { ...house, garden: { ...house.garden, items } };
+}
+
+/**
+ * Puts something placed outdoors away: a garden object back to the shed,
+ * anything else back among the student's things. Nothing bought is lost.
+ */
 export function storeGardenItem(house, uid) {
   const item = house.garden.items.find(it => it.uid === uid);
   if (!item) return house;
-  const stock = { ...house.garden.stock, [item.kind]: (house.garden.stock[item.kind] || 0) + 1 };
+  const stock = { ...house.garden.stock };
+  if (isShedKind(item.kind)) stock[item.kind] = (stock[item.kind] || 0) + 1;
   return { ...house, garden: { ...house.garden, stock, items: house.garden.items.filter(it => it.uid !== uid) } };
 }

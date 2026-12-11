@@ -36,8 +36,10 @@
   position: absolute;
   left: 0;
   top: 0;
-  will-change: transform;
 }
+/* Only while the camera moves (useCamera): at rest the scene is painted at
+   its zoom, so a room seen up close stays sharp. */
+.hs-world.is-moving { will-change: transform; }
 
 .hs-layer {
   position: absolute;
@@ -141,6 +143,10 @@
   0%, 100% { opacity: .55; }
   50% { opacity: 1; }
 }
+/* Both animations repaint their SVG every frame: hold them while the camera
+   moves so a pan or a pinch only has the world layer to slide. */
+.hs-world.is-moving .hs-sway,
+.hs-world.is-moving .hs-ripe { animation-play-state: paused; }
 
 /* ── The view around the stage ─────────────────────────────────────────── */
 
@@ -154,6 +160,25 @@
   background: var(--bg-card);
   box-shadow: 0 18px 40px -28px rgba(0, 0, 0, .7);
 }
+
+/* Full screen: the view sits on document.body, over the app's chrome and
+   its dock (200), under the dialogs (1000). */
+.hv.is-full {
+  position: fixed;
+  inset: 0;
+  z-index: 600;
+  height: 100dvh;
+  border-radius: 0;
+  box-shadow: none;
+  overscroll-behavior: contain;
+}
+.hv.is-full .hv-top {
+  top: max(10px, env(safe-area-inset-top));
+  left: max(10px, env(safe-area-inset-left));
+  right: max(10px, env(safe-area-inset-right));
+}
+.hv.is-full .hv-dock { bottom: max(8px, env(safe-area-inset-bottom)); }
+.hv-coins { flex-shrink: 0; padding: 0 12px; gap: 6px; font-variant-numeric: tabular-nums; color: #D8A23C; }
 
 .hv-top {
   position: absolute;
@@ -275,6 +300,12 @@
 }
 .hv-row-wrap { flex-wrap: wrap; }
 .hv-grow { flex: 1; min-width: 0; }
+/* A line of text beside buttons keeps a readable width: the buttons wrap first. */
+.hv-row-wrap > .hv-grow.hv-text { flex-basis: 180px; }
+/* A title that gives way to the mode switch on the narrowest phones (the garden's). */
+@media (max-width: 360px) {
+  .hv-title-opt { display: none; }
+}
 
 .hv-label {
   font-size: .7rem;

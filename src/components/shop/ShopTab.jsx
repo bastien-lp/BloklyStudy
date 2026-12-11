@@ -4,10 +4,18 @@
  * Drawn as a place rather than a grid of cards (styles in ./shop.css):
  *   - the storefront: the shopkeeper behind her counter, whose speech bubble
  *     welcomes, reacts to a purchase and says so when a search finds nothing;
- *   - a toolbar: accent-insensitive search on the item names of the current
- *     language, a sort (by aisle, price up / down, new first, not owned
- *     first), the aisles, and combinable refinements (new, affordable, floor /
- *     wall / on furniture, suggested kind of room);
+ *   - right under it, the shop's one service: the auto-harvest (the red
+ *     panda who cuts the bamboo), bought once, in two steps;
+ *   - the pet corner: the animals for sale, alive (PetSprite) on a strip of
+ *     meadow, each with its paper tag; a tap opens its sheet. They have no
+ *     shelf of their own while the shop is browsed unfiltered (their aisle,
+ *     a search or a sort still lists them like the rest);
+ *   - a compact toolbar: accent-insensitive search on the item names of the
+ *     current language and a "Refine" button (with the number of refinements
+ *     in use), then the aisles on one line that scrolls sideways. "Refine"
+ *     unfolds the rest in one panel: the sort (by aisle, price up / down, new
+ *     first, not owned first), the suggested kind of room, and combinable
+ *     refinements (new, affordable, floor / wall / on furniture / ceiling);
  *   - wooden bookcases, one per aisle when sorted by aisle (a single one
  *     otherwise), each item standing on a plank with a paper price tag that
  *     shows the price actually paid (dynamicPrice), plus badges for "new",
@@ -16,26 +24,30 @@
  *     shelf, under the group's name, with a dot per colour; the first colour
  *     the filters keep stands for the others;
  *   - tapping an item opens ShopItemSheet: preview in a room, choice of
- *     colour, buy, place now.
+ *     colour, buy (the copy goes to the student's stash of items; a garden
+ *     object or tree to the garden's shed: aisle 'garden');
+ *   - once the storefront has scrolled out of sight, a round button above
+ *     the app's dock goes back to the top.
  *
- * Data stays in the page: `onBuy` and `onPlace` (PageReserve) write the
- * account; this component holds only view state (filters, sheet, keeper line).
+ * Data stays in the page: `onBuy` (PageReserve) writes the account; this
+ * component holds only view state (filters, sheet, keeper line).
  */
 
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { AnimatePresence, MotionConfig, motion } from 'motion/react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, MotionConfig, motion, useReducedMotion } from 'motion/react';
 import {
-  Search, X, ArrowUpDown, Sparkles, Wallet, Home, Check, Package, Lock,
-  TrendingUp, Store, PackageOpen, RotateCcw,
+  Search, X, ArrowUpDown, Sparkles, Wallet, Home, Check, Package,
+  TrendingUp, Store, PackageOpen, RotateCcw, SlidersHorizontal, PawPrint, ArrowUp,
 } from 'lucide-react';
+import { HARVESTER_ATLAS, PET_ATLASES } from '../../lib/house/pets';
+import PetSprite from '../home/PetSprite';
 import { useTranslation } from '../../i18n';
 import { asset } from '../../lib/assets';
 import {
   SHOP_CATALOG, SHOP_CATEGORIES, PLACEMENTS, HINT_KINDS,
   dynamicPrice, isNewItem, suitsRoom, variantsOf,
 } from '../../lib/houseCatalog';
-import { placedCounts } from '../../lib/house/houseModel';
-import { moduleLabels } from '../home/labels';
+import { placedCounts, ownedCopies } from '../../lib/house/houseModel';
 import { CoinIcon } from '../GardenScene';
 import { Button, EmptyState } from '../ui';
 import ShopItemSheet from './ShopItemSheet';
@@ -45,6 +57,18 @@ import './shop.css';
 const SORTS = ['shelf', 'priceAsc', 'priceDesc', 'new', 'notOwned'];
 const KEEPER_LINE_MS = 3500;
 const POP_MS = 800;
+/** The animals for sale, in the catalogue's order (the pet corner). */
+const PETS = SHOP_CATALOG.filter(item => item.pet && PET_ATLASES[item.pet]);
+/** How far an animal of the pet corner wanders either side, atlas pixels. */
+const PET_ROAM = 30;
+
+/** The nearest ancestor that scrolls (the app's main column), or the page. */
+function scrollParent(el) {
+  for (let p = el?.parentElement; p; p = p.parentElement) {
+    if (/(auto|scroll)/.test(getComputedStyle(p).overflowY) && p.scrollHeight > p.clientHeight) return p;
+  }
+  return document.scrollingElement;
+}
 
 /**
  * How tall an item stands on its shelf (share of the shelf's height), from its
@@ -62,9 +86,10 @@ const standHeight = item => {
  * @param {object}   props.purchasedCounts  { [itemId]: copies bought }
  * @param {object}   props.house            the student's house (lib/house/houseModel)
  * @param {(item:object) => 'bought'|'poor'} props.onBuy
- * @param {(itemId:string, moduleId:string, spot:object) => void} props.onPlace
+ * @param {{owned: boolean, price: number, minutes: number, onBuy: () => 'bought'|'poor'}} [props.harvester]
+ *   the auto-harvest, sold at the top of the shop
  */
-export default function ShopTab({ coins = 0, purchasedCounts = {}, house, onBuy, onPlace }) {
+export default function ShopTab({ coins = 0, purchasedCounts = {}, house, onBuy, harvester = null }) {
   const { t, lang } = useTranslation();
   const [query, setQuery] = useState('');
   const [aisle, setAisle] = useState('all');
@@ -73,6 +98,9 @@ export default function ShopTab({ coins = 0, purchasedCounts = {}, house, onBuy,
   const [placement, setPlacement] = useState('');
   const [roomFilter, setRoomFilter] = useState('');
   const [sort, setSort] = useState('shelf');
+  const [refineOpen, setRefineOpen] = useState(false);
+  const refineId = useId();
+  const aislesRef = useRef(null);
   const [openId, setOpenId] = useState(null);
   const [keeperLine, setKeeperLine] = useState(null);
   // An item bought in the sheet: it hops on its shelf when the sheet closes.
@@ -82,13 +110,39 @@ export default function ShopTab({ coins = 0, purchasedCounts = {}, house, onBuy,
   const popTimer = useRef(null);
   useEffect(() => () => { clearTimeout(lineTimer.current); clearTimeout(popTimer.current); }, []);
 
-  // The kinds of room the house has, for the "made for a room you don't have yet" hint.
-  const kinds = useMemo(() => new Set(house.modules.map(m => m.kind)), [house]);
-  const labels = useMemo(() => moduleLabels(house, t), [house, t]);
+  // Back to the top: offered once the storefront has scrolled away above.
+  const reduced = !!useReducedMotion();
+  const frontRef = useRef(null);
+  const [farDown, setFarDown] = useState(false);
+  useEffect(() => {
+    const el = frontRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return undefined;
+    const io = new IntersectionObserver(([e]) => setFarDown(!e.isIntersecting && e.boundingClientRect.bottom < 0));
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+  function backToTop() {
+    scrollParent(frontRef.current)?.scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' });
+  }
+
+  // The aisles are one line: with a mouse wheel, it scrolls sideways.
+  useEffect(() => {
+    const el = aislesRef.current;
+    if (!el) return undefined;
+    const onWheel = e => {
+      if (Math.abs(e.deltaY) <= Math.abs(e.deltaX) || el.scrollWidth <= el.clientWidth) return;
+      e.preventDefault();
+      el.scrollLeft += e.deltaY;
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, []);
+
   // Copies placed per item, every room together.
   const placedById = useMemo(() => placedCounts(house), [house]);
 
-  const ownedOf = id => purchasedCounts[id] || 0;
+  // copies owned: a garden object counts its shed and the garden (ownedCopies)
+  const ownedOf = id => ownedCopies(house, purchasedCounts, id);
   const priceOf = item => dynamicPrice(item, ownedOf(item.id));
   const nameOf = item => t(`shopItems.${item.id}`);
   /** A shelf spot's name: the group's for an object sold in several colours. */
@@ -108,7 +162,7 @@ export default function ShopTab({ coins = 0, purchasedCounts = {}, house, onBuy,
       say(t('garden.shopSayPoor'));
       return false;
     }
-    const line = price >= 120 ? t('garden.shopSayFancy')
+    const line = price >= 300 ? t('garden.shopSayFancy')
       : owned >= 2 ? t('garden.shopSayAgain')
       : t('garden.shopSayDone');
     setPendingPop({ id: item.id, line });
@@ -148,7 +202,9 @@ export default function ShopTab({ coins = 0, purchasedCounts = {}, house, onBuy,
     new: (a, b) => newFirst(a, b) || byPrice(a, b),
     notOwned: (a, b) => Number(ownedOf(a.id) > 0) - Number(ownedOf(b.id) > 0) || byPrice(a, b),
   }[sort];
-  const sorted = [...matches].sort(compare);
+  const filtered = !!(words.length || aisle !== 'all' || onlyNew || affordable || placement || roomFilter || sort !== 'shelf');
+  // Unfiltered, the animals stand in their own corner, not on a shelf.
+  const sorted = matches.filter(item => filtered || !item.pet).sort(compare);
   // One shelf spot per object: its first colour kept by the filters stands for the others.
   const taken = new Set();
   const entries = sorted.filter(item => {
@@ -161,10 +217,11 @@ export default function ShopTab({ coins = 0, purchasedCounts = {}, house, onBuy,
     ? SHOP_CATEGORIES.map(cat => ({ cat, items: entries.filter(i => i.cat === cat) })).filter(g => g.items.length)
     : [{ cat: null, items: entries }];
 
-  const filtered = !!(words.length || aisle !== 'all' || onlyNew || affordable || placement || roomFilter);
+  // What the "Refine" button holds that is not at its default.
+  const refineCount = [sort !== 'shelf', !!roomFilter, onlyNew, affordable, !!placement].filter(Boolean).length;
   function resetFilters() {
     setQuery(''); setAisle('all'); setOnlyNew(false); setAffordable(false);
-    setPlacement(''); setRoomFilter('');
+    setPlacement(''); setRoomFilter(''); setSort('shelf');
   }
 
   const hasNew = SHOP_CATALOG.some(isNewItem);
@@ -172,7 +229,7 @@ export default function ShopTab({ coins = 0, purchasedCounts = {}, house, onBuy,
     : hasNew ? t('shop.welcomeNew') : t('shop.welcome');
   const line = keeperLine || idleLine;
 
-  /** The room the sheet previews first: one of the filtered kind, else of the item's kinds, else the first room. */
+  /** The room the sheet previews: one of the filtered kind, else of the item's kinds, else the first room. */
   function firstRoomFor(item) {
     const closed = house.modules.filter(m => !m.terrace);
     const ofKind = kind => closed.find(m => m.kind === kind);
@@ -187,7 +244,7 @@ export default function ShopTab({ coins = 0, purchasedCounts = {}, house, onBuy,
       <div className="bshop" lang={lang}>
 
         {/* The storefront */}
-        <div className="bshop-front">
+        <div ref={frontRef} className="bshop-front">
           <div className="bshop-keeper">
             <img src={asset('soso/bamboutiqueSF.png')} alt={t('shop.keeperAlt')} />
           </div>
@@ -206,7 +263,17 @@ export default function ShopTab({ coins = 0, purchasedCounts = {}, house, onBuy,
           </div>
         </div>
 
-        {/* Search, sort, aisles, refinements */}
+        {harvester && (
+          <HarvesterOffer {...harvester} coins={coins}
+            onBought={() => say(t('shop.harvesterBought'))} onPoor={() => say(t('garden.shopSayPoor'))} />
+        )}
+
+        {PETS.length > 0 && (
+          <PetCorner coins={coins} ownedOf={ownedOf} priceOf={priceOf} placedById={placedById}
+            poppingId={poppingId} onOpen={setOpenId} />
+        )}
+
+        {/* Search and "Refine", the aisles, then the refinements when unfolded */}
         <div className="bshop-tools">
           <div className="bshop-row">
             <div className="bshop-search">
@@ -221,16 +288,20 @@ export default function ShopTab({ coins = 0, purchasedCounts = {}, house, onBuy,
                 </button>
               )}
             </div>
-            <label className="bshop-select is-sort">
-              <ArrowUpDown size={15} strokeWidth={2.2} aria-hidden="true" />
-              <span className="bshop-sr">{t('shop.sortLabel')}</span>
-              <select value={sort} onChange={e => setSort(e.target.value)}>
-                {SORTS.map(s => <option key={s} value={s}>{t(`shop.sort_${s}`)}</option>)}
-              </select>
-            </label>
+            <button type="button" className="bshop-refine" aria-expanded={refineOpen} aria-controls={refineId}
+              onClick={() => setRefineOpen(v => !v)}>
+              <SlidersHorizontal size={16} strokeWidth={2.2} aria-hidden="true" />
+              <span className="bshop-refine-label">{t('shop.filtersLabel')}</span>
+              {refineCount > 0 && (
+                <span className="bshop-refine-count">
+                  <span aria-hidden="true">{refineCount}</span>
+                  <span className="bshop-sr">{t('shop.refineActive', { count: refineCount })}</span>
+                </span>
+              )}
+            </button>
           </div>
 
-          <div className="bshop-chips" role="group" aria-label={t('shop.aislesLabel')}>
+          <div ref={aislesRef} className="bshop-chips is-line" role="group" aria-label={t('shop.aislesLabel')}>
             {['all', ...SHOP_CATEGORIES].map(cat => {
               const Icon = AISLE_ICONS[cat];
               return (
@@ -243,33 +314,46 @@ export default function ShopTab({ coins = 0, purchasedCounts = {}, house, onBuy,
             })}
           </div>
 
-          <div className="bshop-chips" role="group" aria-label={t('shop.filtersLabel')}>
-            <label className="bshop-select">
-              <Home size={15} strokeWidth={2.2} aria-hidden="true" />
-              <span className="bshop-sr">{t('shop.roomFilterLabel')}</span>
-              <select value={roomFilter} onChange={e => setRoomFilter(e.target.value)}>
-                <option value="">{t('shop.roomAny')}</option>
-                {HINT_KINDS.map(k => (
-                  <option key={k} value={k}>{t(`homeScene.kind.${k}`)}</option>
+          {refineOpen && (
+            <div id={refineId} className="bshop-panel" role="group" aria-label={t('shop.filtersLabel')}>
+              <div className="bshop-panel-row">
+                <label className="bshop-select is-sort">
+                  <ArrowUpDown size={15} strokeWidth={2.2} aria-hidden="true" />
+                  <span className="bshop-sr">{t('shop.sortLabel')}</span>
+                  <select value={sort} onChange={e => setSort(e.target.value)}>
+                    {SORTS.map(s => <option key={s} value={s}>{t(`shop.sort_${s}`)}</option>)}
+                  </select>
+                </label>
+                <label className="bshop-select">
+                  <Home size={15} strokeWidth={2.2} aria-hidden="true" />
+                  <span className="bshop-sr">{t('shop.roomFilterLabel')}</span>
+                  <select value={roomFilter} onChange={e => setRoomFilter(e.target.value)}>
+                    <option value="">{t('shop.roomAny')}</option>
+                    {HINT_KINDS.map(k => (
+                      <option key={k} value={k}>{t(`homeScene.kind.${k}`)}</option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              <div className="bshop-panel-row">
+                {hasNew && (
+                  <button type="button" className="bshop-chip" aria-pressed={onlyNew} onClick={() => setOnlyNew(v => !v)}>
+                    <Sparkles size={15} strokeWidth={2.2} aria-hidden="true" />{t('shop.onlyNew')}
+                  </button>
+                )}
+                <button type="button" className="bshop-chip" aria-pressed={affordable} onClick={() => setAffordable(v => !v)}>
+                  <Wallet size={15} strokeWidth={2.2} aria-hidden="true" />{t('shop.affordable')}
+                </button>
+                <span className="bshop-sep" aria-hidden="true" />
+                {PLACEMENTS.map(p => (
+                  <button key={p} type="button" className="bshop-chip" aria-pressed={placement === p}
+                    onClick={() => setPlacement(v => (v === p ? '' : p))}>
+                    {t(`shop.place_${p}`)}
+                  </button>
                 ))}
-              </select>
-            </label>
-            {hasNew && (
-              <button type="button" className="bshop-chip" aria-pressed={onlyNew} onClick={() => setOnlyNew(v => !v)}>
-                <Sparkles size={15} strokeWidth={2.2} aria-hidden="true" />{t('shop.onlyNew')}
-              </button>
-            )}
-            <button type="button" className="bshop-chip" aria-pressed={affordable} onClick={() => setAffordable(v => !v)}>
-              <Wallet size={15} strokeWidth={2.2} aria-hidden="true" />{t('shop.affordable')}
-            </button>
-            <span className="bshop-sep" aria-hidden="true" />
-            {PLACEMENTS.map(p => (
-              <button key={p} type="button" className="bshop-chip" aria-pressed={placement === p}
-                onClick={() => setPlacement(v => (v === p ? '' : p))}>
-                {t(`shop.place_${p}`)}
-              </button>
-            ))}
-          </div>
+              </div>
+            </div>
+          )}
         </div>
 
         <div className="bshop-results">
@@ -305,7 +389,7 @@ export default function ShopTab({ coins = 0, purchasedCounts = {}, house, onBuy,
                         <ShelfItem key={item.group || item.id} item={item} name={shelfNameOf(item)}
                           colours={colours.length > 1 ? colours : null}
                           owned={sum(ownedOf)} placed={sum(id => placedById[id] || 0)}
-                          price={priceOf(item)} coins={coins} kinds={kinds}
+                          price={priceOf(item)} coins={coins}
                           popping={colours.some(v => v.id === poppingId)} onOpen={() => setOpenId(item.id)} />
                       );
                     })}
@@ -320,11 +404,21 @@ export default function ShopTab({ coins = 0, purchasedCounts = {}, house, onBuy,
           {openItem && (
             <ShopItemSheet key={openItem.group || openItem.id} item={openItem} coins={coins}
               owned={ownedOf(openItem.id)} placed={placedById[openItem.id] || 0}
-              house={house} labels={labels} initialRoom={firstRoomFor(openItem)}
+              house={house} previewRoom={firstRoomFor(openItem)}
               colours={variantsOf(openItem)} onPickColour={setOpenId}
               onBuy={handleBuy}
-              onPlace={(moduleId, spot) => onPlace(openItem.id, moduleId, spot)}
               onClose={closeSheet} />
+          )}
+        </AnimatePresence>
+
+        <AnimatePresence>
+          {farDown && !openItem && (
+            <motion.button key="top" type="button" className="bshop-top" onClick={backToTop}
+              aria-label={t('shop.backToTop')} title={t('shop.backToTop')}
+              initial={{ opacity: 0, scale: .8 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: .8 }}
+              transition={{ duration: .16 }}>
+              <ArrowUp size={20} strokeWidth={2.4} aria-hidden="true" />
+            </motion.button>
           )}
         </AnimatePresence>
       </div>
@@ -333,17 +427,142 @@ export default function ShopTab({ coins = 0, purchasedCounts = {}, house, onBuy,
 }
 
 /**
+ * The pet corner: the animals for sale, alive on a strip of meadow (each
+ * wanders a little, sits, naps — PetSprite), each with its paper tag, its
+ * price and how many live at home. A tap opens its sheet. Sizes follow the
+ * animals' real heights (a red panda stands taller than a cat).
+ */
+function PetCorner({ coins, ownedOf, priceOf, placedById, poppingId, onOpen }) {
+  const { t, formatNumber } = useTranslation();
+  const atHome = PETS.reduce((n, item) => n + ownedOf(item.id), 0);
+  const titleId = useId();
+  return (
+    <section className="bshop-pets" aria-labelledby={titleId}>
+      <div className="bshop-pets-head">
+        <span className="bshop-service-kicker">
+          <PawPrint size={12} strokeWidth={2.4} aria-hidden="true" /> {t('shop.petsKicker')}
+        </span>
+        <h3 id={titleId} className="bshop-pets-title">{t('shop.petsTitle')}</h3>
+        <p className="bshop-pets-text">
+          {t('shop.petsText')}
+          {atHome > 0 && <> {t('shop.petsAtHome', { count: atHome })}</>}
+        </p>
+      </div>
+      <ul className="bshop-meadow">
+        {PETS.map(item => {
+          const atlas = PET_ATLASES[item.pet];
+          // a red panda (55 cm) at the corner's full height, the others a little smaller
+          const size = .62 + .38 * Math.min(1, (item.h || 40) / 55);
+          const owned = ownedOf(item.id);
+          const price = priceOf(item);
+          const name = t(`shopItems.${item.id}`);
+          return (
+            <li key={item.id}>
+              <button type="button" className={`bshop-pet${poppingId === item.id ? ' is-bought' : ''}`}
+                data-afford={String(coins >= price)} aria-haspopup="dialog" onClick={() => onOpen(item.id)}>
+                <span className="bshop-pet-stage">
+                  <span className="bshop-pet-feet">
+                    <PetSprite pet={item.pet} k={`calc(var(--bshop-pet-px) * ${size / atlas.stand})`}
+                      roam={[-PET_ROAM, PET_ROAM]} />
+                  </span>
+                  {owned > 0 && (
+                    <span className="bshop-pill bshop-pet-owned" aria-hidden="true">
+                      <Check size={10} strokeWidth={3} />{owned}
+                    </span>
+                  )}
+                </span>
+                <span className="bshop-tag bshop-pet-tag">
+                  <span className="bshop-tag-name">{name}</span>
+                  <span className="bshop-tag-price">
+                    <span aria-hidden="true">{formatNumber(price)}</span>
+                    <CoinIcon size={13} />
+                    <span className="bshop-sr">{t('shop.coins', { count: price })}</span>
+                  </span>
+                  {owned > 0 && (
+                    <span className="bshop-sr">{t('shop.ownedBadge', { owned, placed: placedById[item.id] || 0 })}</span>
+                  )}
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+/**
+ * The auto-harvest: the red panda with its axe and its basket, what it does,
+ * and its price — bought once, in two steps (the first tap arms the second).
+ * Once bought, it says it is on.
+ */
+function HarvesterOffer({ owned, price, minutes, coins, onBuy, onBought, onPoor }) {
+  const { t, formatNumber } = useTranslation();
+  const [armed, setArmed] = useState(false);
+  const canAfford = coins >= price;
+  // frame 11 of the harvest sheet: basket on its back, axe in hand
+  const frame = 11;
+  const col = frame % HARVESTER_ATLAS.cols;
+  const row = Math.floor(frame / HARVESTER_ATLAS.cols);
+  function buy() {
+    setArmed(false);
+    if (onBuy() === 'poor') onPoor();
+    else onBought();
+  }
+  return (
+    <section className="bshop-service" aria-label={t('garden.harvesterName')}>
+      <span className="bshop-service-art" role="img" aria-label={t('shop.harvesterAlt')}
+        style={{
+          backgroundImage: `url("${HARVESTER_ATLAS.src}")`,
+          backgroundSize: `${HARVESTER_ATLAS.cols * 100}% ${HARVESTER_ATLAS.rows * 100}%`,
+          backgroundPosition: `${(col / (HARVESTER_ATLAS.cols - 1)) * 100}% ${(row / (HARVESTER_ATLAS.rows - 1)) * 100}%`,
+          aspectRatio: `${HARVESTER_ATLAS.cell[0]} / ${HARVESTER_ATLAS.cell[1]}`,
+        }} />
+      <div className="bshop-service-text">
+        <span className="bshop-service-kicker">{t('shop.harvesterKicker')}</span>
+        <h3 className="bshop-service-title">{t('garden.harvesterName')}</h3>
+        <p className="bshop-service-body">{t('garden.harvesterText', { minutes })}</p>
+      </div>
+      <div className="bshop-service-act">
+        {owned ? (
+          <span className="bshop-service-on">
+            <Check size={15} strokeWidth={2.6} aria-hidden="true" /> {t('garden.harvesterOn')}
+          </span>
+        ) : armed ? (
+          <span className="bshop-service-confirm">
+            <button type="button" className="bshop-service-cancel" onClick={() => setArmed(false)} aria-label={t('common.cancel')}>
+              <X size={16} strokeWidth={2.4} aria-hidden="true" />
+            </button>
+            <button type="button" className="bshop-cta" onClick={buy} disabled={!canAfford}>
+              <Check size={16} strokeWidth={2.6} aria-hidden="true" />
+              {t('homeScene.buyFor')} · <span aria-hidden="true">{formatNumber(price)}</span>
+              <CoinIcon size={16} />
+              <span className="bshop-sr">{t('shop.coins', { count: price })}</span>
+            </button>
+          </span>
+        ) : (
+          <button type="button" className="bshop-service-buy" onClick={() => setArmed(true)}
+            title={canAfford ? undefined : t('garden.needCoins', { count: price - coins })}>
+            <span aria-hidden="true">{formatNumber(price)}</span>
+            <CoinIcon size={15} />
+            <span className="bshop-sr">{t('garden.harvesterBuy')} · {t('shop.coins', { count: price })}</span>
+          </button>
+        )}
+      </div>
+    </section>
+  );
+}
+
+/**
  * One item standing on its shelf, with its price tag. The whole spot is the
  * button. `colours`: every colour of the object when it comes in several
  * (a dot each), else null.
  */
-function ShelfItem({ item, name, colours, owned, placed, price, coins, kinds, popping, onOpen }) {
+function ShelfItem({ item, name, colours, owned, placed, price, coins, popping, onOpen }) {
   const { t } = useTranslation();
   const canAfford = coins >= price;
   const raised = price > item.price;
   const waiting = Math.max(0, owned - placed);
-  // Made for kinds of room the house does not have yet (the bathtub before a bathroom).
-  const lockedRoom = !!item.rooms && !item.rooms.some(k => kinds.has(k));
 
   return (
     <li>
@@ -381,10 +600,8 @@ function ShelfItem({ item, name, colours, owned, placed, price, coins, kinds, po
         </span>
         <span className="bshop-tag">
           <span className="bshop-tag-name">
-            {lockedRoom && <Lock size={9} strokeWidth={2.8} aria-hidden="true" />}
             {name}
             {colours && <span className="bshop-sr"> · {t('shop.colourCount', { count: colours.length })}</span>}
-            {lockedRoom && <span className="bshop-sr"> · {t('shop.lockedHint')}</span>}
           </span>
           <span className={`bshop-tag-price${raised ? ' is-raised' : ''}`}>
             {raised && <TrendingUp size={10} strokeWidth={2.6} aria-hidden="true" />}

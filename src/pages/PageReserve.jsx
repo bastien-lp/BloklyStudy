@@ -6,8 +6,8 @@
  *     its garden with the single bamboo, in one scene — decorate the rooms,
  *     arrange them, build more, cut the bamboo for coins;
  *   - Shop (components/shop/ShopTab): the Bamboutique, where coins buy
- *     furniture (`purchasedCounts`), previewed in a room and placed straight
- *     away if wanted.
+ *     furniture (`purchasedCounts`), previewed in a room; a copy bought waits
+ *     in the student's stash until it is placed from a room.
  *
  * This page owns the data and every write to it; the components only present
  * it and call back. Its data model and migrations are in docs/house-system.md:
@@ -16,14 +16,24 @@
  *   - `bamboo` is read through readGarden (lib/bambooGarden.js): the old
  *     three-plot grove becomes one bamboo, the plots bought are refunded once
  *     and a short note (`gardenNote`) explains it.
- * Both conversions are written by one transaction (migrateReserve), so they
+ *   - the furniture taken out of the shop (RETIRED_PRICES) is paid back
+ *     once, at the price it cost (retiredRefundCoins); `retiredRefund`
+ *     ({ v, coins, seen }) records it and shows a short note.
+ * These conversions are written by one transaction (migrateReserve), so they
  * happen exactly once even with several devices open; the old fields stay
  * in place as history.
  *
- * A cut plays the bamboo's fall (BambooStalk) and coins fly to the counter
- * (CoinFlight), which then counts up. Cuts made by the auto-harvester during
- * a session (`bamboo.autoCut`) are played the same way the next time the
- * home scene is shown, then cleared.
+ * A cut is played by the red panda (HarvestPanda): it walks in, strikes —
+ * then the bamboo falls (BambooStalk) and coins fly to the counter
+ * (CoinFlight), which counts up — and leaves with its basket. Until the
+ * strike, the stalk is drawn as it was before the cut. Cuts made by the
+ * auto-harvest during a session (`bamboo.autoCut`) are played the same way
+ * the next time the home scene is shown, then cleared. With reduced motion
+ * there is no panda: the bamboo falls at once.
+ *
+ * The shop sells the garden's objects and trees too: a copy bought goes to
+ * the garden's shed (`house.garden.stock`, as before), every other item to
+ * `purchasedCounts`. The auto-harvest is sold at the top of the shop.
  */
 
 import { useState, useEffect, useRef } from 'react';
@@ -34,7 +44,7 @@ import { db } from '../firebase/config';
 import { useTranslation } from '../i18n';
 import { GuidedTour, useGuidedTour, TourButton } from '../components/GuidedTour';
 import { reportSaveError } from '../lib/notify';
-import { itemById, dynamicPrice } from '../lib/houseCatalog';
+import { dynamicPrice, retiredRefundCoins } from '../lib/houseCatalog';
 import { SCENE } from '../lib/gardenPalette';
 import { CoinIcon } from '../components/GardenScene';
 import HomeView from '../components/home/HomeView';
@@ -44,8 +54,7 @@ import {
   readGarden, writeGarden, settleGardenMigration, afterCut, cutValue, gardenState, contributions,
   gardenRules, hasHarvester, HARVESTER_ID, SEGMENTS,
 } from '../lib/bambooGarden';
-import { readHouse, writeHouse, setPlaced, moduleById, placedCounts } from '../lib/house/houseModel';
-import { newPlaced } from '../lib/house/furniture';
+import { readHouse, writeHouse, addToShed, ownedCopies } from '../lib/house/houseModel';
 import { questState, claimQuest } from '../lib/dailyQuests';
 import DailyQuests from '../components/DailyQuests';
 import { useFeature } from '../lib/appConfig';
@@ -53,15 +62,20 @@ import { PAGE_MAX_W } from '../components/ui/scale';
 // the scene's chrome and this page's header share one stylesheet
 import '../components/home/home.css';
 
-/** A unique id for a placed object (only ever called from event handlers). */
-function newPlacedUid() {
-  return Date.now() + '_' + Math.random().toString(36).slice(2, 7);
-}
-
 /** The top segment's growth (0…1), as the bamboo draws it. */
 function topFraction(state) {
   if (state.segments <= 0) return 0;
   return Math.max(0, Math.min(1, state.pct * SEGMENTS - (state.segments - 1)));
+}
+
+/** How long a harvest may wait for the scene before it is let go (the tab was left, say). */
+const HARVEST_MAX_MS = 15000;
+
+/** The refund of retired furniture this document still has to receive, or null (see the header). */
+function pendingRefund(d) {
+  if (d.retiredRefund) return null;
+  const coins = retiredRefundCoins(d.purchasedCounts || {});
+  return coins > 0 ? { v: 1, coins, seen: false } : null;
 }
 
 /** Everything the page shows, from the document (or an empty account). */
@@ -73,6 +87,7 @@ function readReserve(d = {}, rules) {
     bamboo: writeGarden(garden),
     house,
     gardenNote: d.gardenNote || null,
+    retiredRefund: d.retiredRefund || null,
     purchasedCounts: d.purchasedCounts || {},
     quests: d.quests || null,
     studyTime: d.studyTime || {},
@@ -91,13 +106,11 @@ export default function PageReserve({ user, prefs }) {
   // the claim that pays it always agree (a render must not read the clock).
   const [questDay] = useState(() => new Date());
   const questsOpen = useFeature('dailyQuests');
-  // This account's garden rules (lib/bambooGarden: the test accounts differ).
+  // The garden rules (lib/bambooGarden: the same for every account).
   const rules = gardenRules(user?.uid);
   const [reserve, setReserve] = useState(() => readReserve({}, rules));
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState('home');
-  // Where the home tab opens (the shop's "place it now" opens the room).
-  const [homeEntry, setHomeEntry] = useState(null);
   // The cut being played: { id, segments, frac, done }.
   const [cutFx, setCutFx] = useState(null);
   const [flight, setFlight] = useState(null);
@@ -105,6 +118,9 @@ export default function PageReserve({ user, prefs }) {
   const [pendingCoins, setPendingCoins] = useState(0);
   // An auto-harvester cut that is waiting to be shown.
   const [autoReplay, setAutoReplay] = useState(null);
+  // The red panda's harvest being played: { id, fx, coins, view, struck }.
+  const [harvest, setHarvest] = useState(null);
+  const harvestRef = useRef(null);
   const coinRef = useRef(null);
   const migratedRef = useRef(false);
   const replayedRef = useRef(false);
@@ -141,6 +157,11 @@ export default function PageReserve({ user, prefs }) {
         }
         const house = readHouse(d);
         if (house.migrated) patch.house = writeHouse(house.house);
+        const refund = pendingRefund(d);
+        if (refund) {
+          patch.coins = (patch.coins ?? d.coins ?? 0) + refund.coins;
+          patch.retiredRefund = refund;
+        }
         if (Object.keys(patch).length) tx.set(ref, patch, { merge: true });
       });
     }
@@ -155,7 +176,7 @@ export default function PageReserve({ user, prefs }) {
           replayedRef.current = true;
           setAutoReplay(next.bamboo.autoCut);
         }
-        const needsMigration = readGarden(d, rulesNow).migrated || readHouse(d).migrated;
+        const needsMigration = readGarden(d, rulesNow).migrated || readHouse(d).migrated || !!pendingRefund(d);
         if (needsMigration && !migratedRef.current) {
           migratedRef.current = true;
           migrateReserve().catch(e => reportSaveError(e));
@@ -172,23 +193,36 @@ export default function PageReserve({ user, prefs }) {
     const timer = setTimeout(() => {
       const coins = autoReplay.coins || 0;
       setAutoReplay(null);
-      playCut({ segments: SEGMENTS, frac: 1 }, coins);
+      startHarvest({ segments: SEGMENTS, frac: 1 }, coins, { pct: 1, segments: SEGMENTS, ripe: true });
       updateDoc(doc(db, 'users', user.uid, 'data', 'reserve'), { 'bamboo.autoCut': null })
         .catch(e => reportSaveError(e));
     }, 700);
     return () => clearTimeout(timer);
-    // playCut reads the latest state through its setters
+    // startHarvest reads the latest state through its setters
   }, [autoReplay, tab, loading, user]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // A harvest the scene never finishes (the tab was left) is let go: the
+  // coins are in the balance already.
+  useEffect(() => {
+    if (!harvest) return undefined;
+    const id = harvest.id;
+    const timer = setTimeout(() => finishHarvest(id), HARVEST_MAX_MS);
+    return () => clearTimeout(timer);
+  }, [harvest?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* ── The cut: bamboo falls, coins fly, counter ticks ──────────────────── */
 
-  /** Plays a cut of the stalk `fx` paying `coins` (already in the balance). */
-  function playCut(fx, coins) {
+  /**
+   * Plays a cut of the stalk `fx` paying `coins` (already in the balance).
+   * `held`: the coins are already held back from the counter (a harvest
+   * holds them from its start, so the counter does not run ahead of the panda).
+   */
+  function playCut(fx, coins, held = false) {
     const id = Date.now();
     setCutFx({ id, ...fx, done: false });
     setTimeout(() => setCutFx(c => (c && c.id === id ? { ...c, done: true } : c)), 1900);
     if (reduced || coins <= 0) return;
-    setPendingCoins(p => p + coins);
+    if (!held) setPendingCoins(p => p + coins);
     // The coins leave once the stalk is slashed.
     setTimeout(() => {
       const from = document.querySelector('[data-bamboo-anchor]')?.getBoundingClientRect();
@@ -202,16 +236,45 @@ export default function PageReserve({ user, prefs }) {
     }, 380);
   }
 
+  /**
+   * Plays a cut through the red panda: `fx` and `coins` as for playCut,
+   * `view` the stalk as it stood before the cut (drawn until the strike).
+   */
+  function startHarvest(fx, coins, view) {
+    if (reduced) { playCut(fx, coins); return; }
+    harvestRef.current = { id: Date.now(), fx, coins, view, struck: false };
+    setHarvest(harvestRef.current);
+    // the counter waits for the coins' flight
+    if (coins > 0) setPendingCoins(p => p + coins);
+  }
+  /** The panda strikes: the bamboo falls, the coins fly. */
+  function strikeHarvest(id) {
+    const h = harvestRef.current;
+    if (!h || h.id !== id || h.struck) return;
+    harvestRef.current = { ...h, struck: true };
+    setHarvest(harvestRef.current);
+    playCut(h.fx, h.coins, true);
+  }
+  /** The panda is gone (or the harvest was let go: the coins it held go to the counter). */
+  function finishHarvest(id) {
+    const h = harvestRef.current;
+    if (h?.id !== id) return;
+    if (!h.struck && h.coins > 0) setPendingCoins(p => Math.max(0, p - h.coins));
+    harvestRef.current = null;
+    setHarvest(null);
+  }
+
   /** Cuts the bamboo: every minute banked is paid, at any time. */
   async function cutGarden() {
     const garden = reserve.bamboo;
-    if (!garden || garden.pool <= 0 || (cutFx && !cutFx.done)) return;
+    if (!garden || garden.pool <= 0 || harvestRef.current || (cutFx && !cutFx.done)) return;
     const state = gardenState(garden.pool, rules);
     const gain = cutValue(garden.pool);
     const next = writeGarden(afterCut(garden));
     const newCoins = (reserve.coins || 0) + gain;
 
-    playCut({ segments: state.segments, frac: topFraction(state) }, gain);
+    startHarvest({ segments: state.segments, frac: topFraction(state) }, gain,
+      { pct: state.pct, segments: state.segments, ripe: state.ripe });
     setReserve(r => ({ ...r, coins: newCoins, bamboo: next }));
     try {
       await setDoc(reserveRef(), { coins: newCoins, bamboo: next }, { merge: true });
@@ -219,26 +282,34 @@ export default function PageReserve({ user, prefs }) {
   }
 
   /**
-   * Buys the auto-harvester, once: from then on a bamboo that fills up during
-   * a session is cut by itself (lib/focusBank). Recorded in the shop's own
-   * `purchasedCounts` map; it is not furniture, so the house never lists it.
+   * Buys the auto-harvest, once (at the top of the shop): from then on a
+   * bamboo that fills up during a session is cut by itself (lib/focusBank).
+   * Recorded in the shop's own `purchasedCounts` map; it is not furniture,
+   * so the house never lists it. Answers like `buy`.
    */
-  async function buyHarvester() {
+  function buyHarvester() {
     const price = rules.harvesterPrice;
-    if (hasHarvester(reserve.purchasedCounts) || (reserve.coins || 0) < price) return;
+    if (hasHarvester(reserve.purchasedCounts)) return 'bought';
+    if ((reserve.coins || 0) < price) return 'poor';
     const newCoins = reserve.coins - price;
     const newCounts = { ...reserve.purchasedCounts, [HARVESTER_ID]: 1 };
 
     setReserve(r => ({ ...r, coins: newCoins, purchasedCounts: newCounts }));
-    try {
-      await setDoc(reserveRef(), { coins: newCoins, purchasedCounts: newCounts }, { merge: true });
-    } catch (e) { reportSaveError(e); }
+    setDoc(reserveRef(), { coins: newCoins, purchasedCounts: newCounts }, { merge: true })
+      .catch(e => reportSaveError(e));
+    return 'bought';
   }
 
   /** The one-time garden note was read. */
   function dismissNote() {
     setReserve(r => ({ ...r, gardenNote: r.gardenNote ? { ...r.gardenNote, seen: true } : null }));
     updateDoc(reserveRef(), { 'gardenNote.seen': true }).catch(e => reportSaveError(e));
+  }
+
+  /** The one-time refund note was read. */
+  function dismissRefund() {
+    setReserve(r => ({ ...r, retiredRefund: r.retiredRefund ? { ...r.retiredRefund, seen: true } : null }));
+    updateDoc(reserveRef(), { 'retiredRefund.seen': true }).catch(e => reportSaveError(e));
   }
 
   /**
@@ -283,31 +354,17 @@ export default function PageReserve({ user, prefs }) {
    * shop's business (components/shop/ShopTab).
    */
   function buy(item) {
-    const owned = reserve.purchasedCounts[item.id] || 0;
+    const owned = ownedCopies(reserve.house, reserve.purchasedCounts, item.id);
     const price = dynamicPrice(item, owned);
     if ((reserve.coins || 0) < price) return 'poor';
+    // a garden object or tree: one more copy in the shed
+    if (item.outdoor) return saveHouse(addToShed(reserve.house, item.id), price) ? 'bought' : 'poor';
     const newCoins = reserve.coins - price;
     const newCounts = { ...reserve.purchasedCounts, [item.id]: owned + 1 };
     setReserve(r => ({ ...r, coins: newCoins, purchasedCounts: newCounts }));
     setDoc(reserveRef(), { coins: newCoins, purchasedCounts: newCounts }, { merge: true })
       .catch(e => reportSaveError(e));
     return 'bought';
-  }
-
-  /**
-   * The shop's "place it now": puts one owned, unplaced copy in that room at
-   * the spot the shop previewed, then opens the room with the object selected
-   * so it can be moved, turned or resized right away.
-   */
-  function placeInRoom(itemId, moduleId, spot) {
-    const house = reserve.house;
-    const module = moduleById(house, moduleId);
-    const left = (reserve.purchasedCounts[itemId] || 0) - (placedCounts(house)[itemId] || 0);
-    if (!module || left <= 0 || !itemById(itemId)) return;
-    const obj = newPlaced(newPlacedUid(), itemId, module.placedItems, spot.x, spot.y);
-    if (!saveHouse(setPlaced(house, moduleId, [...module.placedItems, obj]))) return;
-    setHomeEntry({ view: { type: 'room', id: moduleId }, selectUid: obj.uid });
-    setTab('home');
   }
 
   if (loading) return (
@@ -319,9 +376,10 @@ export default function PageReserve({ user, prefs }) {
 
   const garden = reserve.bamboo;
   const state = gardenState(garden.pool, rules);
-  // While an auto-harvester cut waits to be shown, the stalk is still full.
-  const bambooView = autoReplay
-    ? { pct: 1, segments: SEGMENTS, ripe: true }
+  // While an auto-harvester cut waits to be shown, the stalk is still full;
+  // while the panda walks to it, it stands as it was before the cut.
+  const bambooView = harvest && !harvest.struck ? harvest.view
+    : autoReplay ? { pct: 1, segments: SEGMENTS, ripe: true }
     : { pct: state.pct, segments: state.segments, ripe: state.ripe };
   const tints = contributions(garden.by, subjects).map(c => c.color).filter(Boolean);
 
@@ -344,7 +402,7 @@ export default function PageReserve({ user, prefs }) {
               const active = tab === opt.v;
               return (
                 <button key={opt.v} type="button" role="tab" aria-selected={active}
-                  onClick={() => { setTab(opt.v); setHomeEntry(null); }}
+                  onClick={() => setTab(opt.v)}
                   style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', gap: 6,
                     minHeight: 40, padding: '0 16px', borderRadius: 18, border: 'none', cursor: 'pointer',
                     background: 'transparent', fontSize: '.8rem', fontWeight: active ? 800 : 600,
@@ -376,13 +434,15 @@ export default function PageReserve({ user, prefs }) {
           {tab === 'home' && (
             <motion.div key="home" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
               style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-              <HomeView key={homeEntry ? `${homeEntry.view.id}-${homeEntry.selectUid}` : 'home'}
+              <HomeView
                 house={reserve.house} coins={reserve.coins || 0} purchasedCounts={reserve.purchasedCounts}
                 bamboo={garden} bambooView={bambooView} rules={rules} subjects={subjects}
                 species={prefs?.plantId || 'bamboo'} harvester={hasHarvester(reserve.purchasedCounts)} tints={tints}
-                cutFx={cutFx} cutting={!!cutFx && !cutFx.done} entry={homeEntry} note={reserve.gardenNote}
-                onSaveHouse={saveHouse} onCut={cutGarden} onBuyHarvester={buyHarvester}
-                onGoShop={() => { setHomeEntry(null); setTab('shop'); }} onDismissNote={dismissNote} />
+                cutFx={cutFx} cutting={!!harvest || (!!cutFx && !cutFx.done)}
+                harvest={harvest} onHarvestStrike={strikeHarvest} onHarvestDone={finishHarvest}
+                note={reserve.gardenNote} refund={reserve.retiredRefund}
+                onSaveHouse={saveHouse} onCut={cutGarden}
+                onGoShop={() => setTab('shop')} onDismissNote={dismissNote} onDismissRefund={dismissRefund} />
               {questsOpen && (
                 <DailyQuests state={questState(main || {}, reserve, user.uid, questDay)}
                   onClaim={claimDailyQuest} busyId={claiming} />
@@ -393,7 +453,9 @@ export default function PageReserve({ user, prefs }) {
           {tab === 'shop' && (
             <motion.div key="shop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
               <ShopTab coins={reserve.coins || 0} purchasedCounts={reserve.purchasedCounts}
-                house={reserve.house} onBuy={buy} onPlace={placeInRoom} />
+                house={reserve.house} onBuy={buy}
+                harvester={{ owned: hasHarvester(reserve.purchasedCounts), price: rules.harvesterPrice,
+                  minutes: rules.minutesPerBamboo, onBuy: buyHarvester }} />
             </motion.div>
           )}
         </AnimatePresence>

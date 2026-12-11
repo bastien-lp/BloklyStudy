@@ -39,6 +39,293 @@
   gap: 16px;
 }
 
+/* ── The auto-harvest, the shop's one service ─────────────────────────────
+ * Quiet on purpose: the theme's surface, no frame, no wood. A bamboo-green
+ * hairline on its left edge ties it to the garden, the panda says the rest. */
+
+.bshop-service {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 4px 14px;
+  padding: 10px 14px 10px 10px;
+  border-radius: 16px;
+  background:
+    linear-gradient(90deg, color-mix(in srgb, var(--bshop-leaf) 10%, transparent), transparent 46%),
+    var(--bg-card);
+  box-shadow: inset 3px 0 0 color-mix(in srgb, var(--bshop-leaf) 70%, transparent);
+}
+
+.bshop-service-art {
+  display: block;
+  width: 62px;
+  background-repeat: no-repeat;
+}
+
+.bshop-service-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.bshop-service-kicker {
+  font-size: .62rem;
+  font-weight: 700;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.bshop-service-title {
+  margin: 0;
+  font-size: .92rem;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.bshop-service-body {
+  margin: 0;
+  font-size: .72rem;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.bshop-service-act {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.bshop-service-confirm {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.bshop-service-buy,
+.bshop-service-cancel {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 14px;
+  border: none;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bshop-leaf) 14%, transparent);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: .85rem;
+  font-weight: 800;
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+}
+
+.bshop-service-cancel { padding: 0; background: transparent; color: var(--text-muted); }
+
+.bshop-service-buy:focus-visible,
+.bshop-service-cancel:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.bshop-service .bshop-cta { min-height: 44px; padding: 0 16px; font-size: .85rem; }
+
+.bshop-service-on {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: .75rem;
+  font-weight: 700;
+  color: var(--bshop-leaf);
+}
+
+/* On a phone the price goes under the text, the whole width. */
+@media (max-width: 520px) {
+  .bshop-service { grid-template-columns: auto 1fr; }
+  .bshop-service-act { grid-column: 1 / -1; }
+  .bshop-service-act > * { flex: 1; justify-content: center; }
+  .bshop-service-art { width: 52px; }
+}
+
+/* ── The pet corner ─────────────────────────────────────────────────────────
+ * The animals for sale, alive on one strip of meadow — the illustration's
+ * fixed colours (sky, grass, paper), no card around it: the meadow is the
+ * frame. Each animal's feet stand on the same grass line; its paper tag
+ * hangs below, in the grass. */
+
+.bshop-pets {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  /* the tallest animal (a red panda) on the meadow */
+  --bshop-pet-px: 96px;
+  --bshop-sky: #D8E8EE;
+  --bshop-grass: #A9C98A;
+  --bshop-grass-deep: #8DB46C;
+}
+
+.bshop-pets-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0 4px;
+}
+
+.bshop-pets-head .bshop-service-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--bshop-leaf);
+}
+
+.bshop-pets-title {
+  margin: 0;
+  font-size: 1.12rem;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.bshop-pets-text {
+  margin: 0;
+  font-size: .8rem;
+  line-height: 1.4;
+  color: var(--text-secondary, var(--text-muted));
+}
+
+.bshop-meadow {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 0;
+  padding: 0 6px 12px;
+  list-style: none;
+  border-radius: 20px;
+  overflow: hidden;
+  background: linear-gradient(180deg,
+    var(--bshop-sky) 0, var(--bshop-sky) calc(var(--bshop-pet-px) + 6px),
+    var(--bshop-grass) calc(var(--bshop-pet-px) + 6px), var(--bshop-grass-deep) 100%);
+}
+
+.bshop-pet {
+  position: relative;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 0;
+  border: none;
+  border-radius: 14px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.bshop-pet:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* where the animal stands: its feet a little into the grass */
+.bshop-pet-stage {
+  position: relative;
+  width: 100%;
+  height: calc(var(--bshop-pet-px) + 22px);
+}
+
+.bshop-pet-feet {
+  position: absolute;
+  left: 50%;
+  bottom: 8px;
+  width: 0;
+  height: 0;
+}
+
+.bshop-pet.is-bought .bshop-pet-feet { animation: bshop-pop .7s ease; }
+
+.bshop-pet-owned {
+  position: absolute;
+  top: 8px;
+  right: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: var(--bshop-paper);
+  color: var(--bshop-leaf);
+  font-size: .62rem;
+  font-weight: 800;
+  box-shadow: 0 2px 5px -2px rgba(40, 25, 10, .5);
+}
+
+.bshop-pet-tag {
+  margin-top: 4px;
+  height: auto;
+  min-height: 46px;
+}
+
+.bshop-meadow > li:nth-child(even) .bshop-pet-tag { --tilt: 1.2deg; }
+
+.bshop-pet[data-afford='false'] .bshop-tag-price { color: var(--bshop-ink-soft); }
+
+@media (hover: hover) {
+  .bshop-pet:hover .bshop-pet-tag { transform: rotate(0deg) translateY(-2px); }
+  .bshop-pet-tag { transition: transform .18s ease; }
+}
+
+@media (max-width: 520px) {
+  .bshop-pets { --bshop-pet-px: 76px; }
+}
+
+@media (max-width: 360px) {
+  .bshop-pets { --bshop-pet-px: 64px; }
+}
+
+/* Back to the top of the shop: round, above the app's dock. */
+.bshop-top {
+  position: fixed;
+  right: 16px;
+  bottom: calc(var(--dock-h, 92px) + 16px);
+  z-index: 900;
+  width: 48px;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid var(--border-strong, var(--border));
+  border-radius: 50%;
+  background: var(--bg-modal);
+  color: var(--text-primary);
+  box-shadow: 0 10px 24px -10px rgba(0, 0, 0, .55);
+  cursor: pointer;
+}
+
+.bshop-top:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* The item sheet's picture for a garden object: the object on a patch of sky and grass. */
+.bshop-preview.is-outdoor {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 6% 0 8%;
+  background: linear-gradient(180deg, #CFE3EC 0 62%, #A9C98A 62% 100%);
+}
+
+.bshop-preview.is-outdoor img {
+  display: block;
+  max-width: 70%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
 /* ── The storefront: the keeper behind her counter ──────────────────────── */
 
 .bshop-front {
@@ -305,6 +592,92 @@
   font-size: .68rem;
   font-weight: 700;
   opacity: .7;
+}
+
+/* "Refine": unfolds the sort and the refinements; its badge counts those in use. */
+.bshop-refine {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-input);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: .8rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: border-color .15s, color .15s, background .15s;
+}
+
+.bshop-refine[aria-expanded='true'] {
+  border-color: var(--accent);
+  background: var(--accent-subtle);
+  color: var(--accent);
+}
+
+.bshop-refine:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.bshop-refine-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--bg-base);
+  font-size: .7rem;
+  font-weight: 800;
+}
+
+@media (max-width: 420px) {
+  .bshop-refine { padding: 0 13px; }
+  .bshop-refine-label { display: none; }
+}
+
+/* The aisles: always one line that scrolls sideways, its end fading out. */
+.bshop-chips.is-line {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 26px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 26px), transparent);
+  padding-right: 26px;
+}
+
+/* The unfolded refinements: one quiet panel, its rows wrapping. */
+.bshop-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 18px;
+  background: var(--bg-card);
+}
+
+.bshop-panel-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.bshop-panel .bshop-chip { background: var(--bg-input); }
+
+/* With a mouse, the toolbar can be tighter than a thumb needs. */
+@media (pointer: fine) {
+  .bshop-chip { min-height: 38px; padding: 0 13px; }
+  .bshop-search input,
+  .bshop-select select,
+  .bshop-refine { min-height: 40px; }
+  .bshop-clear { width: 40px; height: 40px; }
 }
 
 /* The thin divider between groups of refinements. */
@@ -958,13 +1331,22 @@
 
 .bshop-success {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
   margin: 0;
   font-size: .82rem;
   font-weight: 700;
   /* --success alone is too pale on some light themes: pull it toward the ink. */
   color: color-mix(in srgb, var(--success) 70%, var(--text-primary));
+}
+
+/* Where the bought copy went, under the success line. */
+.bshop-success-hint {
+  display: block;
+  margin-top: 2px;
+  font-size: .74rem;
+  font-weight: 600;
+  color: var(--text-muted);
 }
 
 /* Screen-reader-only text (the coin icon's meaning, badge details). */

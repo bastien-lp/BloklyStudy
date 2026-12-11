@@ -19,7 +19,8 @@
  * the old stalk simply fades out.
  *
  * Other species chosen in the preferences (prefs.plantId) are drawn by the
- * older GardenPlant, with the same fall.
+ * older GardenPlant, with the same fall. No mound of earth and no shade at
+ * the foot (removed 2026-12-11): the plant grows out of the painted ground.
  *
  * The leaves take a hint (30 %) of the main subject's colour (`tints[0]`);
  * the bamboo stays green.
@@ -215,7 +216,7 @@ function BambooStalk({ pct = 0, segments = 0, ripe = false, tints = [], cutFx = 
 
   if (species !== 'bamboo') {
     // The other species keep their own drawing (components/GardenScene).
-    const plant = p => <GardenPlant species={species} pct={p} ripe={ripe && p >= 1} tints={tints} idle={!reduced} />;
+    const plant = p => <GardenPlant species={species} pct={p} ripe={ripe && p >= 1} tints={tints} idle={!reduced} soil={false} />;
     return (
       <div style={{ position: 'absolute', left: -20, right: -20, bottom: -26 }}>
         {playing && (
@@ -248,7 +249,6 @@ function BambooStalk({ pct = 0, segments = 0, ripe = false, tints = [], cutFx = 
         </radialGradient>
       </defs>
 
-      <ellipse cx={BASE_X} cy={BASE_Y + 3} rx="40" ry="7" fill="#000" opacity=".14" />
       {ripe && !playing && (
         <ellipse className="hs-ripe" cx={BASE_X} cy={BASE_Y - 190} rx="110" ry="230" fill={`url(#${id}-ripe)`} />
       )}

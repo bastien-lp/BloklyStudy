@@ -4,24 +4,24 @@
  * Opens when an item is tapped on the shelves: a bottom sheet on a phone, a
  * dialog on a tablet or computer. It shows:
  *   - the item previewed in one of the student's rooms (RoomPreview, drawn
- *     by the home scene's renderer), with a picker to try it in another room
- *     of the house;
+ *     by the home scene's renderer): one that suits it, chosen by the shop;
  *   - for an object sold in several colours, a dot per colour: picking one
  *     shows that colour (its own price, copies and preview) without closing
  *     the sheet;
  *   - the price actually paid (dynamicPrice), the base price when it rose,
- *     how many the student owns and how many are already placed;
- *   - Buy, then "place it now" (in the previewed room, at the previewed spot)
- *     or "keep shopping". "Place it now" is also offered for a copy that was
- *     bought earlier and never placed.
+ *     how many the student owns, how many are placed and how many wait in
+ *     their stash;
+ *   - Buy. A copy bought goes to the student's stash of items (owned, not
+ *     placed): it is placed from a room, Décorer > "Add an item". No room is
+ *     chosen here.
  *
- * Buying and placing are done by the page (PageReserve) through `onBuy` and
- * `onPlace`: this component only presents them.
+ * Buying is done by the page (PageReserve) through `onBuy`: this component
+ * only presents it.
  */
 
 import { useEffect, useId, useRef, useState } from 'react';
 import { motion } from 'motion/react';
-import { X, Sparkles, TrendingUp, Home, Check, Package, MapPin } from 'lucide-react';
+import { X, Sparkles, TrendingUp, Check, Package } from 'lucide-react';
 import { useTranslation } from '../../i18n';
 import { PRICE_STEP, dynamicPrice, isNewItem, defaultSpot } from '../../lib/houseCatalog';
 import { moduleById } from '../../lib/house/houseModel';
@@ -37,21 +37,18 @@ import { AISLE_ICONS } from './aisles';
  * @param {number}   props.owned          copies bought
  * @param {number}   props.placed         copies placed, all rooms together
  * @param {object}   props.house          the student's house (lib/house/houseModel)
- * @param {object}   props.labels         room id → displayed name
- * @param {string}   props.initialRoom    id of the room shown first in the preview
+ * @param {string}   props.previewRoom    id of the room the preview shows
  * @param {object[]} [props.colours]      every colour of the object (variantsOf); one = no choice
  * @param {(itemId:string) => void} [props.onPickColour]  shows another colour
  * @param {(item:object) => boolean} props.onBuy   buys one copy; false if refused
- * @param {(moduleId:string, spot:object) => void} props.onPlace  places one copy
  * @param {() => void} props.onClose
  */
 export default function ShopItemSheet({
-  item, coins, owned, placed, house, labels, initialRoom, colours = [], onPickColour, onBuy, onPlace, onClose,
+  item, coins, owned, placed, house, previewRoom, colours = [], onPickColour, onBuy, onClose,
 }) {
   const { t } = useTranslation();
   const titleId = useId();
   const closeRef = useRef(null);
-  const [roomId, setRoomId] = useState(initialRoom);
   // The colour just bought: the success line belongs to it, not to the others.
   const [boughtId, setBoughtId] = useState(null);
   const justBought = boughtId === item.id;
@@ -78,24 +75,19 @@ export default function ShopItemSheet({
   const raised = price > item.price;
   const canAfford = coins >= price;
   const waiting = Math.max(0, owned - placed);
-  const room = moduleById(house, roomId) || house.modules[0];
-  const roomName = labels[room.id];
+  const room = moduleById(house, previewRoom) || house.modules[0];
   const spot = defaultSpot(item);
   const AisleIcon = AISLE_ICONS[item.cat];
-  const suits = item.rooms
-    ? t('shop.suits', { rooms: item.rooms.map(k => t(`homeScene.kind.${k}`)).join(', ') })
-    : t('shop.suitsAnywhere');
+  // a garden object or tree: outdoors only, its copies in the garden's shed
+  const outdoor = !!item.outdoor;
+  const suits = outdoor ? t('shop.outdoorOnly')
+    : item.rooms
+      ? t('shop.suits', { rooms: item.rooms.map(k => t(`homeScene.kind.${k}`)).join(', ') })
+      : t('shop.suitsAnywhere');
 
   function buy() {
     if (onBuy(item)) setBoughtId(item.id);
   }
-
-  const placeButton = (
-    <button type="button" className="bshop-cta" onClick={() => onPlace(room.id, spot)}>
-      <Home size={17} strokeWidth={2.4} aria-hidden="true" />
-      {t('shop.placeNow')}
-    </button>
-  );
 
   return (
     <motion.div className="bshop-overlay"
@@ -129,8 +121,15 @@ export default function ShopItemSheet({
           </button>
         </div>
 
-        <RoomPreview module={room} item={item} spot={spot}
-          label={`${t('shop.preview')} · ${roomName}`} alt={`${t('shop.preview')} : ${name}, ${roomName}`} />
+        {outdoor ? (
+          <div className="bshop-preview is-outdoor" role="img" aria-label={`${t('shop.preview')} : ${name}`}>
+            <img src={item.image} alt="" draggable={false} />
+            <span className="bshop-preview-label" aria-hidden="true">{t('shop.preview')}</span>
+          </div>
+        ) : (
+          <RoomPreview module={room} item={item} spot={spot}
+            label={t('shop.preview')} alt={`${t('shop.preview')} : ${name}`} />
+        )}
 
         {colours.length > 1 && (
           <div className="bshop-colours" role="group" aria-label={t('shop.colours')}>
@@ -145,16 +144,7 @@ export default function ShopItemSheet({
           </div>
         )}
 
-        <div className="bshop-chips" role="group" aria-label={t('shop.roomPicker')}>
-          {house.modules.map(m => (
-            <button key={m.id} type="button" className="bshop-chip"
-              aria-pressed={m.id === room.id} onClick={() => setRoomId(m.id)}>
-              <MapPin size={13} strokeWidth={2.2} aria-hidden="true" />
-              {labels[m.id]}
-            </button>
-          ))}
-        </div>
-        <p className="bshop-hint">{t('shop.previewHint')}</p>
+        {!outdoor && <p className="bshop-hint">{t('shop.previewHint')}</p>}
 
         <div className="bshop-facts">
           <span className="bshop-price">
@@ -171,7 +161,8 @@ export default function ShopItemSheet({
             )}
             <span>
               <Package size={13} strokeWidth={2.2} aria-hidden="true" />
-              {owned > 0 ? t('shop.inRooms', { placed, owned }) : t('shop.notOwned')}
+              {owned > 0 ? t(outdoor ? 'shop.inGarden' : 'shop.inRooms', { placed, owned }) : t('shop.notOwned')}
+              {waiting > 0 && <> · {t(outdoor ? 'homeScene.inShed' : 'shop.inStash', { count: waiting })}</>}
             </span>
             <span className="is-muted">{suits}</span>
           </div>
@@ -180,10 +171,10 @@ export default function ShopItemSheet({
         {justBought ? (
           <>
             <p className="bshop-success" role="status">
-              <Check size={17} strokeWidth={2.6} aria-hidden="true" />{t('shop.bought')}
+              <Check size={17} strokeWidth={2.6} aria-hidden="true" />
+              <span>{t('shop.bought')}<span className="bshop-success-hint">{t(outdoor ? 'shop.boughtHintGarden' : 'shop.boughtHint')}</span></span>
             </p>
             <div className="bshop-actions">
-              {placeButton}
               <Button variant="secondary" size="lg" onClick={onClose} style={{ minHeight: 48 }}>
                 {t('shop.keepShopping')}
               </Button>
@@ -200,12 +191,6 @@ export default function ShopItemSheet({
                 </>
               ) : t('garden.needCoins', { count: price - coins })}
             </button>
-            {waiting > 0 && (
-              <Button variant="secondary" size="lg" icon={Home} onClick={() => onPlace(room.id, spot)}
-                style={{ minHeight: 48 }}>
-                {t('shop.placeNow')}
-              </Button>
-            )}
           </div>
         )}
       </motion.div>

@@ -33,10 +33,19 @@ export const DOOR_H = 134;
 /** Open sky above the highest roof. */
 export const SKY_TOP = 200;
 /** Depth of the front lawn under the ground line (the ground coming towards the viewer). */
-export const SOIL_DEPTH = 110;
-/** The garden plot: its width, and the depth of its ground band above the ground line. */
-export const GARDEN_W = 560;
-export const GARDEN_DEPTH = 96;
+export const SOIL_DEPTH = 140;
+/**
+ * The garden plot: its width, and the depth of its ground band above the
+ * ground line. Enlarged on 2026-12-11 (from 560 × 96) for more room to
+ * arrange: objects keep their stored % of the band, so they spread with it.
+ */
+export const GARDEN_W = 880;
+export const GARDEN_DEPTH = 150;
+/** How tall the garden view is above the ground line: the tallest tree and the bamboo with room to spare. */
+const GARDEN_VIEW_H = 520;
+/** The bamboo's distance from the garden's right end, and its base above the ground line. */
+const BAMBOO_FROM_END = 250;
+const BAMBOO_BACK = 50;
 /** Margins on both sides of the scene. */
 export const MARGIN_X = 110;
 /** Roof heights by shape (the roof board's thickness comes on top). */
@@ -58,8 +67,8 @@ export const moduleWidthPx = width => WIDTH_UNITS[width] * UNIT_PX;
  *   walls: {x, y, w, h, kind: 'outer'|'inner'|'porch', door: boolean, gardenDoor: boolean}[],
  *   slabs: {x, y, w, h, kind: 'ceiling'|'base'}[],
  *   roofs: {style, x0, x1, baseY, h, main, leanLeft}[],
- *   garden: {x, w, bandTop, groundY, bamboo: {x, y}},
- *   boxes: {home, house, garden},
+ *   garden: {x, w, bandTop, groundY, bamboo: {x, y}, band},
+ *   boxes: {home, house, garden, bamboo},
  *   slots: {type: 'module'|'floor', floor?, cx, cy}[],
  * }}
  */
@@ -145,7 +154,7 @@ export function layoutHouse(house) {
   const world = { w: gardenX + GARDEN_W + MARGIN_X, h: groundY + SOIL_DEPTH };
   const garden = {
     x: gardenX, w: GARDEN_W, bandTop: groundY - GARDEN_DEPTH, groundY,
-    bamboo: { x: gardenX + GARDEN_W * 0.68, y: groundY - GARDEN_DEPTH * 0.5 },
+    bamboo: { x: gardenX + GARDEN_W - BAMBOO_FROM_END, y: groundY - BAMBOO_BACK },
     // Where garden objects stand: x / y in % of this band (GardenObjects).
     band: { x: gardenX + 40, y: groundY - GARDEN_DEPTH + 12, w: GARDEN_W - 80, h: GARDEN_DEPTH - 18 },
   };
@@ -154,7 +163,10 @@ export function layoutHouse(house) {
     x: houseX - ROOF_OVERHANG, y: roofTop,
     w: spans[0] + 2 * ROOF_OVERHANG, h: groundY + PLINTH - roofTop,
   };
-  const gardenBox = { x: gardenX - 30, y: groundY - 430, w: GARDEN_W + 60, h: 430 + SOIL_DEPTH * 0.55 };
+  const gardenBox = { x: gardenX - 30, y: groundY - GARDEN_VIEW_H, w: GARDEN_W + 60, h: GARDEN_VIEW_H + SOIL_DEPTH * 0.55 };
+  // The garden's Bamboo tab: the bamboo and the way the harvesting panda comes in, from the right.
+  const bambooX = garden.bamboo.x - 240;
+  const bambooBox = { x: bambooX, y: groundY - GARDEN_VIEW_H, w: world.w - 20 - bambooX, h: GARDEN_VIEW_H + SOIL_DEPTH * 0.55 };
   const homeLeft = houseBox.x - 24;
   const homeTop = Math.min(houseBox.y, gardenBox.y) - 30;
   const homeBox = {
@@ -175,6 +187,6 @@ export function layoutHouse(house) {
 
   return {
     world, groundY, modules, floors: floorBoxes, walls, slabs, roofs: shapedRoofs,
-    garden, boxes: { home: homeBox, house: houseBox, garden: gardenBox }, slots,
+    garden, boxes: { home: homeBox, house: houseBox, garden: gardenBox, bamboo: bambooBox }, slots,
   };
 }

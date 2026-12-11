@@ -1,24 +1,27 @@
 /**
- * DecorToolbar — the "Décorer" toolbar of a room.
+ * DecorToolbar — the "Décorer" toolbar of a room, and of the garden.
  * --------------------------------------------------------------------------
  * The furniture itself is moved, turned and resized in the scene (drag, then
  * the handles of components/RoomSelection.jsx). This toolbar adds the rest:
  * how many objects the room holds, "Add an object" (a row of the owned
  * copies not placed yet, each with how many are left), and the way to the
  * shop. The catalogue is lib/houseCatalog.js, names are `shopItems.<id>`.
+ * The garden uses it the same way, with its own wording.
  *
  * Props:
- *   count               objects in this room
+ *   count               objects in this room (or outdoors)
  *   available           [{ item, left }] owned copies not placed anywhere
  *   onAdd(itemId)       place one in the room (HomeView picks the spot)
  *   onShop()            open the Bamboutique
+ *   emptyText, hint     optional: what an empty place says, the line under
+ *                       the count (defaults: a room's)
  */
 
 import { useState } from 'react';
 import { Plus, Store, X } from 'lucide-react';
 import { useTranslation } from '../../i18n';
 
-export default function DecorToolbar({ count, available, onAdd, onShop }) {
+export default function DecorToolbar({ count, available, onAdd, onShop, emptyText, hint }) {
   const { t } = useTranslation();
   const [picking, setPicking] = useState(false);
 
@@ -61,8 +64,8 @@ export default function DecorToolbar({ count, available, onAdd, onShop }) {
   return (
     <div className="hv-row hv-row-wrap">
       <span className="hv-grow hv-text">
-        {count === 0 ? t('homeScene.roomEmpty') : t('house.itemsHere', { count })}
-        <span style={{ display: 'block', fontSize: '.68rem', color: 'var(--text-muted)' }}>{t('house.editHint')}</span>
+        {count === 0 ? (emptyText || t('homeScene.roomEmpty')) : t('house.itemsHere', { count })}
+        <span style={{ display: 'block', fontSize: '.68rem', color: 'var(--text-muted)' }}>{hint || t('house.editHint')}</span>
       </span>
       <button type="button" className="hv-btn hv-btn-quiet" onClick={onShop}>
         <Store size={15} strokeWidth={2.4} aria-hidden="true" /> {t('house.tabShop')}

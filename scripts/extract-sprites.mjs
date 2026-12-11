@@ -78,6 +78,17 @@
  *   cosy        -,-,-,-,bougiePilier,bougiePot,bougeoir,bougieTroisMeches,coussinMoutarde,coussinNoeud,coussinSauge,coussinFrange,plaidTricot,plaidTerracotta,plaidRoule,plaidMoutarde
  *   entry       porteClesEtagere,porteClesCourrier,porteClesAnneau,porteClesPoche,-,-,-,-,porteParapluieNoir,porteParapluieCreme,porteParapluieLaiton,parapluieNoir,pateresBois,pateresLaiton,pateresTrio,organiseurEntree
  *   bedroom     reveilSauge,reveilDigital,reveilTerracotta,reveilNoir,porteBijouxT,coffretBijoux,porteBijouxArche,boiteBijouxRose,cintreBois,cintreVelours,cintreFil,housseVetement,malleBois,malleOsier,boitesEmpilees,boiteRangement
+ *
+ * Batch 04 (six 4x4 sheets, assets-src/deco-batch-04-<sheet>.png), cut with
+ *   --grid 4x4 --alpha 24 --min-area 30 --margin 4
+ * Skipped: a shelf with hooks too close to porteClesEtagere, and a guitar
+ * (the shop has one).
+ *   wall      macrame,corbeilleNaturelle,miroirBaroque,suspensionCeramique,sculptureMurale,etagereMurale,couronneSechee,jardiniereMurale,paniersMuraux,miroirHexagonal,brancheOlivier,-,archeBois,tentureColoree,soleilLaiton,mobileMural
+ *   switches  interrupteurCreme,interrupteurNoir,interrupteurLaiton,interrupteurPorcelaine,priseCreme,priseNoire,priseInterrupteur,priseUsb,variateur,interrupteurTactile,interrupteurLeviers,thermostatProgrammable,priseReseau,priseTv,sonnette,sortieCable
+ *   music     -,violon,harpe,ukulele,saxophone,trompette,flute,cor,caisseClaire,tambourin,xylophone,djembe,piano,accordeon,mandoline,banjo
+ *   sport     halteres,kettlebell,ballonVolley,stepFitness,raquetteTennis,raquettesPingPong,ballonBasket,ballonFoot,cordeASauter,gantsBoxe,skateboard,patinRoulettes,sacSport,casqueVelo,chaussuresSki,gourdeSport
+ *   dog       panierChien,gamellesChien,distributeurChien,boiteFriandisesChien,osJouet,cordeJouet,ballesJouets,peluche,collier,harnaisChien,laisse,gourdeChien,trousseToilettage,sacTransportChien,impermeableChien,distributeurSacs
+ *   cat       arbreAChat,nicheOsier,griffoir,hamacChat,gamellesChat,fontaineChat,distributeurChat,boiteFriandisesChat,canneAPlumes,jouetsChat,coussinHerbe,circuitBalles,litiere,kitToilettage,sacTransportChat,harnaisChat
  *   study       livresSerreLivres,pileLivres,porteRevuesBois,planning,potCrayons,organiseurBureau,-,carnet,supportCasque,manette,jeuxSociete,-,chevalet,potPinceaux,instantane,coffretBois
  *   household   balai,serpilliere,seauZinc,pelleBalayette,-,etendoir,etendoirChaussettes,boitePinces,escabeauBois,caisseOutils,marchepied,aspirateurBalai,-,boiteBambou,pateresMenage,-
  *

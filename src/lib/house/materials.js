@@ -85,21 +85,33 @@ export const GROUNDS = {
   lawn:   { top: '#8DB36A', front: '#6E9550', deep: '#587E40', detail: '#A6C783' },
   gravel: { top: '#D3C8B5', front: '#B5A891', deep: '#9E907A', detail: '#A3957D' },
   meadow: { top: '#9DB870', front: '#7D9A55', deep: '#668443', detail: '#E8C86A' },
+  sand:   { top: '#E6CD98', front: '#DCC08A', deep: '#D4B383', detail: '#B9A06E' },
+  forest: { top: '#7F8F45', front: '#5B6631', deep: '#36301D', detail: '#A0B060' },
+  street: { top: '#B0AB9D', front: '#6A6D70', deep: '#4D5154', detail: '#8A8D90' },
+  snow:   { top: '#E6EEF4', front: '#D2DFE9', deep: '#BACBDA', detail: '#A9BCCB' },
+  leaves: { top: '#B06E3A', front: '#7C4A28', deep: '#543620', detail: '#D89A48' },
 };
 
 /**
  * Grounds painted as a picture rather than drawn in code (HomeGarden); the
- * others (gravel, meadow) are still drawn. The picture (cut out of its white
- * paper by scripts/key-ground.mjs) is repeated under the whole scene, every
- * other copy mirrored so the copies meet without a seam. Its row `solidRow`
- * (where the grass stops being separate blades) sits on the top of the
- * garden band and its last row on the bottom of the scene, so the band and
- * the front lawn are one field of grass whose blades stand against the
- * horizon. `bottom`: the colour of its last rows, for the stage under the
- * scene.
+ * others (gravel, meadow) are still drawn, and the tones above stand for a
+ * painted one only in its swatch's fallback. The picture (cut out of its
+ * white paper by scripts/key-ground.mjs, which prints `solidRow` and
+ * `bottom`) is repeated under the whole scene, every other copy mirrored so
+ * the copies meet without a seam. Its row `solidRow` (where the ground
+ * stops being separate blades of grass) sits on the top of the garden band
+ * and its last row on the bottom of the scene, so the band and the front
+ * strip are one ground whose blades stand against the horizon. `bottom`:
+ * the colour of its last rows, for the stage under the scene.
  */
+const ground = (id, h, solidRow, bottom) => ({ src: asset(`reserve/grounds/${id}.png`), w: 1408, h, solidRow, bottom });
 export const GROUND_IMAGES = {
-  lawn: { src: asset('reserve/grounds/lawn.png'), w: 1408, h: 580, solidRow: 54, bottom: '#455A37' },
+  lawn:   ground('lawn', 580, 54, '#455A37'),
+  sand:   ground('sand', 590, 63, '#D4B383'),
+  forest: ground('forest', 590, 59, '#36301D'),
+  street: ground('street', 580, 53, '#4D5154'),
+  snow:   ground('snow', 579, 52, '#BACBDA'),
+  leaves: ground('leaves', 579, 49, '#543620'),
 };
 
 export const FENCES = [
@@ -173,88 +185,63 @@ export const HORIZON_IMAGES = {
  *   w, h    the file's size, pixels
  *   height  drawn height, world units: about 70 a metre for the objects (the
  *           furniture's scale); trees are young ones, so they fit the garden
- *   limit   how many a garden can hold, placed and in the shed together
- *   tree    a tree (its own chip in the garden's toolbar)
- *   mount   'fence': hangs on the fence, half-way up, and only slides along
- *           it; with no fence it stands on the grass like the others
+ *   tree    a tree
+ * Since 2026-12-11 they are sold in the shop (houseCatalog.js, aisle
+ * 'garden', same ids) with no limit per kind; the copies not placed wait in
+ * the garden's shed. Other shop items can stand outdoors too (outdoor.js).
+ *   mount   'fence': hangs on the fence, half-way up, while it is within the
+ *           fence and behind the ground line (gardenPlace.js); anywhere else,
+ *           or with no fence, it stands on the ground like the others
  *   glow    a light: where its light is, as a share of its height from the
  *           top (LightingLayer lights it at night)
  */
-const gardenThing = (id, w, h, height, limit, more = {}) => (
-  { id, src: asset(`reserve/garden/${id}.png`), w, h, height, limit, ...more }
+const gardenThing = (id, w, h, height, more = {}) => (
+  { id, src: asset(`reserve/garden/${id}.png`), w, h, height, ...more }
 );
 const GARDEN_LIST = [
-  gardenThing('lantern', 70, 230, 124, 6, { glow: 0.12 }),
-  gardenThing('bench', 214, 138, 62, 2),
-  gardenThing('pond', 194, 122, 52, 1),
-  gardenThing('benchStone', 216, 119, 56, 2),
-  gardenThing('arch', 183, 215, 164, 1),
-  gardenThing('swing', 213, 189, 150, 1),
-  gardenThing('fountain', 200, 191, 88, 1),
-  gardenThing('birdbath', 155, 186, 60, 2),
-  gardenThing('wallFountain', 156, 215, 58, 2, { mount: 'fence' }),
-  gardenThing('candleLantern', 99, 221, 46, 6, { glow: 0.62 }),
-  gardenThing('wallLantern', 130, 196, 38, 4, { glow: 0.62, mount: 'fence' }),
-  gardenThing('solarLight', 91, 208, 40, 8, { glow: 0.14 }),
-  gardenThing('firePit', 220, 165, 46, 1, { glow: 0.35 }),
-  gardenThing('sundial', 126, 211, 62, 1),
-  gardenThing('birdhouse', 126, 215, 112, 2),
-  gardenThing('oak', 233, 224, 240, 2, { tree: true }),
-  gardenThing('birch', 158, 228, 260, 2, { tree: true }),
-  gardenThing('pine', 187, 226, 270, 2, { tree: true }),
-  gardenThing('willow', 212, 223, 240, 2, { tree: true }),
-  gardenThing('maple', 229, 210, 210, 2, { tree: true }),
-  gardenThing('olive', 224, 219, 210, 2, { tree: true }),
-  gardenThing('cypress', 66, 228, 260, 2, { tree: true }),
-  gardenThing('palm', 182, 229, 270, 2, { tree: true }),
-  gardenThing('ginkgo', 170, 231, 240, 2, { tree: true }),
-  gardenThing('cherry', 240, 219, 230, 2, { tree: true }),
-  gardenThing('baobab', 211, 227, 250, 2, { tree: true }),
-  gardenThing('chestnut', 214, 227, 250, 2, { tree: true }),
-  gardenThing('cedar', 237, 223, 250, 2, { tree: true }),
-  gardenThing('eucalyptus', 193, 230, 270, 2, { tree: true }),
-  gardenThing('poplar', 82, 231, 270, 2, { tree: true }),
+  gardenThing('lantern', 70, 230, 124, { glow: 0.12 }),
+  gardenThing('bench', 214, 138, 62),
+  gardenThing('pond', 194, 122, 52),
+  gardenThing('benchStone', 216, 119, 56),
+  gardenThing('arch', 183, 215, 164),
+  gardenThing('swing', 213, 189, 150),
+  gardenThing('fountain', 200, 191, 88),
+  gardenThing('birdbath', 155, 186, 60),
+  gardenThing('wallFountain', 156, 215, 58, { mount: 'fence' }),
+  gardenThing('candleLantern', 99, 221, 46, { glow: 0.62 }),
+  gardenThing('wallLantern', 130, 196, 38, { glow: 0.62, mount: 'fence' }),
+  gardenThing('solarLight', 91, 208, 40, { glow: 0.14 }),
+  gardenThing('firePit', 220, 165, 46, { glow: 0.35 }),
+  gardenThing('sundial', 126, 211, 62),
+  gardenThing('birdhouse', 126, 215, 112),
+  gardenThing('oak', 233, 224, 240, { tree: true }),
+  gardenThing('birch', 158, 228, 260, { tree: true }),
+  gardenThing('pine', 187, 226, 270, { tree: true }),
+  gardenThing('willow', 212, 223, 240, { tree: true }),
+  gardenThing('maple', 229, 210, 210, { tree: true }),
+  gardenThing('olive', 224, 219, 210, { tree: true }),
+  gardenThing('cypress', 66, 228, 260, { tree: true }),
+  gardenThing('palm', 182, 229, 270, { tree: true }),
+  gardenThing('ginkgo', 170, 231, 240, { tree: true }),
+  gardenThing('cherry', 240, 219, 230, { tree: true }),
+  gardenThing('baobab', 211, 227, 250, { tree: true }),
+  gardenThing('chestnut', 214, 227, 250, { tree: true }),
+  gardenThing('cedar', 237, 223, 250, { tree: true }),
+  gardenThing('eucalyptus', 193, 230, 270, { tree: true }),
+  gardenThing('poplar', 82, 231, 270, { tree: true }),
 ];
 
 /** Every garden object and tree by id (see GARDEN_LIST above). */
 export const GARDEN_ITEM_SPECS = Object.fromEntries(GARDEN_LIST.map(s => [s.id, s]));
 /** The stored kinds, in the toolbar's order. */
 export const GARDEN_ITEMS = GARDEN_LIST.map(s => s.id);
-/** How many of each a garden can hold. */
-export const GARDEN_ITEM_LIMITS = Object.fromEntries(GARDEN_LIST.map(s => [s.id, s.limit]));
 /** Drawn size (world units) of each one; every one stands on its base. */
 export const GARDEN_ITEM_SIZE = Object.fromEntries(GARDEN_LIST.map(s => [
   s.id, { w: Math.round((s.height * s.w) / s.h), h: s.height, anchor: 'base' },
 ]));
 
-/** World units between the fence's foot and the top of the object band (houseLayout: band.y - bandTop - 8). */
+/** World units between the fence's foot and the top of the object band (houseLayout: band.y - bandTop - 8); gardenPlace.js hangs objects from it. */
 export const FENCE_GAP = 4;
-
-/**
- * Where a garden object is drawn, x / y in % of the object band: its stored
- * spot, moved just enough for the object to stay whole inside the garden
- * (never over the house wall, the scene's edge or the front lawn). Stored
- * spots are not rewritten; the next drag saves the drawn one.
- * An object hung on the fence (`mount: 'fence'`) keeps its x only: it is at
- * the back of the band, its centre half-way up the fence; `lift` is how far
- * its base is drawn above its spot, world units (0 for everything standing),
- * and `hung` says it hangs.
- * @param {{kind: string, x: number, y: number}} item
- * @param {{w: number, h: number}} band  the band, world units
- * @param {string} [fenceId]             the garden's fence
- * @returns {{x: number, y: number, lift: number, hung: boolean}}
- */
-export function gardenItemSpot(item, band, fenceId = 'none') {
-  const size = GARDEN_ITEM_SIZE[item.kind] || { w: 0, h: 0, anchor: 'base' };
-  const half = Math.min(50, (size.w / 2 / band.w) * 100);
-  const x = Math.min(100 - half, Math.max(half, item.x));
-  const onFence = GARDEN_ITEM_SPECS[item.kind]?.mount === 'fence' && FENCE_IMAGES[fenceId];
-  if (onFence) {
-    // the band starts FENCE_GAP below the fence's foot (HomeGarden draws the fence there)
-    return { x, y: 0, lift: FENCE_GAP + onFence.height / 2 - size.h / 2, hung: true };
-  }
-  return { x, y: Math.min(100, Math.max(0, item.y)), lift: 0, hung: false };
-}
 
 /** Room kinds a student can label a room with (names: homeScene.kind.<id>). */
 export const KINDS = [

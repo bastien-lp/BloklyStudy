@@ -487,8 +487,11 @@ const BODIES = {
  * @param ripe    true when it can be cut (warm halo and fireflies)
  * @param tints   colours of the subjects that fed the garden (bamboo leaves)
  * @param idle    false stops every animation
+ * @param soil    false leaves out the mound of earth, its shade and its clods
+ *                (the home scene's garden: the plant grows straight out of
+ *                the painted ground); the grass tufts stay
  */
-export function GardenPlant({ species = 'bamboo', pct = 0, ripe = false, tints = [], idle = true }) {
+export function GardenPlant({ species = 'bamboo', pct = 0, ripe = false, tints = [], idle = true, soil = true }) {
   const id = useId().replace(/:/g, '');
   const kind = BODIES[species] || BODIES.bamboo;
   const grown = Math.max(0.06, Math.min(1, pct));
@@ -500,7 +503,7 @@ export function GardenPlant({ species = 'bamboo', pct = 0, ripe = false, tints =
   // Where the plant meets the ground: the soil line for a grown plant, and a
   // little way into the mound for a sprout (see SPROUT_BURY). Scaling happens
   // about this point, so the plant cannot drift off the ground as it grows.
-  const baseY = sprouting ? SOIL_Y - MOUND_TOP + SPROUT_BURY : SOIL_Y;
+  const baseY = sprouting && soil ? SOIL_Y - MOUND_TOP + SPROUT_BURY : SOIL_Y;
   const scale = kind.growth !== 'scale' ? 1
     : sprouting ? 0.45 + 0.55 * (grown / SPROUT_UNTIL)
       : 0.42 + 0.58 * ((grown - SPROUT_UNTIL) / (1 - SPROUT_UNTIL));
@@ -546,7 +549,7 @@ export function GardenPlant({ species = 'bamboo', pct = 0, ripe = false, tints =
           </radialGradient>
         </defs>
 
-        <ellipse cx={CENTER} cy={SOIL_Y + 6} rx="46" ry="12" fill={`url(#shade${id})`} />
+        {soil && <ellipse cx={CENTER} cy={SOIL_Y + 6} rx="46" ry="12" fill={`url(#shade${id})`} />}
 
         <motion.g
           animate={idle ? { rotate: ripe ? [0, 1.2, 0, -1.2, 0] : [0, .6, 0, -.6, 0] } : {}}
@@ -563,17 +566,21 @@ export function GardenPlant({ species = 'bamboo', pct = 0, ripe = false, tints =
           </motion.g>
         </motion.g>
 
-        {/* soil mound and grass, drawn over the foot of the plant */}
-        <path d={`M30 ${SOIL_Y} Q${CENTER} ${SOIL_Y - MOUND_CTRL} 100 ${SOIL_Y} Q${CENTER} ${SOIL_Y + 13} 30 ${SOIL_Y} Z`} fill={SCENE.soil} />
-        <path d={`M30 ${SOIL_Y} Q${CENTER} ${SOIL_Y - MOUND_CTRL} 100 ${SOIL_Y} Q${CENTER} ${SOIL_Y - 4} 30 ${SOIL_Y} Z`} fill={SCENE.soilDark} opacity=".4" />
+        {/* soil mound (unless `soil` is off) and grass, drawn over the foot of the plant */}
+        {soil && (
+          <>
+            <path d={`M30 ${SOIL_Y} Q${CENTER} ${SOIL_Y - MOUND_CTRL} 100 ${SOIL_Y} Q${CENTER} ${SOIL_Y + 13} 30 ${SOIL_Y} Z`} fill={SCENE.soil} />
+            <path d={`M30 ${SOIL_Y} Q${CENTER} ${SOIL_Y - MOUND_CTRL} 100 ${SOIL_Y} Q${CENTER} ${SOIL_Y - 4} 30 ${SOIL_Y} Z`} fill={SCENE.soilDark} opacity=".4" />
+          </>
+        )}
         <g stroke={SCENE.leafDeep} strokeWidth="1.7" strokeLinecap="round" fill="none" opacity=".62">
           <path d={`M38 ${SOIL_Y} q-5 -7 -1 -12`} />
           <path d={`M45 ${SOIL_Y + 1} q3 -8 9 -10`} />
           <path d={`M88 ${SOIL_Y} q6 -7 2 -12`} />
           <path d={`M94 ${SOIL_Y + 1} q-4 -7 -9 -9`} />
         </g>
-        <ellipse cx="36" cy={SOIL_Y + 5} rx="5" ry="2.4" fill={SCENE.soilDark} opacity=".3" />
-        <ellipse cx="96" cy={SOIL_Y + 7} rx="4" ry="2" fill={SCENE.soilDark} opacity=".22" />
+        {soil && <ellipse cx="36" cy={SOIL_Y + 5} rx="5" ry="2.4" fill={SCENE.soilDark} opacity=".3" />}
+        {soil && <ellipse cx="96" cy={SOIL_Y + 7} rx="4" ry="2" fill={SCENE.soilDark} opacity=".22" />}
 
         {/* fireflies rising from a ripe plant */}
         {ripe && idle && [0, 1, 2, 3].map(i => (

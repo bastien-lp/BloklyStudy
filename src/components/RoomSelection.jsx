@@ -18,13 +18,19 @@
  * `done: false` (the page previews it), then the last one with `done: true`
  * (the page saves it).
  *
+ * The garden uses it too (HomeView): its "room" is then the whole stage, and
+ * the bubble holds only what is given — an object outdoors has no front /
+ * back or lock, only its removal (`removeLabel`).
+ *
  * Props:
  *   box        { x, y, size }  the object's square in the room, px
  *   roomW, roomH                the room's size, px
  *   rot, scale, locked          the object's current state
+ *   canRotate                   false: no rotation handle (a pet stays upright)
  *   roomRef                     the room element (pointer → room coordinates)
  *   onRotate(deg, done), onScale(scale, done)
- *   onFront, onBack, onToggleLock, onRemove
+ *   onFront, onBack, onToggleLock (each optional: no button without it),
+ *   onRemove, removeLabel (default: "Remove from the room")
  */
 
 import { useRef, useState } from 'react';
@@ -39,8 +45,9 @@ const SNAP_DEG = 4;        // how close to a right angle the turn settles on it
 const ROTATE_PX = 34;      // from the box to the rotation handle
 const KNOB_PX = 18;        // the handle as drawn
 const HIT_PX = 40;         // the handle as touched (fingers)
-const BUBBLE_W = 168;
 const BUBBLE_H = 44;
+const ACTION_PX = 36;      // one button of the bubble
+const BUBBLE_PAD = 4;
 const BUBBLE_GAP = 22;     // between the box and the bubble, clear of the resize handle
 const EDGE = 6;
 
@@ -54,24 +61,31 @@ function snapped(deg) {
 const roundScale = s => Math.round(clamp(s, MIN_SCALE, MAX_SCALE) * 100) / 100;
 
 export default function RoomSelection({
-  box, roomW, roomH, rot = 0, scale = 1, locked = false, roomRef,
-  onRotate, onScale, onFront, onBack, onToggleLock, onRemove,
+  box, roomW, roomH, rot = 0, scale = 1, locked = false, roomRef, canRotate = true,
+  onRotate, onScale, onFront, onBack, onToggleLock, onRemove, removeLabel,
 }) {
   const { t } = useTranslation();
   const drag = useRef(null);
   const [active, setActive] = useState(null); // 'rotate' | 'scale' while a handle is dragged
 
+  // The bubble's width: its buttons, a divider after front / back when more follows.
+  const order = !!(onFront || onBack);
+  const buttons = [onFront, onBack, onToggleLock, onRemove].filter(Boolean).length;
+  const divider = order && !!(onToggleLock || onRemove);
+  const BUBBLE_W = 2 * BUBBLE_PAD + buttons * ACTION_PX + Math.max(0, buttons - 1) * 2 + (divider ? 7 : 0);
+
   const cx = box.x + box.size / 2;
   const cy = box.y + box.size / 2;
   const bottom = box.y + box.size;
-  // The rotation handle above the box, or below it when the room ends too soon.
-  const rotateAbove = box.y - ROTATE_PX - HIT_PX / 2 >= 0;
+  // The rotation handle above the box, or below it when the room ends too soon
+  // (none at all for what stays upright: a pet).
+  const rotateAbove = !canRotate || box.y - ROTATE_PX - HIT_PX / 2 >= 0;
   const rotateAt = [clamp(cx, HIT_PX / 2, roomW - HIT_PX / 2), rotateAbove ? box.y - ROTATE_PX : bottom + ROTATE_PX];
   const scaleAt = [clamp(box.x + box.size, HIT_PX / 2, roomW - HIT_PX / 2), clamp(bottom, HIT_PX / 2, roomH - HIT_PX / 2)];
 
   // The bubble under the box (past the rotation handle when it is there), or above it.
   const below = rotateAbove || locked ? bottom + BUBBLE_GAP : bottom + ROTATE_PX + BUBBLE_GAP;
-  const above = (rotateAbove && !locked ? box.y - ROTATE_PX - HIT_PX / 2 : box.y - BUBBLE_GAP / 2) - BUBBLE_H - 4;
+  const above = (rotateAbove && canRotate && !locked ? box.y - ROTATE_PX - HIT_PX / 2 : box.y - BUBBLE_GAP / 2) - BUBBLE_H - 4;
   const bubbleTop = clamp(below + BUBBLE_H <= roomH - EDGE ? below : above, EDGE, roomH - BUBBLE_H - EDGE);
   const bubbleLeft = clamp(cx - BUBBLE_W / 2, EDGE, roomW - BUBBLE_W - EDGE);
 
@@ -171,9 +185,13 @@ export default function RoomSelection({
       ) : (
         <>
           {/* The rotation handle on its stem */}
-          <div aria-hidden="true" style={{ position: 'absolute', left: rotateAt[0] - 0.75, width: 1.5,
-            top: rotateAbove ? rotateAt[1] : bottom + 4, height: ROTATE_PX - 4, background: 'var(--accent)' }} />
-          {handle('rotate', rotateAt, t('house.rotate'), true)}
+          {canRotate && (
+            <>
+              <div aria-hidden="true" style={{ position: 'absolute', left: rotateAt[0] - 0.75, width: 1.5,
+                top: rotateAbove ? rotateAt[1] : bottom + 4, height: ROTATE_PX - 4, background: 'var(--accent)' }} />
+              {handle('rotate', rotateAt, t('house.rotate'), true)}
+            </>
+          )}
           {handle('scale', scaleAt, t('house.resize'), false)}
         </>
       )}
@@ -192,16 +210,16 @@ export default function RoomSelection({
         <div role="toolbar" aria-label={t('house.toolbar')}
           onPointerDown={e => e.stopPropagation()}
           style={{ position: 'absolute', left: bubbleLeft, top: bubbleTop, height: BUBBLE_H, boxSizing: 'border-box',
-            display: 'inline-flex', alignItems: 'center', gap: 2, padding: 4, borderRadius: 14, pointerEvents: 'auto',
+            display: 'inline-flex', alignItems: 'center', gap: 2, padding: BUBBLE_PAD, borderRadius: 14, pointerEvents: 'auto',
             background: 'var(--bg-modal)', border: '1px solid var(--border-strong)',
             boxShadow: '0 12px 28px -12px rgba(0,0,0,.55)', animation: 'room-bubble-in .16s ease-out' }}>
           <style>{'@keyframes room-bubble-in { from { opacity: 0; transform: translateY(-4px); } }'}</style>
-          {action(t('house.front'), ArrowUp, onFront)}
-          {action(t('house.back'), ArrowDown, onBack)}
-          <span aria-hidden="true" style={{ width: 1, height: 20, background: 'var(--border)', margin: '0 2px' }} />
-          {action(locked ? t('house.unlock') : t('house.lock'), locked ? Lock : Unlock, onToggleLock,
+          {onFront && action(t('house.front'), ArrowUp, onFront)}
+          {onBack && action(t('house.back'), ArrowDown, onBack)}
+          {divider && <span aria-hidden="true" style={{ width: 1, height: 20, background: 'var(--border)', margin: '0 2px' }} />}
+          {onToggleLock && action(locked ? t('house.unlock') : t('house.lock'), locked ? Lock : Unlock, onToggleLock,
             locked ? { bg: 'rgba(216,162,60,.16)', color: '#D8A23C', pressed: true } : { pressed: false })}
-          {action(t('house.remove'), Trash2, onRemove, { color: 'var(--danger)' })}
+          {onRemove && action(removeLabel || t('house.remove'), Trash2, onRemove, { color: 'var(--danger)' })}
         </div>
       )}
     </div>
