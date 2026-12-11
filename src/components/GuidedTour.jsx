@@ -330,8 +330,16 @@ export const TOUR_STEPS = {
       target: 'tour-home-slots',
       titleKey: 'tour.home.s3.title',
       textKey: 'tour.home.s3.text',
+      textParams: { minutes: MINUTES_PER_BAMBOO, coins: MINUTES_PER_BAMBOO * COINS_PER_MINUTE },
       position: 'bottom',
       mascot: asset('soso/pouce.png'),
+    },
+    {
+      target: 'tour-home-build',
+      titleKey: 'tour.home.s4.title',
+      textKey: 'tour.home.s4.text',
+      position: 'bottom',
+      mascot: asset('soso/pointe.png'),
     },
   ],
 

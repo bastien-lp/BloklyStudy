@@ -1,0 +1,981 @@
+/**
+ * The Bamboutique (Réserve > Shop) — styles.
+ * ----------------------------------------------------------------------------
+ * The shop is drawn as a place, not as a grid of cards: the shopkeeper behind
+ * her counter, then wooden bookcases whose planks run the full width, with
+ * each item standing on a plank and a paper price tag hanging under it.
+ *
+ * Two kinds of colour live here:
+ *   - the ILLUSTRATION (wood, paper tags, ink, the "new" ribbon) is fixed, like
+ *     the garden's (lib/gardenPalette.js): a picture reads the same on every
+ *     theme, and the paper always carries dark ink, so contrast never depends
+ *     on the theme;
+ *   - everything around it (search, chips, the item sheet) uses the theme's
+ *     CSS variables only.
+ *
+ * Motion: hovers and the purchase "pop" are CSS, which the global rule in
+ * index.css collapses under prefers-reduced-motion; the sheet's Motion
+ * animations are switched off there by <MotionConfig reducedMotion="user">.
+ */
+
+.bshop {
+  /* Illustration palette (mirrors SCENE in lib/gardenPalette.js). */
+  --bshop-wood-top: #9A7049;
+  --bshop-wood: #6B4A2F;
+  --bshop-wood-dark: #4E3520;
+  --bshop-paper: #FBF4E7;
+  --bshop-ink: #3B3226;
+  --bshop-ink-soft: #6E5C47;
+  --bshop-leaf: #4F7A38;
+  --bshop-amber-ink: #8A5A12;
+  /* The bookcase's rhythm: where an item stands, its plank, its tag. */
+  --bshop-stage: 92px;
+  --bshop-plank: 10px;
+  --bshop-tag: 64px;
+  --bshop-row-gap: 12px;
+
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* ── The storefront: the keeper behind her counter ──────────────────────── */
+
+.bshop-front {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  gap: 4px 14px;
+  padding: 14px 16px 0 6px;
+  border-radius: 22px 22px 6px 6px;
+  overflow: hidden;
+  /* A warm lantern over the counter, on the theme's own surface. */
+  background:
+    radial-gradient(60% 120% at 88% -20%, rgba(255, 196, 104, .26), transparent 70%),
+    var(--bg-card);
+}
+
+/* The counter: one thick plank across the whole front. */
+.bshop-front::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 14px;
+  background:
+    linear-gradient(180deg, var(--bshop-wood-top) 0 35%, var(--bshop-wood) 35% 100%);
+  box-shadow: inset 0 -2px 0 var(--bshop-wood-dark);
+}
+
+.bshop-keeper {
+  position: relative;
+  z-index: 1;
+  flex-shrink: 0;
+  width: 118px;
+  height: 118px;
+  margin-bottom: 4px;
+}
+
+.bshop-keeper img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  /* The picture has a wide transparent margin: zoom past it. */
+  transform: scale(1.28);
+  transform-origin: 50% 66%;
+  filter: drop-shadow(0 6px 10px rgba(38, 25, 14, .35));
+}
+
+.bshop-front-text {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding-bottom: 26px;
+}
+
+.bshop-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 800;
+  letter-spacing: .01em;
+  color: var(--text-primary);
+}
+
+/* The keeper's speech bubble: paper and ink, its tail toward her. */
+.bshop-bubble {
+  position: relative;
+  max-width: 100%;
+  margin: 0;
+  padding: 9px 14px;
+  border-radius: 14px;
+  background: var(--bshop-paper);
+  color: var(--bshop-ink);
+  font-size: .8rem;
+  line-height: 1.45;
+  box-shadow: 0 6px 14px -10px rgba(40, 25, 10, .6);
+}
+
+.bshop-bubble::before {
+  content: '';
+  position: absolute;
+  left: -5px;
+  bottom: 12px;
+  width: 12px;
+  height: 12px;
+  border-radius: 2px;
+  background: var(--bshop-paper);
+  transform: rotate(45deg);
+}
+
+.bshop-bubble span { position: relative; }
+
+/* ── Toolbar: search, sort, aisles, refinements ─────────────────────────── */
+
+.bshop-tools {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.bshop-row {
+  display: flex;
+  gap: 8px;
+}
+
+.bshop-search {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+.bshop-search > svg {
+  position: absolute;
+  left: 15px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--text-muted);
+  pointer-events: none;
+}
+
+.bshop-search input {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 46px 0 42px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-input);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: .86rem;
+  outline: none;
+  transition: border-color .15s, box-shadow .15s;
+}
+
+.bshop-search input::placeholder { color: var(--text-placeholder); }
+
+.bshop-search input:focus-visible {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-subtle);
+}
+
+/* Hide the browser's own clear cross: ours is bigger and translated. */
+.bshop-search input::-webkit-search-cancel-button { display: none; }
+
+.bshop-clear {
+  position: absolute;
+  right: 0;
+  top: 0;
+  width: 44px;
+  height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.bshop-select {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.bshop-select > svg {
+  position: absolute;
+  left: 13px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--text-muted);
+  pointer-events: none;
+}
+
+.bshop-select select {
+  min-height: 44px;
+  max-width: 46vw;
+  padding: 0 14px 0 36px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-input);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: .8rem;
+  font-weight: 600;
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+  text-overflow: ellipsis;
+}
+
+.bshop-select select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.bshop-select option { color: initial; }
+
+/* A row of chips: scrolls sideways on a phone, wraps where there is room. */
+.bshop-chips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: -3px;
+  padding: 3px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.bshop-chips::-webkit-scrollbar { display: none; }
+
+@media (min-width: 760px) {
+  .bshop-chips { flex-wrap: wrap; overflow: visible; }
+}
+
+.bshop-chip {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 15px;
+  border: none;
+  border-radius: 999px;
+  background: var(--bg-card);
+  color: var(--text-muted);
+  font: inherit;
+  font-size: .78rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background .15s, color .15s;
+}
+
+.bshop-chip:hover { color: var(--text-secondary); }
+
+.bshop-chip[aria-pressed='true'] {
+  background: var(--accent-subtle);
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.bshop-chip:focus-visible,
+.bshop-clear:focus-visible,
+.bshop-link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.bshop-chip:disabled {
+  cursor: not-allowed;
+  opacity: .5;
+}
+
+.bshop-chip-count {
+  font-size: .68rem;
+  font-weight: 700;
+  opacity: .7;
+}
+
+/* The thin divider between groups of refinements. */
+.bshop-sep {
+  flex-shrink: 0;
+  align-self: stretch;
+  width: 1px;
+  margin: 10px 3px;
+  background: var(--border);
+}
+
+.bshop-results {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 44px;
+  margin-top: -6px;
+  font-size: .76rem;
+  color: var(--text-muted);
+}
+
+.bshop-link {
+  min-height: 44px;
+  padding: 0 4px;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: .78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/* ── The bookcases ──────────────────────────────────────────────────────── */
+
+.bshop-aisles {
+  display: flex;
+  flex-direction: column;
+  gap: 30px;
+}
+
+/* One bookcase: a warm back panel, a top board and two side posts. The posts
+   are inset shadows, so the case has no extra wrapper. */
+.bshop-case {
+  position: relative;
+  padding: 26px 14px 4px;
+  border-radius: 10px 10px 4px 4px;
+  background: color-mix(in srgb, var(--bshop-wood) 9%, transparent);
+  box-shadow:
+    inset 9px 0 0 var(--bshop-wood),
+    inset -9px 0 0 var(--bshop-wood);
+}
+
+.bshop-case::before {
+  content: '';
+  position: absolute;
+  left: -3px;
+  right: -3px;
+  top: 0;
+  height: 12px;
+  border-radius: 6px 6px 2px 2px;
+  background: linear-gradient(180deg, var(--bshop-wood-top), var(--bshop-wood));
+  box-shadow: 0 4px 6px -3px rgba(40, 25, 10, .45);
+}
+
+/* The aisle's name: a little wooden plaque nailed onto the top board. */
+.bshop-sign {
+  position: absolute;
+  z-index: 2;
+  top: -10px;
+  left: 22px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 6px 13px 6px 11px;
+  border-radius: 7px;
+  background: linear-gradient(180deg, #A97C52, #7E5A39);
+  color: var(--bshop-paper);
+  font-size: .72rem;
+  font-weight: 800;
+  letter-spacing: .07em;
+  text-transform: uppercase;
+  box-shadow:
+    inset 0 -2px 0 rgba(0, 0, 0, .2),
+    inset 0 1px 0 rgba(255, 255, 255, .18),
+    0 4px 8px -4px rgba(40, 25, 10, .6);
+}
+
+.bshop-sign-count {
+  font-weight: 700;
+  letter-spacing: 0;
+  opacity: .75;
+}
+
+/* The shelves. Every row has the same height, so the planks can be painted
+   across the whole case (empty spots included) by one repeating background. */
+.bshop-shelf {
+  --bshop-period: calc(var(--bshop-stage) + var(--bshop-plank) + var(--bshop-tag) + var(--bshop-row-gap));
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  grid-auto-rows: calc(var(--bshop-stage) + var(--bshop-plank) + var(--bshop-tag));
+  row-gap: var(--bshop-row-gap);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  background-image:
+    linear-gradient(180deg,
+      transparent var(--bshop-stage),
+      var(--bshop-wood-top) var(--bshop-stage),
+      var(--bshop-wood-top) calc(var(--bshop-stage) + 4px),
+      var(--bshop-wood) calc(var(--bshop-stage) + 4px),
+      var(--bshop-wood) calc(var(--bshop-stage) + var(--bshop-plank)),
+      rgba(40, 25, 10, .22) calc(var(--bshop-stage) + var(--bshop-plank)),
+      transparent calc(var(--bshop-stage) + var(--bshop-plank) + 6px));
+  background-size: 100% var(--bshop-period);
+  background-repeat: repeat-y;
+}
+
+.bshop-shelf > li { display: flex; }
+
+/* One item: the whole spot is the button (≥ 44 px everywhere). */
+.bshop-item {
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+  padding: 0 4px;
+  border: none;
+  border-radius: 12px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.bshop-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.bshop-stage {
+  position: relative;
+  width: 100%;
+  height: var(--bshop-stage);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+/* Its shadow on the plank. */
+.bshop-stage::after {
+  content: '';
+  position: absolute;
+  bottom: -3px;
+  left: 50%;
+  width: 58%;
+  height: 8px;
+  border-radius: 50%;
+  background: rgba(40, 25, 10, .3);
+  filter: blur(3px);
+  transform: translateX(-50%);
+}
+
+.bshop-img {
+  position: relative;
+  z-index: 1;
+  display: block;
+  width: 88%;
+  /* --k: how tall the item stands, from its size in a room (ShopTab). */
+  height: calc(var(--bshop-stage) * var(--k, .7));
+  object-fit: contain;
+  object-position: 50% 100%;
+  filter: drop-shadow(0 3px 3px rgba(38, 25, 14, .28));
+  transform-origin: 50% 100%;
+  transition: transform .25s ease, opacity .2s, filter .2s;
+}
+
+@media (hover: hover) {
+  .bshop-item:hover .bshop-img { transform: translateY(-4px); }
+}
+
+.bshop-item:active .bshop-img { transform: scale(.95); }
+
+.bshop-item[data-afford='false'] .bshop-img {
+  opacity: .5;
+  filter: grayscale(.6);
+}
+
+.bshop-item.is-bought .bshop-img { animation: bshop-pop .7s ease; }
+
+@keyframes bshop-pop {
+  0% { transform: scale(1); }
+  35% { transform: translateY(-10px) scale(1.12); }
+  70% { transform: translateY(0) scale(.97); }
+  100% { transform: scale(1); }
+}
+
+/* The badges on an item: "new" ribbon (left), owned / to place (right). */
+.bshop-new {
+  position: absolute;
+  z-index: 2;
+  top: 4px;
+  left: 2px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 7px 3px 6px;
+  border-radius: 6px 10px 10px 6px;
+  background: var(--bshop-leaf);
+  color: var(--bshop-paper);
+  font-size: .58rem;
+  font-weight: 800;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  box-shadow: 0 3px 6px -3px rgba(20, 40, 10, .6);
+}
+
+.bshop-owned {
+  position: absolute;
+  z-index: 2;
+  top: 4px;
+  right: 2px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+}
+
+.bshop-owned .bshop-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: var(--bshop-paper);
+  color: var(--bshop-leaf);
+  font-size: .62rem;
+  font-weight: 800;
+  box-shadow: 0 2px 5px -2px rgba(40, 25, 10, .5);
+}
+
+.bshop-owned .bshop-pill.is-waiting { color: var(--bshop-amber-ink); }
+
+/* An object sold in several colours: a dot per colour, at its feet. */
+.bshop-dots {
+  position: absolute;
+  z-index: 2;
+  bottom: 2px;
+  left: 4px;
+  display: flex;
+  gap: 3px;
+}
+
+.bshop-dots span {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 1.5px solid var(--bshop-paper);
+  box-shadow: 0 1px 3px -1px rgba(40, 25, 10, .6);
+}
+
+/* The item sheet's colour choice. */
+.bshop-colours {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  margin-top: -4px;
+}
+
+.bshop-colours-label {
+  margin-right: 6px;
+  font-size: .74rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.bshop-colour {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+}
+
+.bshop-colour span {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 2px solid var(--bg-card);
+  box-shadow: 0 0 0 1px var(--border);
+  transition: box-shadow .15s;
+}
+
+.bshop-colour[aria-pressed='true'] span { box-shadow: 0 0 0 2.5px var(--accent); }
+
+.bshop-colour:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* The price tag: paper on a string, under the plank. */
+.bshop-tag {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: calc(100% - 6px);
+  max-width: 128px;
+  height: calc(var(--bshop-tag) - 10px);
+  margin-top: calc(var(--bshop-plank) + 8px);
+  padding: 4px 6px;
+  border-radius: 6px;
+  background: var(--bshop-paper);
+  color: var(--bshop-ink);
+  box-shadow: 0 3px 6px -3px rgba(40, 25, 10, .45);
+  transform: rotate(var(--tilt, -1.2deg));
+}
+
+.bshop-shelf > li:nth-child(even) .bshop-tag { --tilt: 1deg; }
+
+.bshop-tag::before {
+  content: '';
+  position: absolute;
+  top: -9px;
+  left: 50%;
+  width: 1px;
+  height: 9px;
+  background: var(--bshop-ink-soft);
+}
+
+.bshop-tag-name {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  max-width: 100%;
+  font-size: .66rem;
+  font-weight: 700;
+  line-height: 1.2;
+  /* Long names (German compounds) break at a real syllable: the shop root
+     carries the language (lang attribute), which hyphens: auto needs. */
+  hyphens: auto;
+  -webkit-hyphens: auto;
+  overflow-wrap: break-word;
+}
+
+.bshop-tag-name svg {
+  display: inline;
+  vertical-align: -1px;
+  margin-right: 2px;
+}
+
+.bshop-tag-price {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: .74rem;
+  font-weight: 800;
+}
+
+.bshop-tag-price.is-raised { color: var(--bshop-amber-ink); }
+
+.bshop-item[data-afford='false'] .bshop-tag-price { color: var(--bshop-ink-soft); }
+
+/* Phone: a little shorter, so three items fit side by side. */
+@media (max-width: 600px) {
+  .bshop {
+    --bshop-stage: 80px;
+    --bshop-tag: 66px;
+  }
+  .bshop-keeper { width: 92px; height: 92px; }
+  .bshop-front-text { padding-bottom: 22px; }
+  .bshop-bubble { font-size: .76rem; }
+  .bshop-case { padding: 24px 11px 2px; }
+  .bshop-shelf { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); }
+  /* Leave the search field most of the row. */
+  .bshop-select.is-sort select { max-width: 38vw; }
+}
+
+/* ── The item sheet: bottom sheet on a phone, dialog on a tablet ────────── */
+
+.bshop-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: rgba(12, 8, 4, .62);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+@media (min-width: 640px) {
+  .bshop-overlay { align-items: center; padding: 24px; }
+}
+
+.bshop-sheet {
+  width: 100%;
+  max-width: 560px;
+  max-height: 92dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 8px 18px calc(18px + env(safe-area-inset-bottom));
+  border-radius: 24px 24px 0 0;
+  background: var(--bg-modal);
+  box-shadow: 0 -12px 40px -14px rgba(0, 0, 0, .55);
+}
+
+@media (min-width: 640px) {
+  .bshop-sheet {
+    max-height: min(90dvh, 860px);
+    padding: 18px 22px 22px;
+    border-radius: 24px;
+  }
+  .bshop-grabber { display: none; }
+}
+
+.bshop-grabber {
+  align-self: center;
+  width: 40px;
+  height: 4px;
+  border-radius: 4px;
+  background: var(--border-strong);
+}
+
+.bshop-sheet-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.bshop-sheet-head > div { flex: 1; min-width: 0; }
+
+.bshop-sheet-title {
+  margin: 0 0 6px;
+  font-size: 1.15rem;
+  font-weight: 800;
+  line-height: 1.25;
+  color: var(--text-primary);
+}
+
+.bshop-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.bshop-meta span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--bg-card-hover);
+  color: var(--text-secondary);
+  font-size: .7rem;
+  font-weight: 600;
+}
+
+.bshop-meta span.is-new {
+  background: var(--bshop-leaf);
+  color: var(--bshop-paper);
+  font-weight: 800;
+}
+
+.bshop-close {
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+  margin: -4px -8px 0 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.bshop-close:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* The room preview: the student's own room, the item added in it. */
+.bshop-preview {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  border-radius: 16px;
+  background-color: var(--bg-card);
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: cover;
+  container-type: inline-size;
+  box-shadow: 0 12px 26px -20px rgba(0, 0, 0, .8);
+}
+
+.bshop-preview-obj {
+  position: absolute;
+  pointer-events: none;
+}
+
+.bshop-preview-obj img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.bshop-preview-obj.is-other { opacity: .88; }
+
+.bshop-preview-obj.is-candidate img {
+  filter:
+    drop-shadow(0 0 5px rgba(255, 220, 150, .95))
+    drop-shadow(0 4px 5px rgba(0, 0, 0, .35));
+  animation: bshop-float 2.6s ease-in-out infinite;
+}
+
+@keyframes bshop-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-4%); }
+}
+
+/* Labels on the picture: a dark veil, readable on any room. */
+.bshop-preview-label {
+  position: absolute;
+  z-index: 100001; /* above any stacking a student gave the room's objects */
+  left: 10px;
+  top: 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: rgba(18, 12, 6, .62);
+  color: #FBF4E7;
+  font-size: .7rem;
+  font-weight: 700;
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+
+.bshop-hint {
+  margin: -6px 0 0;
+  font-size: .72rem;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.bshop-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 6px 16px;
+}
+
+.bshop-price {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 1.5rem;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--text-primary);
+}
+
+.bshop-fact-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: .74rem;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.bshop-fact-lines .is-muted { color: var(--text-muted); }
+
+.bshop-fact-lines svg {
+  display: inline;
+  vertical-align: -2px;
+  margin-right: 4px;
+}
+
+.bshop-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+@media (min-width: 480px) {
+  .bshop-actions { flex-direction: row; }
+  .bshop-actions > * { flex: 1; }
+}
+
+/* The one action that matters: text on the accent uses the base colour,
+   never white (light themes have pale accents). */
+.bshop-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 0 20px;
+  border: none;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--bg-base);
+  font: inherit;
+  font-size: .9rem;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 6px 16px -8px var(--accent-glow);
+  transition: transform .15s, opacity .15s;
+}
+
+.bshop-cta:active { transform: scale(.97); }
+
+.bshop-cta:disabled {
+  cursor: not-allowed;
+  background: transparent;
+  color: var(--text-muted);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+.bshop-cta:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.bshop-success {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: .82rem;
+  font-weight: 700;
+  /* --success alone is too pale on some light themes: pull it toward the ink. */
+  color: color-mix(in srgb, var(--success) 70%, var(--text-primary));
+}
+
+/* Screen-reader-only text (the coin icon's meaning, badge details). */
+.bshop-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}

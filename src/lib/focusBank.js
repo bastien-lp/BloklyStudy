@@ -14,7 +14,10 @@
  *                              for a live group session only
  *   users/{uid}/data/reserve : bamboo (the garden), studyTime[subjId],
  *                              energy, lastStudyDay, and coins when the
- *                              auto-harvester cut the grove — in a
+ *                              auto-harvester cut the bamboo (its cuts are
+ *                              also recorded in bamboo.autoCut, for the
+ *                              garden to animate) or when an old grove was
+ *                              converted with its refund (gardenNote) — in a
  *                              transaction, so two sessions banked at once
  *                              can never credit the same coins twice
  *
@@ -27,7 +30,10 @@ import { levelFromXp } from '../data/levels';
 import { dayKey, daysBetween } from './dayKeys';
 import { syncLeaderboard } from './leaderboard';
 import { reportSaveError, notify } from './notify';
-import { readGarden, writeGarden, addMinutes, addMinutesWithHarvest, gardenRules, hasHarvester } from './bambooGarden';
+import {
+  readGarden, writeGarden, addMinutes, addMinutesWithHarvest, gardenRules, hasHarvester,
+  settleGardenMigration,
+} from './bambooGarden';
 import { addGroveMinutes } from './groupGrove';
 
 /** XP earned for a number of focused seconds (10 XP per full minute). */
@@ -94,11 +100,11 @@ export async function bankFocusSession(uid, secs, xp, { subjId = '', mode = 'fre
     await syncLeaderboard(uid, newXp, sessions, d.photoURL || '', myPseudo);
   } catch (e) { reportSaveError(e, `${context} — main session save`); }
 
-  // Reserve doc: the bamboo grove, plus energy and the per-subject totals.
+  // Reserve doc: the bamboo, plus energy and the per-subject totals.
   //
-  // The grove is fed by EVERY session, subject or not — one grove for the
-  // whole account, capped by how many bamboos are planted (lib/bambooGarden).
-  // With the auto-harvester, a grove that fills up is cut on the spot and its
+  // The bamboo is fed by EVERY session, subject or not — one bamboo for the
+  // whole account, capped at its capacity (lib/bambooGarden).
+  // With the auto-harvester, a bamboo that fills up is cut on the spot and its
   // coins are added to the balance in the same write; without it, the
   // minutes over capacity are lost, as they always were.
   // `studyTime` keeps being written next to it: it is the history the old
@@ -117,14 +123,20 @@ export async function bankFocusSession(uid, secs, xp, { subjId = '', mode = 'fre
         const d = snap.exists() ? snap.data() : {};
         const energy = Math.min(100, (d.energy ?? 50) + Math.ceil(mins / 3));
         const patch = { energy, lastStudyDay: today };
+        // An old grove is converted here too, with its one-off refund, when a
+        // session lands before the Réserve was ever opened (lib/bambooGarden).
+        const garden = readGarden(d, rules);
+        const settled = settleGardenMigration(d, garden);
+        const coins = settled.coins ?? (Number(d.coins) || 0);
+        Object.assign(patch, settled);
         let gain = 0;
         if (hasHarvester(d.purchasedCounts)) {
-          const run = addMinutesWithHarvest(readGarden(d), mins, subjId, rules);
+          const run = addMinutesWithHarvest(garden, mins, subjId, rules);
           patch.bamboo = writeGarden(run.garden);
           gain = run.coins;
-          if (gain > 0) patch.coins = (Number(d.coins) || 0) + gain;
+          if (gain > 0) patch.coins = coins + gain;
         } else {
-          patch.bamboo = writeGarden(addMinutes(readGarden(d), mins, subjId, rules));
+          patch.bamboo = writeGarden(addMinutes(garden, mins, subjId, rules));
         }
         if (subjId) patch.studyTime = { ...(d.studyTime || {}), [subjId]: (d.studyTime?.[subjId] || 0) + mins };
         tx.set(ref, patch, { merge: true });

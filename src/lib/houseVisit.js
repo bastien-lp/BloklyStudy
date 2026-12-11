@@ -1,9 +1,11 @@
 /**
  * Visiting someone else's house.
  * --------------------------------------------------------------------------
- * A house is decorated in the Réserve and stored in `users/{uid}/data/reserve`
- * (`rooms` and `unlockedRooms`). Visiting only ever READS that document: a
- * visitor can look, never move anything.
+ * A house is built and decorated in the Réserve and stored in
+ * `users/{uid}/data/reserve` (`house`, see docs/house-system.md; an account
+ * that still has the old `rooms` is read through the same migration as the
+ * Réserve, in memory only). Visiting only ever READS that document: a visitor
+ * can look, never move anything, and a visit never writes a migration.
  *
  * WHO MAY LOOK is the owner's call, kept with their other privacy settings in
  * `main.profile.privacy.house`:
@@ -20,6 +22,9 @@
 
 import { doc, getDoc } from 'firebase/firestore';
 import { db } from '../firebase/config';
+import { readHouse } from './house/houseModel';
+import { countDrawn } from './houseCatalog';
+import { readGarden, gardenState } from './bambooGarden';
 
 /** The three answers, in the order the picker shows them. */
 export const HOUSE_VISIBILITY = ['all', 'friends', 'none'];
@@ -50,11 +55,9 @@ export function visitDenialReason({ visibility, isFriend = false, isSelf = false
   return setting === 'friends' ? 'friendsOnly' : 'closed';
 }
 
-const asObject = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
-
 /**
- * One account's house, cleaned up for display.
- * @returns {{ rooms: object, unlocked: string[] }}
+ * One account's house and bamboo, cleaned up for display.
+ * @returns {{ house: object, bamboo: { pct, segments, ripe } }}
  * @throws  when the document cannot be read (rules, offline) — the caller
  *          shows that as "not available", never as an empty house, so a
  *          missing permission is never mistaken for an empty room.
@@ -62,20 +65,12 @@ const asObject = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : {})
 export async function loadHouse(uid) {
   const snap = await getDoc(doc(db, 'users', uid, 'data', 'reserve'));
   const data = snap.exists() ? snap.data() : {};
-  const rooms = asObject(data.rooms);
-  const unlocked = Array.isArray(data.unlockedRooms) && data.unlockedRooms.length
-    ? data.unlockedRooms.filter(id => typeof id === 'string')
-    : ['piece'];
-  return {
-    rooms: Object.fromEntries(Object.entries(rooms).map(([id, room]) => [
-      id,
-      { placedItems: Array.isArray(room?.placedItems) ? room.placedItems.filter(p => p && p.itemId) : [] },
-    ])),
-    unlocked,
-  };
+  const { house } = readHouse(data);
+  const { pct, segments, ripe } = gardenState(readGarden(data).pool);
+  return { house, bamboo: { pct, segments, ripe } };
 }
 
-/** How many pieces of furniture a house holds, all rooms together. */
+/** How many pieces of furniture a house shows, all rooms together (retired ones are not drawn). */
 export function houseSize(house) {
-  return Object.values(house?.rooms || {}).reduce((n, room) => n + (room.placedItems?.length || 0), 0);
+  return (house?.modules || []).reduce((n, m) => n + countDrawn(m.placedItems), 0);
 }

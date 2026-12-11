@@ -1,0 +1,466 @@
+/**
+ * The modular house — data model, migration and edit operations.
+ * --------------------------------------------------------------------------
+ * Pure: no React, no Firestore, no clock. The Réserve, the shop and the visit
+ * screen all read a house through `readHouse`, and every edit goes through
+ * one of the operations below, which return a NEW house (or null when the
+ * edit is not allowed). The page writes the result with `writeHouse`.
+ *
+ * Stored in `users/{uid}/data/reserve.house` (additive). Full reference,
+ * shapes and rules: docs/house-system.md (§2, §3.1, §6.3).
+ *
+ * THE SHAPE, in short:
+ *   house = { v, modules[], exterior, garden, unlocks[], migratedFrom? }
+ *   module = { id, floor, order, width S|M|L|XL, kind, terrace, style, placedItems[] }
+ * Floors are numbered from the ground (0) up to MAX_FLOORS - 1. Inside a floor
+ * the rooms stand left to right by `order`; every floor starts at the house's
+ * left wall, an upper floor is never wider than the floor below, and terraces
+ * (upper floors only) always come after the closed rooms of their floor.
+ *
+ * MIGRATION (readHouse): an account without `house` gets one built from the
+ * old fixed rooms (`rooms`, `unlockedRooms`): every room it unlocked or
+ * furnished becomes a module with the same id and its furniture as it was.
+ * The old fields are never written again and stay in the document as history.
+ */
+
+import { ROOMS } from '../houseCatalog';
+import {
+  OPTION_GROUPS, cleanOption, KINDS, GARDEN_ITEMS, GARDEN_ITEM_LIMITS,
+} from './materials';
+import { optionPrice } from './housePrices';
+
+export const HOUSE_VERSION = 1;
+/** Ground floor + two upper floors. */
+export const MAX_FLOORS = 3;
+/** Room widths, smallest first, and how many width units each takes. */
+export const WIDTHS = ['S', 'M', 'L', 'XL'];
+export const WIDTH_UNITS = { S: 3, M: 4, L: 5, XL: 6 };
+/** World pixels per width unit (an M room is 320 × 240: the old 4:3 room). */
+export const UNIT_PX = 80;
+/** Wall thicknesses in world pixels, shared with the layout. */
+export const INNER_WALL = 8;
+export const OUTER_WALL = 14;
+/** Width units a floor may hold. */
+export const FLOOR_MAX_UNITS = 16;
+/** The kind every terrace carries. */
+export const TERRACE_KIND = 'terrace';
+
+/** The old fixed rooms and the kind each one becomes. */
+const legacyKind = id => ROOMS.find(r => r.id === id)?.kind || 'living';
+/** Which old rooms go on the ground floor first. */
+const GROUND_FIRST = ['piece', 'cuisine'];
+/** A fresh paint per kind, so a new room does not look like the last one. */
+const KIND_PAINT = {
+  living: 'cream', bedroom: 'blush', study: 'sage', kitchen: 'white', bathroom: 'mist',
+  dining: 'linen', library: 'forest', workshop: 'sand', music: 'ink', studio: 'white',
+  playroom: 'ochre', hall: 'linen', terrace: 'cream',
+};
+
+const num = (v, fallback = 0) => (Number.isFinite(Number(v)) ? Number(v) : fallback);
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+const asObject = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
+
+/* ── Defaults ─────────────────────────────────────────────────────────── */
+
+/** The look of a brand-new room of that kind (free options only). */
+export function defaultStyle(kind) {
+  return {
+    paint: KIND_PAINT[kind] || 'cream',
+    wallpaper: 'none',
+    flooring: kind === TERRACE_KIND ? 'darkWood' : 'oak',
+    skirting: 'white',
+  };
+}
+
+const DEFAULT_EXTERIOR = { facade: 'render', roof: 'mono', roofColor: 'slate' };
+const DEFAULT_GARDEN = { ground: 'lawn', fence: 'picket', path: 'stones', horizon: 'forest' };
+
+/** A module as the operations create it. */
+function newModule({ id, floor, order, kind, terrace = false, width = 'S', placedItems = [] }) {
+  const k = terrace ? TERRACE_KIND : kind;
+  return { id, floor, order, width, kind: k, terrace, style: defaultStyle(k), placedItems };
+}
+
+/* ── Sanitising ───────────────────────────────────────────────────────── */
+
+const STYLE_GROUPS = ['paint', 'wallpaper', 'flooring', 'skirting'];
+
+function cleanStyle(raw, kind) {
+  const base = defaultStyle(kind);
+  const src = asObject(raw);
+  return Object.fromEntries(STYLE_GROUPS.map(g => [g, cleanOption(g, src[g] ?? base[g])]));
+}
+
+/**
+ * Placed furniture, kept as it was: unknown catalogue ids are kept too (the
+ * renderer skips them), only broken entries are dropped and positions are
+ * clamped. Undefined values are removed: Firestore refuses them.
+ */
+function cleanPlaced(list) {
+  if (!Array.isArray(list)) return [];
+  return list
+    .filter(p => p && typeof p === 'object' && typeof p.itemId === 'string')
+    .map((p, i) => {
+      const out = {
+        ...p,
+        uid: String(p.uid ?? `p${i}`),
+        x: clamp(num(p.x, 50), 0, 100),
+        y: clamp(num(p.y, 75), 0, 100),
+      };
+      for (const key of Object.keys(out)) if (out[key] === undefined) delete out[key];
+      return out;
+    });
+}
+
+function cleanModule(raw, index) {
+  const m = asObject(raw);
+  const terrace = !!m.terrace && num(m.floor) >= 1;
+  const kind = terrace ? TERRACE_KIND : (KINDS.includes(m.kind) ? m.kind : 'living');
+  return {
+    id: typeof m.id === 'string' && m.id ? m.id.slice(0, 40) : `m_${index}`,
+    floor: clamp(Math.round(num(m.floor)), 0, MAX_FLOORS - 1),
+    order: num(m.order, index),
+    width: WIDTHS.includes(m.width) ? m.width : 'M',
+    kind,
+    terrace,
+    style: cleanStyle(m.style, kind),
+    placedItems: cleanPlaced(m.placedItems),
+  };
+}
+
+/**
+ * Puts the floors back in order: no gap between floors, closed rooms before
+ * terraces, `order` renumbered 0..n inside each floor, unique ids.
+ */
+function normaliseModules(modules) {
+  const seen = new Set();
+  const unique = modules.map(m => {
+    let id = m.id;
+    while (seen.has(id)) id = `${id}_`;
+    seen.add(id);
+    return id === m.id ? m : { ...m, id };
+  });
+  const usedFloors = [...new Set(unique.map(m => m.floor))].sort((a, b) => a - b);
+  const out = [];
+  usedFloors.forEach((stored, floor) => {
+    unique
+      .filter(m => m.floor === stored)
+      .sort((a, b) => Number(a.terrace) - Number(b.terrace) || a.order - b.order)
+      .forEach((m, order) => {
+        // A terrace can only stand on an upper floor.
+        const terrace = m.terrace && floor >= 1;
+        out.push({
+          ...m, floor, order, terrace,
+          kind: terrace ? TERRACE_KIND : (m.kind === TERRACE_KIND ? 'living' : m.kind),
+        });
+      });
+  });
+  return out;
+}
+
+function cleanGarden(raw) {
+  const g = asObject(raw);
+  const stock = asObject(g.stock);
+  return {
+    ground: cleanOption('ground', g.ground ?? DEFAULT_GARDEN.ground),
+    fence: cleanOption('fence', g.fence ?? DEFAULT_GARDEN.fence),
+    path: cleanOption('path', g.path ?? DEFAULT_GARDEN.path),
+    horizon: cleanOption('horizon', g.horizon ?? DEFAULT_GARDEN.horizon),
+    items: (Array.isArray(g.items) ? g.items : [])
+      .filter(it => it && GARDEN_ITEMS.includes(it.kind))
+      .map((it, i) => ({
+        uid: String(it.uid ?? `g${i}`), kind: it.kind,
+        x: clamp(num(it.x, 50), 0, 100), y: clamp(num(it.y, 50), 0, 100),
+      })),
+    stock: Object.fromEntries(GARDEN_ITEMS.map(k => [k, Math.max(0, Math.round(num(stock[k])))])),
+  };
+}
+
+function cleanUnlocks(list) {
+  if (!Array.isArray(list)) return [];
+  return [...new Set(list.filter(k => typeof k === 'string' && /^[a-zA-Z]+:[a-zA-Z0-9]+$/.test(k)))];
+}
+
+/** The starter house: the living room and a small study, on the ground floor. */
+function starterModules() {
+  return [
+    newModule({ id: 'piece', floor: 0, order: 0, kind: 'living', width: 'M' }),
+    newModule({ id: 'bureau', floor: 0, order: 1, kind: 'study', width: 'S' }),
+  ];
+}
+
+/**
+ * The value to store: complete and valid, whatever it was given. Every map
+ * key is always present, so a merge write leaves nothing stale behind.
+ */
+export function writeHouse(raw) {
+  const h = asObject(raw);
+  const cleaned = (Array.isArray(h.modules) ? h.modules : []).map(cleanModule);
+  const modules = normaliseModules(cleaned.length ? cleaned : starterModules());
+  const ext = asObject(h.exterior);
+  const out = {
+    v: HOUSE_VERSION,
+    modules,
+    exterior: {
+      facade: cleanOption('facade', ext.facade ?? DEFAULT_EXTERIOR.facade),
+      roof: cleanOption('roof', ext.roof ?? DEFAULT_EXTERIOR.roof),
+      roofColor: cleanOption('roofColor', ext.roofColor ?? DEFAULT_EXTERIOR.roofColor),
+    },
+    garden: cleanGarden(h.garden),
+    unlocks: cleanUnlocks(h.unlocks),
+  };
+  if (typeof h.migratedFrom === 'string') out.migratedFrom = h.migratedFrom;
+  return out;
+}
+
+/* ── Migration ────────────────────────────────────────────────────────── */
+
+/**
+ * A house built from the old fixed rooms (see MIGRATION in the header).
+ * Exported for the visit screen, which reads an owner's house without ever
+ * writing it.
+ */
+export function houseFromRooms(reserve = {}) {
+  const rooms = asObject(reserve.rooms);
+  const unlocked = Array.isArray(reserve.unlockedRooms) && reserve.unlockedRooms.length
+    ? reserve.unlockedRooms : ['piece'];
+  const furnished = id => Array.isArray(rooms[id]?.placedItems) && rooms[id].placedItems.length > 0;
+
+  const known = ROOMS.map(r => r.id).filter(id => id === 'piece' || unlocked.includes(id) || furnished(id));
+  // A room id the catalogue no longer knows but that holds furniture: kept too.
+  const unknown = Object.keys(rooms).filter(id => !ROOMS.some(r => r.id === id) && furnished(id));
+  const ids = [
+    ...GROUND_FIRST.filter(id => known.includes(id)),
+    ...known.filter(id => !GROUND_FIRST.includes(id)),
+    ...unknown,
+  ];
+
+  const modules = ids.map(id => newModule({
+    id, floor: 0, order: 0, kind: legacyKind(id), width: 'M',
+    placedItems: rooms[id]?.placedItems || [],
+  }));
+  // Nobody starts with less than a new student: one room only → the study too.
+  if (modules.length < 2) modules.push(newModule({ id: 'bureau', floor: 0, order: 0, kind: 'study', width: 'S' }));
+
+  // Two rooms per floor from the ground up; anything past the top floor goes
+  // back to the ground floor, which is the widest.
+  modules.forEach((m, i) => {
+    const floor = Math.floor(i / 2);
+    m.floor = floor < MAX_FLOORS ? floor : 0;
+    m.order = i;
+  });
+
+  return writeHouse({
+    modules,
+    exterior: DEFAULT_EXTERIOR,
+    garden: DEFAULT_GARDEN,
+    unlocks: [],
+    migratedFrom: 'rooms',
+  });
+}
+
+/**
+ * The house held by a reserve document, migrating the old rooms on the fly.
+ * @returns {{ house: object, migrated: boolean }} `migrated` is true when the
+ *          house was built from the old fields and should be written once.
+ */
+export function readHouse(reserve = {}) {
+  const h = reserve.house;
+  if (h && typeof h === 'object' && num(h.v) >= HOUSE_VERSION) {
+    return { house: writeHouse(h), migrated: false };
+  }
+  return { house: houseFromRooms(reserve), migrated: true };
+}
+
+/* ── Reading ──────────────────────────────────────────────────────────── */
+
+/** The floors, ground first, each one's modules left to right. */
+export function floorsOf(house) {
+  const floors = [];
+  for (const m of house.modules) (floors[m.floor] ||= []).push(m);
+  return floors.map(list => (list || []).sort((a, b) => a.order - b.order));
+}
+
+export const moduleById = (house, id) => house.modules.find(m => m.id === id) || null;
+
+/** Width units a list of rooms takes. */
+export const floorUnits = mods => mods.reduce((n, m) => n + WIDTH_UNITS[m.width], 0);
+
+/** Outer width of a floor in world pixels, walls included. */
+export function floorSpan(mods) {
+  if (!mods.length) return 0;
+  return 2 * OUTER_WALL + floorUnits(mods) * UNIT_PX + (mods.length - 1) * INNER_WALL;
+}
+
+/** The next size of a room, or null when it is already the largest. */
+export function nextWidth(width) {
+  const i = WIDTHS.indexOf(width);
+  return i >= 0 && i < WIDTHS.length - 1 ? WIDTHS[i + 1] : null;
+}
+
+/** True when this floor layout respects the limits (see §6.3 of the doc). */
+function floorFits(floors, f, mods) {
+  if (floorUnits(mods) > FLOOR_MAX_UNITS) return false;
+  if (f > 0 && floorSpan(mods) > floorSpan(floors[f - 1] || [])) return false;
+  if (floors[f + 1]?.length && floorSpan(floors[f + 1]) > floorSpan(mods)) return false;
+  return true;
+}
+
+/** Copies of each furniture item placed in the house, every room together. */
+export function placedCounts(house) {
+  const counts = {};
+  for (const m of house.modules) {
+    for (const p of m.placedItems) counts[p.itemId] = (counts[p.itemId] || 0) + 1;
+  }
+  return counts;
+}
+
+/** Whether an option is available: free, or bought once. */
+export function ownsOption(house, group, id) {
+  return optionPrice(group, id) <= 0 || house.unlocks.includes(`${group}:${id}`);
+}
+
+/* ── Edit operations (each returns a new house, or null if not allowed) ── */
+
+function withModules(house, modules) {
+  return { ...house, modules: normaliseModules(modules) };
+}
+
+/** Rooms of one floor after a change, for the limits check. */
+function floorAfter(house, floor, change) {
+  const floors = floorsOf(house);
+  return { floors, mods: change(floors[floor] ? [...floors[floor]] : []) };
+}
+
+/**
+ * Whether a new S room (or terrace) fits at the end of that floor.
+ * A closed room is placed before the floor's terraces.
+ */
+export function canAddModule(house, floor, terrace = false) {
+  const floors = floorsOf(house);
+  if (!floors[floor]) return false;
+  if (terrace && floor < 1) return false;
+  const probe = { width: 'S', terrace };
+  const { mods } = floorAfter(house, floor, list => [...list, probe]);
+  return floorFits(floors, floor, mods);
+}
+
+/** Adds an S room (or terrace) to a floor. `id` comes from the caller. */
+export function addModule(house, { id, floor, kind = 'living', terrace = false }) {
+  if (!canAddModule(house, floor, terrace)) return null;
+  const mods = floorsOf(house)[floor];
+  const order = terrace ? mods.length : mods.filter(m => !m.terrace).length - 0.5;
+  return withModules(house, [...house.modules, newModule({ id, floor, order, kind, terrace })]);
+}
+
+/** Whether a new floor can go on top. */
+export function canAddFloor(house) {
+  return floorsOf(house).length < MAX_FLOORS;
+}
+
+/** Adds a floor on top, built with one S room. */
+export function addFloor(house, { id, kind = 'bedroom' }) {
+  if (!canAddFloor(house)) return null;
+  const floor = floorsOf(house).length;
+  return withModules(house, [...house.modules, newModule({ id, floor, order: 0, kind })]);
+}
+
+/** The floors a terrace could be added to. */
+export function terraceFloors(house) {
+  return floorsOf(house).map((_, f) => f).filter(f => canAddModule(house, f, true));
+}
+
+/** Whether that room can grow one size. */
+export function canEnlarge(house, id) {
+  const m = moduleById(house, id);
+  const to = m && nextWidth(m.width);
+  if (!to) return false;
+  const { floors, mods } = floorAfter(house, m.floor, list => list.map(x => (x.id === id ? { ...x, width: to } : x)));
+  return floorFits(floors, m.floor, mods);
+}
+
+/** Grows a room one size (S → M → L → XL). */
+export function enlargeModule(house, id) {
+  if (!canEnlarge(house, id)) return null;
+  return withModules(house, house.modules.map(m => (m.id === id ? { ...m, width: nextWidth(m.width) } : m)));
+}
+
+/** Relabels a room (terraces keep their kind). */
+export function setModuleKind(house, id, kind) {
+  if (!KINDS.includes(kind)) return null;
+  return withModules(house, house.modules.map(m => (m.id === id && !m.terrace ? { ...m, kind } : m)));
+}
+
+/** Changes one or more style options of a room. */
+export function setModuleStyle(house, id, patch) {
+  return withModules(house, house.modules.map(m => {
+    if (m.id !== id) return m;
+    const style = { ...m.style };
+    for (const [group, value] of Object.entries(patch)) {
+      if (OPTION_GROUPS[group]) style[group] = cleanOption(group, value);
+    }
+    return { ...m, style };
+  }));
+}
+
+/** Changes the facade, the roof or its colour. */
+export function setExterior(house, patch) {
+  const exterior = { ...house.exterior };
+  for (const [group, value] of Object.entries(patch)) {
+    if (group in exterior) exterior[group] = cleanOption(group, value);
+  }
+  return { ...house, exterior };
+}
+
+/** Changes the garden's ground, fence, path or horizon. */
+export function setGardenLook(house, patch) {
+  const garden = { ...house.garden };
+  for (const [group, value] of Object.entries(patch)) {
+    if (['ground', 'fence', 'path', 'horizon'].includes(group)) garden[group] = cleanOption(group, value);
+  }
+  return { ...house, garden };
+}
+
+/** Records an option as bought. */
+export function withUnlock(house, group, id) {
+  const key = `${group}:${id}`;
+  return house.unlocks.includes(key) ? house : { ...house, unlocks: [...house.unlocks, key] };
+}
+
+/** Replaces the furniture of one room. */
+export function setPlaced(house, moduleId, list) {
+  return { ...house, modules: house.modules.map(m => (m.id === moduleId ? { ...m, placedItems: list } : m)) };
+}
+
+/* ── Garden objects ───────────────────────────────────────────────────── */
+
+const gardenCount = (house, kind) =>
+  house.garden.items.filter(it => it.kind === kind).length + (house.garden.stock[kind] || 0);
+
+/** Whether one more copy of a garden object may be bought. */
+export function canBuyGardenItem(house, kind) {
+  return GARDEN_ITEMS.includes(kind) && gardenCount(house, kind) < GARDEN_ITEM_LIMITS[kind];
+}
+
+/** Puts a garden object in the garden, from a purchase or (fromStock) from the shed. */
+export function placeGardenItem(house, { uid, kind, x, y }, fromStock = false) {
+  if (fromStock && !(house.garden.stock[kind] > 0)) return null;
+  if (!fromStock && !canBuyGardenItem(house, kind)) return null;
+  const stock = { ...house.garden.stock };
+  if (fromStock) stock[kind] -= 1;
+  return { ...house, garden: { ...house.garden, stock, items: [...house.garden.items, { uid, kind, x, y }] } };
+}
+
+/** Moves a garden object (x / y in % of the garden plot). */
+export function moveGardenItem(house, uid, x, y) {
+  const items = house.garden.items.map(it => (it.uid === uid ? { ...it, x: clamp(x, 0, 100), y: clamp(y, 0, 100) } : it));
+  return { ...house, garden: { ...house.garden, items } };
+}
+
+/** Takes a garden object back to the shed: nothing bought is ever lost. */
+export function storeGardenItem(house, uid) {
+  const item = house.garden.items.find(it => it.uid === uid);
+  if (!item) return house;
+  const stock = { ...house.garden.stock, [item.kind]: (house.garden.stock[item.kind] || 0) + 1 };
+  return { ...house, garden: { ...house.garden, stock, items: house.garden.items.filter(it => it.uid !== uid) } };
+}
