@@ -164,12 +164,8 @@ export const SHOP_CATALOG = [
   item('panierPain',        'kitchenware', 'surface', 16, 25, { rooms: [KITCHEN], ...B2 }),
   item('saladiers',         'kitchenware', 'surface', 16, 25, { rooms: [KITCHEN], ...B2 }),
 
-  // On the walls.
-  item('cadreFamille',     'paintings', 'mur', 40,  40, B2),
-  item('cadrePlage',       'paintings', 'mur', 35,  40, B2),
-  item('cadreDouble',      'paintings', 'mur', 38,  55, B2),
-  item('cadreOvale',       'paintings', 'mur', 35,  45, B2),
-  item('horlogeBois',      'decor',     'mur', 30,  45, { rooms: [LIVING, KITCHEN, STUDY], group: 'horloge', swatch: '#C89A5E', ...B2 }),
+  // On the walls (the photo frames of this delivery are retired: RETIRED_PRICES).
+  item('horlogeBois',     'decor',     'mur', 30,  45, { rooms: [LIVING, KITCHEN, STUDY], group: 'horloge', swatch: '#C89A5E', ...B2 }),
   item('horlogeSauge',     'decor',     'mur', 30,  45, { rooms: [LIVING, KITCHEN, STUDY], group: 'horloge', swatch: '#8FA98A', ...B2 }),
   item('horlogeRomaine',   'decor',     'mur', 45,  60, { rooms: [LIVING, STUDY], ...B2 }),
   item('horlogeArche',     'decor',     'mur', 32,  50, { rooms: [KITCHEN, LIVING], ...B2 }),
@@ -471,15 +467,17 @@ export function dynamicPrice(item, owned = 0) {
   return Math.round(item.price * (1 + owned * PRICE_STEP));
 }
 
-// ── The first furniture, retired ───────────────────────────────────────────
+// ── Retired furniture ──────────────────────────────────────────────────────
 
 /**
- * The first furniture of the shop, taken out of it for a new collection:
- * id → its base price. These ids are no longer sold or drawn (the scene skips
- * an id it does not know), and must never be reused for a new item: accounts
- * still hold them, untouched, in `purchasedCounts` and `placedItems`. The
- * prices are kept for a refund, should one be decided (docs/house-system.md
- * §4.3); nothing is refunded or rewritten today.
+ * Furniture taken out of the shop: id → its base price. First the whole first
+ * collection, then the four photo frames of the second one (photos of people:
+ * cadreFamille, cadrePlage, cadreDouble, cadreOvale). These ids are no longer
+ * sold or drawn (the scene skips an id it does not know), and must never be
+ * reused for a new item: accounts still hold them, untouched, in
+ * `purchasedCounts` and `placedItems`. The prices are kept for a refund,
+ * should one be decided (docs/house-system.md §4.3); nothing is refunded or
+ * rewritten today.
  */
 export const RETIRED_PRICES = {
   armoire: 120, bureau: 110, cadre: 40, chaise: 60, commode: 100, gardeRobe: 130, globe: 55,
@@ -490,6 +488,8 @@ export const RETIRED_PRICES = {
   ensembleCadre: 70, epices: 25, etagere2: 75, fleurs: 40, horlogeAncienne: 80, lampe: 55,
   miroire2: 90, petitLivre: 20, plante2: 45, planteHaute: 60, porteMenteau: 50, savon: 10,
   tapisenroule: 40, verre: 10,
+  // second collection: the photo frames
+  cadreFamille: 40, cadrePlage: 40, cadreDouble: 55, cadreOvale: 45,
 };
 
 // ── Size and spot of an object in a room ───────────────────────────────────

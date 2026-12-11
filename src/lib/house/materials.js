@@ -86,7 +86,56 @@ export const GROUNDS = {
   gravel: { top: '#D3C8B5', front: '#B5A891', deep: '#9E907A', detail: '#A3957D' },
   meadow: { top: '#9DB870', front: '#7D9A55', deep: '#668443', detail: '#E8C86A' },
 };
-export const FENCES = ['picket', 'woven', 'hedge', 'iron', 'none'];
+
+/**
+ * Grounds painted as a picture rather than drawn in code (HomeGarden); the
+ * others (gravel, meadow) are still drawn. The picture (cut out of its white
+ * paper by scripts/key-ground.mjs) is repeated under the whole scene, every
+ * other copy mirrored so the copies meet without a seam. Its row `solidRow`
+ * (where the grass stops being separate blades) sits on the top of the
+ * garden band and its last row on the bottom of the scene, so the band and
+ * the front lawn are one field of grass whose blades stand against the
+ * horizon. `bottom`: the colour of its last rows, for the stage under the
+ * scene.
+ */
+export const GROUND_IMAGES = {
+  lawn: { src: asset('reserve/grounds/lawn.png'), w: 1408, h: 580, solidRow: 54, bottom: '#455A37' },
+};
+
+export const FENCES = [
+  'picket', 'woven', 'hedge', 'iron', 'rail', 'rope', 'chain', 'panel', 'lattice',
+  'bamboo', 'arched', 'slats', 'modern', 'gabion', 'leaf', 'stone', 'none',
+];
+
+/**
+ * Each fence is one painted panel (public/reserve/fences/<id>.png, cut by
+ * scripts/extract-sprites.mjs from assets-src/garden-01-fences.png) repeated
+ * along the garden's back edge (HomeGarden), stretched a little so a whole
+ * number of panels fills it.
+ *   w, h    the file's size, pixels
+ *   step    pixels from one panel to the next: the right post of a panel and
+ *           the left post of the next are drawn as one post
+ *   height  drawn height, world units
+ */
+const fence = (id, w, h, step, height) => ({ src: asset(`reserve/fences/${id}.png`), w, h, step, height });
+export const FENCE_IMAGES = {
+  picket:  fence('picket', 216, 171, 189, 62),
+  woven:   fence('woven', 216, 159, 196, 64),
+  hedge:   fence('hedge', 216, 142, 195, 64),
+  iron:    fence('iron', 221, 172, 196, 66),
+  rail:    fence('rail', 221, 155, 173, 56),
+  rope:    fence('rope', 218, 134, 187, 52),
+  chain:   fence('chain', 212, 164, 193, 66),
+  panel:   fence('panel', 222, 167, 190, 70),
+  lattice: fence('lattice', 222, 165, 186, 70),
+  bamboo:  fence('bamboo', 218, 162, 200, 70),
+  arched:  fence('arched', 218, 167, 190, 70),
+  slats:   fence('slats', 224, 163, 188, 70),
+  modern:  fence('modern', 227, 164, 192, 70),
+  gabion:  fence('gabion', 216, 138, 200, 60),
+  leaf:    fence('leaf', 227, 155, 192, 66),
+  stone:   fence('stone', 228, 152, 171, 66),
+};
 export const PATHS = ['stones', 'gravel', 'boards', 'none'];
 export const HORIZONS = ['forest', 'hills', 'city', 'sea', 'valley'];
 
@@ -114,32 +163,97 @@ export const HORIZON_IMAGES = {
   valley: { src: asset('reserve/horizons/valley.png'), w: 1493, h: 640, worldW: 2120, horizonRow: 350, horizonLift: 150 },
 };
 
-/** Garden objects and how many of each a garden can hold. */
-export const GARDEN_ITEMS = ['lantern', 'bench', 'pond'];
-export const GARDEN_ITEM_LIMITS = { lantern: 6, bench: 2, pond: 1 };
-/** Drawn size (world units) of each object and its anchor: its base, or its centre for the pond. */
-export const GARDEN_ITEM_SIZE = {
-  lantern: { w: 40, h: 108, anchor: 'base' },
-  bench: { w: 128, h: 60, anchor: 'base' },
-  pond: { w: 196, h: 54, anchor: 'centre' },
-};
+/**
+ * Garden objects and trees (GardenObjects): one painted picture each,
+ * public/reserve/garden/<id>.png, cut by scripts/extract-sprites.mjs from
+ * assets-src/garden-01-objects.png and garden-01-trees.png. The first three
+ * ids (lantern, bench, pond) were drawn in code until their pictures came:
+ * the stored ids stay. An id once listed here is never removed or renamed —
+ * the sanitiser drops the placed objects of a kind it does not know.
+ *   w, h    the file's size, pixels
+ *   height  drawn height, world units: about 70 a metre for the objects (the
+ *           furniture's scale); trees are young ones, so they fit the garden
+ *   limit   how many a garden can hold, placed and in the shed together
+ *   tree    a tree (its own chip in the garden's toolbar)
+ *   mount   'fence': hangs on the fence, half-way up, and only slides along
+ *           it; with no fence it stands on the grass like the others
+ *   glow    a light: where its light is, as a share of its height from the
+ *           top (LightingLayer lights it at night)
+ */
+const gardenThing = (id, w, h, height, limit, more = {}) => (
+  { id, src: asset(`reserve/garden/${id}.png`), w, h, height, limit, ...more }
+);
+const GARDEN_LIST = [
+  gardenThing('lantern', 70, 230, 124, 6, { glow: 0.12 }),
+  gardenThing('bench', 214, 138, 62, 2),
+  gardenThing('pond', 194, 122, 52, 1),
+  gardenThing('benchStone', 216, 119, 56, 2),
+  gardenThing('arch', 183, 215, 164, 1),
+  gardenThing('swing', 213, 189, 150, 1),
+  gardenThing('fountain', 200, 191, 88, 1),
+  gardenThing('birdbath', 155, 186, 60, 2),
+  gardenThing('wallFountain', 156, 215, 58, 2, { mount: 'fence' }),
+  gardenThing('candleLantern', 99, 221, 46, 6, { glow: 0.62 }),
+  gardenThing('wallLantern', 130, 196, 38, 4, { glow: 0.62, mount: 'fence' }),
+  gardenThing('solarLight', 91, 208, 40, 8, { glow: 0.14 }),
+  gardenThing('firePit', 220, 165, 46, 1, { glow: 0.35 }),
+  gardenThing('sundial', 126, 211, 62, 1),
+  gardenThing('birdhouse', 126, 215, 112, 2),
+  gardenThing('oak', 233, 224, 240, 2, { tree: true }),
+  gardenThing('birch', 158, 228, 260, 2, { tree: true }),
+  gardenThing('pine', 187, 226, 270, 2, { tree: true }),
+  gardenThing('willow', 212, 223, 240, 2, { tree: true }),
+  gardenThing('maple', 229, 210, 210, 2, { tree: true }),
+  gardenThing('olive', 224, 219, 210, 2, { tree: true }),
+  gardenThing('cypress', 66, 228, 260, 2, { tree: true }),
+  gardenThing('palm', 182, 229, 270, 2, { tree: true }),
+  gardenThing('ginkgo', 170, 231, 240, 2, { tree: true }),
+  gardenThing('cherry', 240, 219, 230, 2, { tree: true }),
+  gardenThing('baobab', 211, 227, 250, 2, { tree: true }),
+  gardenThing('chestnut', 214, 227, 250, 2, { tree: true }),
+  gardenThing('cedar', 237, 223, 250, 2, { tree: true }),
+  gardenThing('eucalyptus', 193, 230, 270, 2, { tree: true }),
+  gardenThing('poplar', 82, 231, 270, 2, { tree: true }),
+];
+
+/** Every garden object and tree by id (see GARDEN_LIST above). */
+export const GARDEN_ITEM_SPECS = Object.fromEntries(GARDEN_LIST.map(s => [s.id, s]));
+/** The stored kinds, in the toolbar's order. */
+export const GARDEN_ITEMS = GARDEN_LIST.map(s => s.id);
+/** How many of each a garden can hold. */
+export const GARDEN_ITEM_LIMITS = Object.fromEntries(GARDEN_LIST.map(s => [s.id, s.limit]));
+/** Drawn size (world units) of each one; every one stands on its base. */
+export const GARDEN_ITEM_SIZE = Object.fromEntries(GARDEN_LIST.map(s => [
+  s.id, { w: Math.round((s.height * s.w) / s.h), h: s.height, anchor: 'base' },
+]));
+
+/** World units between the fence's foot and the top of the object band (houseLayout: band.y - bandTop - 8). */
+export const FENCE_GAP = 4;
 
 /**
  * Where a garden object is drawn, x / y in % of the object band: its stored
  * spot, moved just enough for the object to stay whole inside the garden
  * (never over the house wall, the scene's edge or the front lawn). Stored
  * spots are not rewritten; the next drag saves the drawn one.
+ * An object hung on the fence (`mount: 'fence'`) keeps its x only: it is at
+ * the back of the band, its centre half-way up the fence; `lift` is how far
+ * its base is drawn above its spot, world units (0 for everything standing),
+ * and `hung` says it hangs.
  * @param {{kind: string, x: number, y: number}} item
  * @param {{w: number, h: number}} band  the band, world units
+ * @param {string} [fenceId]             the garden's fence
+ * @returns {{x: number, y: number, lift: number, hung: boolean}}
  */
-export function gardenItemSpot(item, band) {
+export function gardenItemSpot(item, band, fenceId = 'none') {
   const size = GARDEN_ITEM_SIZE[item.kind] || { w: 0, h: 0, anchor: 'base' };
   const half = Math.min(50, (size.w / 2 / band.w) * 100);
-  const low = size.anchor === 'centre' ? 100 - Math.min(50, (size.h / 2 / band.h) * 100) : 100;
-  return {
-    x: Math.min(100 - half, Math.max(half, item.x)),
-    y: Math.min(low, Math.max(0, item.y)),
-  };
+  const x = Math.min(100 - half, Math.max(half, item.x));
+  const onFence = GARDEN_ITEM_SPECS[item.kind]?.mount === 'fence' && FENCE_IMAGES[fenceId];
+  if (onFence) {
+    // the band starts FENCE_GAP below the fence's foot (HomeGarden draws the fence there)
+    return { x, y: 0, lift: FENCE_GAP + onFence.height / 2 - size.h / 2, hung: true };
+  }
+  return { x, y: Math.min(100, Math.max(0, item.y)), lift: 0, hung: false };
 }
 
 /** Room kinds a student can label a room with (names: homeScene.kind.<id>). */

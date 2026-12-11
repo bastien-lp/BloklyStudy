@@ -1,86 +1,49 @@
 /**
- * GardenObjects — what stands in the garden: the bamboo and the objects a
- * student placed (lanterns, benches, a pond).
+ * GardenObjects — what stands in the garden: the bamboo and the objects and
+ * trees a student placed.
  * --------------------------------------------------------------------------
  * HTML in the scene's world layer, over the garden's ground band, so the
  * objects stack by depth (further back = drawn first) and can be dragged.
- * Each object is a small code-drawn SVG; lanterns light up at night (their
- * glow is the LightingLayer's).
+ * Each object is its painted picture (materials.js, GARDEN_ITEM_SPECS); at
+ * night a veil of the night's blue cut to the picture's shape (a CSS mask of
+ * the same picture) darkens it like the rest of the outdoors, and the lights
+ * glow (LightingLayer).
  *
  * Positions: x / y in % of the band (lib/house/houseModel.js, GardenItem);
  * `band` gives the band in world units. Every object has one size wherever it
  * stands (no growth towards the front) and stays whole inside the garden
- * (gardenItemSpot). While `editable` (the garden's Decor tab), an object
- * follows the finger, within the garden, and is saved when released; a tap
- * selects it. The bamboo never moves.
+ * (gardenItemSpot). An object hung on the fence (a wall fountain, a wall
+ * lantern) sits half-way up it and only slides along it. While `editable`
+ * (the garden's Decor tab), an object follows the finger, within the garden,
+ * and is saved when released; a tap selects it. The bamboo never moves.
  *
- * Props: { band, bamboo, items, editable, selectedUid, night, tint,
+ * Props: { band, bamboo, items, fence, editable, selectedUid, night,
  *          onSelect(uid), onMove(uid, x, y), plant (the BambooStalk element) }
  */
 
 import { memo, useRef, useState } from 'react';
-import { GARDEN_ITEM_SIZE, gardenItemSpot } from '../../lib/house/materials';
+import { GARDEN_ITEM_SIZE, GARDEN_ITEM_SPECS, gardenItemSpot } from '../../lib/house/materials';
+import { NIGHT_INK, NIGHT_MIX } from '../../lib/house/dayLight';
 
-function Lantern({ night, tint }) {
-  const lit = night > 0.12;
+/** A garden object's picture, darkened at night by a veil cut to its own shape. */
+function Picture({ src, night }) {
+  const veil = night * NIGHT_MIX;
   return (
-    <svg viewBox="0 0 40 108" width="100%" height="100%" aria-hidden="true" style={{ overflow: 'visible' }}>
-      <ellipse cx="20" cy="106" rx="12" ry="3" fill="#000" opacity=".15" />
-      <rect x="17.5" y="40" width="5" height="66" rx="1.5" fill={tint('#33302C')} />
-      <rect x="13" y="100" width="14" height="6" rx="1.5" fill={tint('#2A2724')} />
-      <path d="M8 18 L20 6 L32 18 Z" fill={tint('#2F2C29')} />
-      <rect x="10" y="18" width="20" height="24" rx="2" fill={lit ? '#FFD88A' : tint('#E9E1CE')} />
-      <rect x="10" y="18" width="20" height="24" rx="2" fill="none" stroke={tint('#2F2C29')} strokeWidth="2.4" />
-      <line x1="20" y1="18" x2="20" y2="42" stroke={tint('#2F2C29')} strokeWidth="1.6" />
-      {lit && <circle cx="20" cy="30" r="4" fill="#FFF4D6" />}
-      <rect x="15" y="2" width="10" height="4" rx="2" fill={tint('#2F2C29')} />
-    </svg>
+    <>
+      <img src={src} alt="" draggable={false} decoding="async"
+        style={{ width: '100%', height: '100%', display: 'block', userSelect: 'none', WebkitUserSelect: 'none', pointerEvents: 'none' }} />
+      {veil > 0 && (
+        <span aria-hidden="true" style={{
+          position: 'absolute', inset: 0, background: NIGHT_INK, opacity: veil, pointerEvents: 'none',
+          WebkitMaskImage: `url("${src}")`, maskImage: `url("${src}")`,
+          WebkitMaskSize: '100% 100%', maskSize: '100% 100%',
+        }} />
+      )}
+    </>
   );
 }
 
-function Bench({ tint }) {
-  const wood = tint('#A37A52');
-  const woodDark = tint('#83603F');
-  const iron = tint('#3B3A38');
-  return (
-    <svg viewBox="0 0 128 60" width="100%" height="100%" aria-hidden="true" style={{ overflow: 'visible' }}>
-      <ellipse cx="64" cy="58" rx="58" ry="4" fill="#000" opacity=".14" />
-      <rect x="12" y="6" width="104" height="7" rx="2" fill={wood} />
-      <rect x="12" y="16" width="104" height="7" rx="2" fill={woodDark} />
-      <rect x="8" y="32" width="112" height="8" rx="2" fill={wood} />
-      <rect x="8" y="39" width="112" height="3" fill="#000" opacity=".15" />
-      <path d="M16 4 V58 M112 4 V58 M16 40 L10 58 M112 40 L118 58" stroke={iron} strokeWidth="3.4" strokeLinecap="round" fill="none" />
-      <path d="M16 30 q-8 0 -8 8 M112 30 q8 0 8 8" stroke={iron} strokeWidth="3" fill="none" />
-    </svg>
-  );
-}
-
-function Pond({ tint }) {
-  return (
-    <svg viewBox="0 0 196 54" width="100%" height="100%" aria-hidden="true" style={{ overflow: 'visible' }}>
-      <defs>
-        <linearGradient id="hs-pond-water" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor={tint('#3F7682')} />
-          <stop offset="1" stopColor={tint('#6FA9B1')} />
-        </linearGradient>
-      </defs>
-      <ellipse cx="98" cy="29" rx="96" ry="24" fill={tint('#A39A8B')} />
-      {Array.from({ length: 14 }, (_, i) => {
-        const a = (i / 14) * Math.PI * 2;
-        return <ellipse key={i} cx={98 + Math.cos(a) * 90} cy={29 + Math.sin(a) * 21} rx="10" ry="5.5" fill={tint(i % 2 ? '#B7AE9F' : '#9C9282')} />;
-      })}
-      <ellipse cx="98" cy="28" rx="80" ry="17" fill="url(#hs-pond-water)" />
-      <ellipse cx="80" cy="22" rx="34" ry="4" fill="#FFFFFF" opacity=".22" />
-      <path d="M126 30 a10 6 0 1 0 1 -6 l-6 4 Z" fill={tint('#5F9348')} />
-      <circle cx="129" cy="27" r="2.6" fill={tint('#F4D3DE')} />
-      <path d="M62 34 a8 4.6 0 1 1 1 4 l-5 -2 Z" fill={tint('#6E9F52')} />
-    </svg>
-  );
-}
-
-const DRAWINGS = { lantern: Lantern, bench: Bench, pond: Pond };
-
-function GardenObjects({ band, bamboo, items, editable, selectedUid, night, tint, onSelect, onMove, plant }) {
+function GardenObjects({ band, bamboo, items, fence = 'none', editable, selectedUid, night, onSelect, onMove, plant }) {
   const [drag, setDrag] = useState(null);   // { uid, x, y } while an object is dragged
   const start = useRef(null);
 
@@ -89,7 +52,7 @@ function GardenObjects({ band, bamboo, items, editable, selectedUid, night, tint
     e.stopPropagation();
     e.currentTarget.setPointerCapture?.(e.pointerId);
     const rect = e.currentTarget.parentElement.getBoundingClientRect();
-    const at = gardenItemSpot(item, band);
+    const at = gardenItemSpot(item, band, fence);
     start.current = { uid: item.uid, kind: item.kind, px: e.clientX, py: e.clientY, x: at.x, y: at.y, rect, moved: false };
   }
   function move(e) {
@@ -99,7 +62,7 @@ function GardenObjects({ band, bamboo, items, editable, selectedUid, night, tint
     const dy = e.clientY - s.py;
     if (!s.moved && Math.hypot(dx, dy) < 6) return;
     s.moved = true;
-    const at = gardenItemSpot({ kind: s.kind, x: s.x + (dx / s.rect.width) * 100, y: s.y + (dy / s.rect.height) * 100 }, band);
+    const at = gardenItemSpot({ kind: s.kind, x: s.x + (dx / s.rect.width) * 100, y: s.y + (dy / s.rect.height) * 100 }, band, fence);
     setDrag({ uid: s.uid, x: Math.round(at.x * 100) / 100, y: Math.round(at.y * 100) / 100 });
   }
   function up() {
@@ -124,10 +87,11 @@ function GardenObjects({ band, bamboo, items, editable, selectedUid, night, tint
       </div>
 
       {items.map(raw => {
+        const spec = GARDEN_ITEM_SPECS[raw.kind];
+        if (!spec) return null;
         const item = drag?.uid === raw.uid ? { ...raw, x: drag.x, y: drag.y } : raw;
         const size = GARDEN_ITEM_SIZE[item.kind];
-        const at = gardenItemSpot(item, band);
-        const Drawing = DRAWINGS[item.kind];
+        const at = gardenItemSpot(item, band, fence);
         const selected = editable && selectedUid === item.uid;
         return (
           <div key={item.uid}
@@ -135,12 +99,13 @@ function GardenObjects({ band, bamboo, items, editable, selectedUid, night, tint
             style={{
               position: 'absolute', left: `${at.x}%`, top: `${at.y}%`,
               width: size.w, height: size.h,
-              marginLeft: -size.w / 2, marginTop: size.anchor === 'base' ? -size.h : -size.h / 2,
-              zIndex: Math.round(at.y) + (item.kind === 'pond' ? 0 : 10),
+              marginLeft: -size.w / 2, marginTop: -size.h - at.lift,
+              // hung on the fence: behind everything standing on the grass
+              zIndex: at.hung ? 5 : Math.round(at.y) + 10,
               pointerEvents: editable ? 'auto' : 'none', touchAction: 'none', cursor: editable ? 'grab' : 'default',
               outline: selected ? '3px dashed rgba(255,255,255,.9)' : 'none', outlineOffset: 6, borderRadius: 8,
             }}>
-            <Drawing night={night} tint={tint} />
+            <Picture src={spec.src} night={night} />
           </div>
         );
       })}

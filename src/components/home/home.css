@@ -429,6 +429,8 @@
 .hv-btn:disabled { opacity: .5; cursor: not-allowed; }
 .hv-btn-quiet { background: var(--bg-card); color: var(--text-primary); }
 .hv-btn-confirm { background: var(--success, #4F7A38); color: #fff; }
+/* Something that cannot be bought back (taking a room down): outlined, in the theme's danger colour. */
+.hv-btn-danger { background: var(--bg-card); color: var(--danger, #B4452F); box-shadow: inset 0 0 0 1.5px var(--danger, #B4452F); }
 
 /* The "+" slots of the Build mode and the bamboo's "ready" cue (world pins). */
 .hv-slot {

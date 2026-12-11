@@ -1,7 +1,8 @@
 /**
  * extract-sprites — cuts a sprite sheet into one PNG per object
  * --------------------------------------------------------------------------
- * For the Réserve's furniture (public/reserve/deco/). A sheet is a grid of
+ * For the Réserve's furniture (public/reserve/deco/) and garden
+ * (public/reserve/garden/, public/reserve/fences/). A sheet is a grid of
  * hand-drawn objects on a TRANSPARENT background; this script:
  *   1. finds every blob of the alpha channel (8-connected, alpha >= --alpha),
  *      so the soft glow of a candle or a lamp stays attached to its object;
@@ -13,12 +14,17 @@
  *   3. crops each cell's blobs tight, plus a small transparent margin, keeping
  *      only those blobs (a neighbour's glow never leaks into the crop);
  *   4. with --glaze, puts pale glass in the panes of a window (see glaze);
- *   5. writes `<outDir>/<name>.png` — never upscaled, never resampled.
+ *      no longer used: windows keep transparent panes, the room opens its
+ *      wall behind them (src/lib/house/windowPanes.js);
+ *   5. with --no-halo, clears the faint warm haze drawn around a light
+ *      (see dehalo) and crops again, for objects that glow in the scene
+ *      already (the night glow is drawn by LightingLayer);
+ *   6. writes `<outDir>/<name>.png` — never upscaled, never resampled.
  *
  * Usage (no dependency: Node's own zlib reads and writes the PNGs):
  *   node scripts/extract-sprites.mjs <sheet.png> <outDir> --grid 5x3 \
  *     --names a,b,c,...   (row by row, left to right; "-" skips a cell)
- *     [--margin 6] [--alpha 1] [--min-area 40] [--min-mean 0] [--glaze] [--dry]
+ *     [--margin 6] [--alpha 1] [--min-area 40] [--min-mean 0] [--glaze] [--no-halo] [--dry]
  * --dry prints what would be written (boxes, sizes, each part's area and
  * mean alpha) and writes nothing.
  *
@@ -36,7 +42,9 @@
  * standing cutlery, cutting board, drying rack, shoe bench, ring pendant,
  * the four rugs), or too close to an item kept (a second brass chandelier,
  * a second cluster of glass pendants, a second black base cabinet, the
- * same white shelving twice).
+ * same white shelving twice). The four photo frames of the wall sheet
+ * (cadreFamille, cadrePlage, cadreDouble, cadreOvale) were retired later:
+ * they showed photographs of people (RETIRED_PRICES).
  *   lights      lustreGlobes,suspensionDome,lustreSpoutnik,lanternePapier,suspensionCage,suspensionLineaire,lustreCristal,suspensionCloche,-,plafonnierGlobes,suspensionSauge,grappeVerre,-,suspensionOrigami,-,plafonnierBranches
  *   kitchen     caissonTiroirs,meubleEvierMarine,meubleCuisson,caissonSauge,meubleHautVitre,meubleHautCannele,meubleHautCreme,etagereMetal,armoireSauge,colonneFour,buffetNoyer,refrigerateur,ilotSauge,-,buffetTerracotta,etagereBlanche
  *   appliances  enceinte,-,thermostat,videoprojecteur,machineCafe,friteuseAir,bouilloire,extracteurJus,ventilateur,purificateur,diffuseur,lampeAnneau,ecran,-,stationMeteo,deshumidificateur
@@ -45,8 +53,9 @@
  *   wall        horlogeBois,horlogeRomaine,horlogeArche,horlogeSauge,cadreFamille,cadrePlage,cadreDouble,cadreOvale,-,-,-,-,rideauxEmbrasses,rideauxRoses,storeBateau,rideauxSauge
  *
  * Batch 03 (seventeen 4x4 sheets, assets-src/deco-batch-03-<sheet>.png), cut
- * like batch 02; the windows sheet adds --glaze (glass in the panes, so the
- * wallpaper does not show through). Skipped cells ("-"): seen from above or
+ * like batch 02. The windows sheet was first cut with --glaze, then cut again
+ * without it: the panes are transparent on purpose and the scene behind the
+ * house shows through them. Skipped cells ("-"): seen from above or
  * in three-quarter view (bay window, bathroom scale, towel rack, laundry
  * cabinet, trolley, sushi board, the four remote controls, the four
  * doormats, power strip, ironing board), or too close to an item already in
@@ -71,6 +80,19 @@
  *   bedroom     reveilSauge,reveilDigital,reveilTerracotta,reveilNoir,porteBijouxT,coffretBijoux,porteBijouxArche,boiteBijouxRose,cintreBois,cintreVelours,cintreFil,housseVetement,malleBois,malleOsier,boitesEmpilees,boiteRangement
  *   study       livresSerreLivres,pileLivres,porteRevuesBois,planning,potCrayons,organiseurBureau,-,carnet,supportCasque,manette,jeuxSociete,-,chevalet,potPinceaux,instantane,coffretBois
  *   household   balai,serpilliere,seauZinc,pelleBalayette,-,etendoir,etendoirChaussettes,boitePinces,escabeauBois,caisseOutils,marchepied,aspirateurBalai,-,boiteBambou,pateresMenage,-
+ *
+ * Garden 01 (three 4x4 sheets, assets-src/garden-01-<sheet>.png), cut like
+ * batch 02 into public/reserve/garden (objects, trees) and
+ * public/reserve/fences (fences). The three lights drawn with a halo are cut
+ * again with --no-halo (the other cells "-"), over the first cut:
+ *   objects  bench,benchStone,arch,swing,fountain,birdbath,wallFountain,pond,lantern,candleLantern,wallLantern,solarLight,firePit,-,sundial,birdhouse
+ *   halo     -,-,-,-,-,-,-,-,lantern,-,wallLantern,solarLight,-,-,-,-   (with --no-halo)
+ *   trees    oak,birch,-,pine,willow,maple,olive,cypress,palm,ginkgo,cherry,baobab,chestnut,cedar,eucalyptus,poplar
+ *   fences   picket,panel,slats,iron,rail,bamboo,woven,modern,chain,lattice,stone,leaf,hedge,rope,gabion,arched
+ * Skipped cells: the wind chime (it hangs from a hook nothing in the garden
+ * holds) and the bamboo clump (it would be mistaken for the garden's own
+ * bamboo, which earns the coins). The painted lawn is not a sprite sheet:
+ * see scripts/key-ground.mjs.
  *
  * Why Node and not Python / Pillow: Node is already the project's toolchain,
  * so anyone who can build the app can run this, with nothing to install.
@@ -285,8 +307,49 @@ function glaze(rgba, w, h) {
   return filled;
 }
 
+// ── A lamp's painted glow ───────────────────────────────────────────────────
+
+/** Under this alpha, a warm pixel is part of a painted glow, not of the lamp. */
+const HALO_ALPHA = 112;
+
+/**
+ * Takes away, in place, the soft warm halo painted around a lit lamp (warm
+ * yellow pixels, faint): the home scene lights its lamps itself at night,
+ * and a lamp glowing in broad daylight looks wrong. The lamp's own glass and
+ * the anti-aliased edges of its dark frame are kept.
+ */
+function dehalo(rgba, w, h) {
+  let cleared = 0;
+  for (let i = 0; i < w * h; i++) {
+    const r = rgba[i * 4], g = rgba[i * 4 + 1], b = rgba[i * 4 + 2], a = rgba[i * 4 + 3];
+    if (a && a < HALO_ALPHA && r > 170 && g > 150 && b < g - 20) { rgba[i * 4 + 3] = 0; cleared++; }
+  }
+  return cleared;
+}
+
+/** A copy cropped to its non-transparent pixels plus `margin` (the whole picture if it is empty). */
+function trim({ width, height, rgba }, margin) {
+  let x0 = width, y0 = height, x1 = -1, y1 = -1;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (!rgba[(y * width + x) * 4 + 3]) continue;
+      if (x < x0) x0 = x;
+      if (x > x1) x1 = x;
+      if (y < y0) y0 = y;
+      if (y > y1) y1 = y;
+    }
+  }
+  if (x1 < 0) return { width, height, rgba };
+  x0 = Math.max(0, x0 - margin); y0 = Math.max(0, y0 - margin);
+  x1 = Math.min(width - 1, x1 + margin); y1 = Math.min(height - 1, y1 + margin);
+  const w = x1 - x0 + 1, h = y1 - y0 + 1;
+  const out = new Uint8Array(w * h * 4);
+  for (let y = 0; y < h; y++) out.set(rgba.subarray(((y0 + y) * width + x0) * 4, ((y0 + y) * width + x0 + w) * 4), y * w * 4);
+  return { width: w, height: h, rgba: out };
+}
+
 function parseArgs(argv) {
-  const opts = { margin: 6, alpha: 1, minArea: 40, minMean: 0, dry: false, glaze: false, positional: [] };
+  const opts = { margin: 6, alpha: 1, minArea: 40, minMean: 0, dry: false, glaze: false, noHalo: false, positional: [] };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--grid') { const [c, r] = argv[++i].split('x').map(Number); opts.cols = c; opts.rows = r; }
@@ -297,11 +360,12 @@ function parseArgs(argv) {
     else if (a === '--min-mean') opts.minMean = Number(argv[++i]);
     else if (a === '--dry') opts.dry = true;
     else if (a === '--glaze') opts.glaze = true;
+    else if (a === '--no-halo') opts.noHalo = true;
     else opts.positional.push(a);
   }
   const [sheet, outDir] = opts.positional;
   if (!sheet || !outDir || !opts.cols || !opts.names) {
-    throw new Error('usage: extract-sprites.mjs <sheet.png> <outDir> --grid CxR --names a,b,... [--margin 6] [--alpha 1] [--min-area 40] [--min-mean 0] [--glaze] [--dry]');
+    throw new Error('usage: extract-sprites.mjs <sheet.png> <outDir> --grid CxR --names a,b,... [--margin 6] [--alpha 1] [--min-area 40] [--min-mean 0] [--glaze] [--no-halo] [--dry]');
   }
   if (opts.names.length !== opts.cols * opts.rows) {
     throw new Error(`${opts.names.length} names for a ${opts.cols}x${opts.rows} grid`);
@@ -347,11 +411,14 @@ function main() {
         out.set(rgba.subarray(i * 4, i * 4 + 4), (y * w + x) * 4);
       }
     }
-    const glazed = opts.glaze ? `, ${glaze(out, w, h)}px of glass` : '';
+    const glazed = (opts.glaze ? `, ${glaze(out, w, h)}px of glass` : '')
+      + (opts.noHalo ? `, ${dehalo(out, w, h)}px of glow taken away` : '');
+    // without its halo, a lamp is cropped tight again (same margin)
+    const pic = opts.noHalo ? trim({ width: w, height: h, rgba: out }, opts.margin) : { width: w, height: h, rgba: out };
     const file = join(opts.outDir, `${name}.png`);
     const detail = opts.dry ? ` [${parts.map(b => `${b.area}px@${Math.round(b.weight / b.area)}`).join(' ')}]` : ` -> ${file}`;
-    console.log(`  ${name}: ${parts.length} part(s), box ${x0},${y0} ${w}x${h}${glazed}${detail}`);
-    if (!opts.dry) writePng(file, { width: w, height: h, rgba: out });
+    console.log(`  ${name}: ${parts.length} part(s), box ${x0},${y0} ${pic.width}x${pic.height}${glazed}${detail}`);
+    if (!opts.dry) writePng(file, pic);
   });
 }
 

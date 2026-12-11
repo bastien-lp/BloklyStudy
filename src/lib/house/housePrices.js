@@ -32,12 +32,22 @@ export const HOUSE_PRICES = Object.freeze({
   flooring:   { oak: 0, carpet: 40, concrete: 50, darkWood: 60, tiles: 60, herringbone: 80 },
   skirting:   {},   // free
   ground:     { lawn: 0, gravel: 60, meadow: 80 },
-  fence:      { picket: 0, none: 0, woven: 60, hedge: 80, iron: 100 },
+  fence: {
+    picket: 0, none: 0, woven: 60, hedge: 80, iron: 100,
+    rail: 40, rope: 40, chain: 50, panel: 70, lattice: 70, bamboo: 70, arched: 80,
+    slats: 90, modern: 110, gabion: 110, leaf: 120, stone: 130,
+  },
   path:       { stones: 0, none: 0, gravel: 40, boards: 70 },
   horizon:    { forest: 0, hills: 100, city: 120, sea: 140, valley: 100 },
 
-  /** Garden objects, per copy. */
-  gardenItem: { lantern: 40, bench: 80, pond: 140 },
+  /** Garden objects and trees, per copy. */
+  gardenItem: {
+    lantern: 40, bench: 80, pond: 140,
+    benchStone: 90, arch: 120, swing: 160, fountain: 180, birdbath: 70, wallFountain: 110,
+    candleLantern: 30, wallLantern: 45, solarLight: 20, firePit: 100, sundial: 80, birdhouse: 60,
+    oak: 220, birch: 180, pine: 200, willow: 240, maple: 200, olive: 200, cypress: 160, palm: 220,
+    ginkgo: 200, cherry: 240, baobab: 260, chestnut: 220, cedar: 220, eucalyptus: 200, poplar: 160,
+  },
 });
 
 /** The price of one option of a group (0 when free or unknown). */

@@ -5,9 +5,11 @@
  *   - Bamboo: the bamboo panel (components/GardenTab.jsx): growth, cut,
  *     auto-harvester, who fed it;
  *   - Decor: the garden's ground, fence, path and horizon (OptionRow, bought
- *     once), and its objects — lanterns, benches, a pond — bought one by one
- *     up to a limit, dragged in the scene, put away in the shed and placed
- *     again for free.
+ *     once), and its objects and its trees (two chips) — each shown as a
+ *     picture in a scrolling row; the one picked says how many the garden
+ *     holds and offers to buy one (two steps) or to place one from the shed.
+ *     Bought one by one up to a limit, dragged in the scene, put away in the
+ *     shed and placed again for free.
  *
  * Presentation only. Props:
  *   tab, onTab(tab)
@@ -21,7 +23,7 @@
 import { useState } from 'react';
 import { Archive, Check, X, Plus } from 'lucide-react';
 import { useTranslation } from '../../i18n';
-import { OPTION_GROUPS, GARDEN_ITEMS, GARDEN_ITEM_LIMITS } from '../../lib/house/materials';
+import { OPTION_GROUPS, GARDEN_ITEMS, GARDEN_ITEM_LIMITS, GARDEN_ITEM_SPECS } from '../../lib/house/materials';
 import { ownsOption, canBuyGardenItem } from '../../lib/house/houseModel';
 import { HOUSE_PRICES } from '../../lib/house/housePrices';
 import { CoinIcon } from '../GardenScene';
@@ -30,55 +32,91 @@ import OptionRow from './OptionRow';
 import Swatch from './Swatches';
 
 const LOOKS = ['ground', 'fence', 'path', 'horizon'];
+/** The garden's objects and its trees, each behind its own chip. */
+const ITEM_CHIPS = {
+  items: GARDEN_ITEMS.filter(k => !GARDEN_ITEM_SPECS[k].tree),
+  trees: GARDEN_ITEMS.filter(k => GARDEN_ITEM_SPECS[k].tree),
+};
 
-function GardenItems({ house, coins, onBuyItem, onPlaceItem }) {
+/**
+ * A row of garden objects (or trees) as pictures; the one picked shows its
+ * count and what can be done: place one from the shed, buy one (two steps).
+ */
+function GardenItems({ kinds, label, house, coins, onBuyItem, onPlaceItem }) {
   const { t, formatNumber } = useTranslation();
-  const [armed, setArmed] = useState(null);
+  const [picked, setPicked] = useState(null);
+  const [armed, setArmed] = useState(false);
+  const kind = kinds.includes(picked) ? picked : null;
+  const name = k => t(`homeScene.opt.gardenItem.${k}`);
+  const stockOf = k => house.garden.stock[k] || 0;
+
+  let detail = null;
+  if (kind) {
+    const stock = stockOf(kind);
+    const placed = house.garden.items.filter(it => it.kind === kind).length;
+    const price = HOUSE_PRICES.gardenItem[kind];
+    const canBuy = canBuyGardenItem(house, kind);
+    detail = (
+      <div className="hv-row hv-row-wrap" role="status">
+        <span className="hv-grow">
+          <span className="hv-strong" style={{ display: 'block', fontSize: '.78rem' }}>{name(kind)}</span>
+          <span className="hv-text" style={{ fontSize: '.66rem' }}>
+            {t('homeScene.itemCount', { placed, max: GARDEN_ITEM_LIMITS[kind] })}
+            {stock > 0 && ` · ${t('homeScene.inShed', { count: stock })}`}
+          </span>
+        </span>
+        {stock > 0 && (
+          <button type="button" className="hv-btn hv-btn-quiet" onClick={() => onPlaceItem(kind)}>
+            <Plus size={15} strokeWidth={2.4} aria-hidden="true" /> {t('homeScene.placeOne')}
+          </button>
+        )}
+        {canBuy && (armed ? (
+          <span className="hv-row">
+            <button type="button" className="hv-btn hv-btn-quiet" onClick={() => setArmed(false)} aria-label={t('common.cancel')}>
+              <X size={15} strokeWidth={2.4} aria-hidden="true" />
+            </button>
+            <button type="button" className="hv-btn" disabled={coins < price}
+              title={coins < price ? t('homeScene.missing', { count: price - coins }) : undefined}
+              onClick={() => { setArmed(false); onBuyItem(kind); }}>
+              <Check size={15} strokeWidth={2.6} aria-hidden="true" />
+              {t('homeScene.buyFor')} · {formatNumber(price)} <CoinIcon size={13} />
+            </button>
+          </span>
+        ) : stock === 0 && (
+          <button type="button" className="hv-btn hv-btn-quiet" onClick={() => setArmed(true)}>
+            {formatNumber(price)} <CoinIcon size={13} />
+          </button>
+        ))}
+        {!canBuy && stock === 0 && <span className="hv-text">{t('homeScene.itemMax')}</span>}
+      </div>
+    );
+  }
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-      {GARDEN_ITEMS.map(kind => {
-        const stock = house.garden.stock[kind] || 0;
-        const placed = house.garden.items.filter(it => it.kind === kind).length;
-        const price = HOUSE_PRICES.gardenItem[kind];
-        const canBuy = canBuyGardenItem(house, kind);
-        return (
-          <div key={kind} className="hv-row hv-row-wrap">
-            <span className="hv-opt-swatch" style={{ width: 44, height: 44, borderRadius: 12, flexShrink: 0 }}>
-              <Swatch group="gardenItem" id={kind} />
-            </span>
-            <span className="hv-grow">
-              <span className="hv-strong" style={{ display: 'block', fontSize: '.78rem' }}>{t(`homeScene.opt.gardenItem.${kind}`)}</span>
-              <span className="hv-text" style={{ fontSize: '.66rem' }}>
-                {t('homeScene.itemCount', { placed, max: GARDEN_ITEM_LIMITS[kind] })}
-                {stock > 0 && ` · ${t('homeScene.inShed', { count: stock })}`}
+      <div className="hv-opts" role="group" aria-label={label}>
+        {kinds.map(k => {
+          const stock = stockOf(k);
+          const canBuy = canBuyGardenItem(house, k);
+          return (
+            <button key={k} type="button" className="hv-opt" aria-pressed={kind === k}
+              onClick={() => { setPicked(k); setArmed(false); }}>
+              <span className="hv-opt-swatch">
+                <Swatch group="gardenItem" id={k} />
               </span>
-            </span>
-            {stock > 0 && (
-              <button type="button" className="hv-btn hv-btn-quiet" onClick={() => onPlaceItem(kind)}>
-                <Plus size={15} strokeWidth={2.4} aria-hidden="true" /> {t('homeScene.placeOne')}
-              </button>
-            )}
-            {canBuy && (armed === kind ? (
-              <span className="hv-row">
-                <button type="button" className="hv-btn hv-btn-quiet" onClick={() => setArmed(null)} aria-label={t('common.cancel')}>
-                  <X size={15} strokeWidth={2.4} aria-hidden="true" />
-                </button>
-                <button type="button" className="hv-btn" disabled={coins < price}
-                  title={coins < price ? t('homeScene.missing', { count: price - coins }) : undefined}
-                  onClick={() => { setArmed(null); onBuyItem(kind); }}>
-                  <Check size={15} strokeWidth={2.6} aria-hidden="true" />
-                  {t('homeScene.buyFor')} · {formatNumber(price)} <CoinIcon size={13} />
-                </button>
-              </span>
-            ) : stock === 0 && (
-              <button type="button" className="hv-btn hv-btn-quiet" onClick={() => setArmed(kind)}>
-                {formatNumber(price)} <CoinIcon size={13} />
-              </button>
-            ))}
-            {!canBuy && stock === 0 && <span className="hv-text">{t('homeScene.itemMax')}</span>}
-          </div>
-        );
-      })}
+              <span className="hv-opt-name">{name(k)}</span>
+              {stock > 0 ? (
+                <span className="hv-opt-price">{t('homeScene.inShed', { count: stock })}</span>
+              ) : canBuy && (
+                <span className="hv-opt-price" aria-hidden="true">
+                  {formatNumber(HOUSE_PRICES.gardenItem[k])} <CoinIcon size={10} />
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+      {detail}
     </div>
   );
 }
@@ -115,16 +153,17 @@ export default function GardenToolbar({
       ) : (
         <>
           <div className="hv-chips" role="group" aria-label={t('homeScene.gardenTab.decor')}>
-            {['items', ...LOOKS].map(id => (
+            {[...Object.keys(ITEM_CHIPS), ...LOOKS].map(id => (
               <button key={id} type="button" className="hv-chip" aria-pressed={decorTab === id}
                 onClick={() => { onPreviewLook(null); setDecorTab(id); }}>
                 {t(`homeScene.group.${id}`)}
               </button>
             ))}
           </div>
-          {decorTab === 'items' ? (
+          {ITEM_CHIPS[decorTab] ? (
             <>
-              <GardenItems house={house} coins={coins} onBuyItem={onBuyItem} onPlaceItem={onPlaceItem} />
+              <GardenItems key={decorTab} kinds={ITEM_CHIPS[decorTab]} label={t(`homeScene.group.${decorTab}`)}
+                house={house} coins={coins} onBuyItem={onBuyItem} onPlaceItem={onPlaceItem} />
               <span className="hv-text" style={{ fontSize: '.66rem' }}>{t('homeScene.itemsHint')}</span>
             </>
           ) : (

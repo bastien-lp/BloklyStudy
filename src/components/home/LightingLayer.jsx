@@ -7,7 +7,9 @@
  * railings. As night falls (lib/house/dayLight.js, `night` 0 → 1) each room
  * darkens — less when a lamp lights it — then warm radial glows are laid on
  * top: every lamp placed in the room (catalogue items with `glow: true`, the
- * ceiling lights included, lit from their shade) and the garden's lanterns.
+ * ceiling lights included, lit from their shade) and the garden's lights
+ * (materials.js, GARDEN_ITEM_SPECS with `glow`: lamp posts, lanterns, the
+ * fire pit), lit where their flame or bulb is.
  * A room has no built-in light: its night light is the lamps the student
  * placed. No filter, no blend mode:
  * plain translucent shapes, cheap on a tablet.
@@ -20,7 +22,7 @@
 import { memo } from 'react';
 import { itemById } from '../../lib/houseCatalog';
 import { furnitureRect } from '../../lib/house/furniture';
-import { GARDEN_ITEM_SIZE, gardenItemSpot } from '../../lib/house/materials';
+import { GARDEN_ITEM_SIZE, GARDEN_ITEM_SPECS, gardenItemSpot } from '../../lib/house/materials';
 import { RoomFront } from './RoomModule';
 
 const SHADE = '#0F1533';
@@ -28,7 +30,7 @@ const SHADE = '#0F1533';
 function LightingLayer({ layout, house, night, glowId, band }) {
   const lastIds = new Set(layout.floors.map(f => layout.modules.filter(m => m.floor === f.index).at(-1)?.id));
   const dark = night > 0.02;
-  const lanterns = house.garden.items.filter(it => it.kind === 'lantern');
+  const lights = house.garden.items.filter(it => GARDEN_ITEM_SPECS[it.kind]?.glow != null);
 
   return (
     <g style={{ pointerEvents: 'none' }}>
@@ -59,11 +61,13 @@ function LightingLayer({ layout, house, night, glowId, band }) {
         );
       })}
 
-      {dark && lanterns.map(it => {
-        const at = gardenItemSpot(it, band);
+      {dark && lights.map(it => {
+        const at = gardenItemSpot(it, band, house.garden.fence);
+        const size = GARDEN_ITEM_SIZE[it.kind];
         const cx = band.x + (at.x / 100) * band.w;
-        const cy = band.y + (at.y / 100) * band.h - (GARDEN_ITEM_SIZE.lantern.h - 30);
-        return <circle key={it.uid} cx={cx} cy={cy} r={78} fill={`url(#${glowId})`} opacity={night} />;
+        // from the object's base, up to its light (glow: share of its height from the top)
+        const cy = band.y + (at.y / 100) * band.h - at.lift - size.h * (1 - GARDEN_ITEM_SPECS[it.kind].glow);
+        return <circle key={it.uid} cx={cx} cy={cy} r={Math.max(48, Math.min(90, size.h * 0.75))} fill={`url(#${glowId})`} opacity={night} />;
       })}
     </g>
   );

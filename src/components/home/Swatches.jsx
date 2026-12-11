@@ -3,8 +3,9 @@
  * --------------------------------------------------------------------------
  * One 52 × 52 SVG per option, in the colours the renderer uses
  * (lib/house/materials.js), so what a student picks in a toolbar is what
- * appears in the house. No image, no emoji: a few shapes per option, the
- * same rounded stroke everywhere.
+ * appears in the house: a few shapes per option, the same rounded stroke
+ * everywhere, or, for what the scene paints (the lawn, the fences, the
+ * garden's objects and trees, a painted horizon), its own picture. No emoji.
  *
  * <Swatch group="wallpaper" id="botanical" />
  */
@@ -12,6 +13,7 @@
 import { memo } from 'react';
 import {
   PAINTS, FLOORINGS, SKIRTINGS, FACADES, ROOF_COLORS, GROUNDS, HORIZON_IMAGES,
+  GROUND_IMAGES, FENCE_IMAGES, GARDEN_ITEM_SPECS,
 } from '../../lib/house/materials';
 
 const S = 52;
@@ -133,7 +135,20 @@ function Facade({ id }) {
   );
 }
 
+/** A painted ground: a strip of sky, then its picture with the blades against it. */
+function PaintedGround({ image }) {
+  const k = 0.12;
+  return (
+    <g>
+      <rect width={S} height={S} fill={SKY_A} />
+      <image href={image.src} x={-300 * k} y={18 - image.solidRow * k} width={image.w * k} height={image.h * k}
+        preserveAspectRatio="none" />
+    </g>
+  );
+}
+
 function Ground({ id }) {
+  if (GROUND_IMAGES[id]) return <PaintedGround image={GROUND_IMAGES[id]} />;
   const g = GROUNDS[id] || GROUNDS.lawn;
   return (
     <g>
@@ -153,35 +168,14 @@ function Ground({ id }) {
 }
 
 function Fence({ id }) {
-  const base = (
-    <>
+  const image = FENCE_IMAGES[id];
+  return (
+    <g>
       <rect width={S} height={S} fill={SKY_A} />
       <rect y="38" width={S} height="14" fill={GROUNDS.lawn.top} />
-    </>
+      {image && <image href={image.src} x="2" y="8" width={S - 4} height="34" preserveAspectRatio="xMidYMax meet" />}
+    </g>
   );
-  const fence = {
-    picket: (
-      <g fill="#F3EEE4" stroke="#CFC6B6" strokeWidth=".8">
-        <rect x="2" y="27" width={S - 4} height="3" />
-        {[6, 15, 24, 33, 42].map(x => <path key={x} d={`M${x} 40 V22 l3 -3 l3 3 V40 Z`} />)}
-      </g>
-    ),
-    woven: (
-      <g>
-        {[22, 28, 34].map(y => <rect key={y} x="3" y={y} width={S - 6} height="5" rx="2" fill="#A98157" stroke="#7E5E3E" strokeWidth=".8" />)}
-        {[4, 46].map(x => <rect key={x} x={x - 2} y="18" width="4" height="22" fill="#6B4E33" />)}
-      </g>
-    ),
-    hedge: <path d="M0 40 V26 Q6 16 13 24 Q19 14 26 23 Q33 14 39 24 Q46 16 52 26 V40 Z" fill="#567A43" />,
-    iron: (
-      <g stroke="#34383C" strokeWidth="1.6" strokeLinecap="round">
-        <line x1="2" y1="24" x2="50" y2="24" />
-        {[6, 13, 20, 27, 34, 41, 48].map(x => <line key={x} x1={x} y1="20" x2={x} y2="40" />)}
-      </g>
-    ),
-    none: null,
-  }[id];
-  return <g>{base}{fence}</g>;
 }
 
 function GardenPathSwatch({ id }) {
@@ -252,35 +246,12 @@ function Horizon({ id }) {
 }
 
 function GardenItem({ id }) {
-  const item = {
-    lantern: (
-      <g>
-        <line x1="26" y1="44" x2="26" y2="22" stroke="#3E3A36" strokeWidth="2.4" strokeLinecap="round" />
-        <rect x="20" y="10" width="12" height="14" rx="2" fill="#FFE2A3" stroke="#3E3A36" strokeWidth="1.6" />
-        <path d="M18 10 h16 l-3 -4 h-10 z" fill="#3E3A36" />
-      </g>
-    ),
-    bench: (
-      <g stroke="#6B4E33" strokeWidth="1.2">
-        <rect x="8" y="22" width="36" height="5" rx="1.5" fill="#B58C61" />
-        <rect x="8" y="30" width="36" height="5" rx="1.5" fill="#A27A51" />
-        <path d="M12 35 v9 M40 35 v9" strokeWidth="2.4" strokeLinecap="round" />
-      </g>
-    ),
-    pond: (
-      <g>
-        <ellipse cx="26" cy="34" rx="20" ry="8" fill="#8C8172" />
-        <ellipse cx="26" cy="33" rx="17" ry="6" fill="#5E95B3" />
-        <ellipse cx="20" cy="32" rx="4" ry="1.4" fill="#BFE0EE" opacity=".8" />
-        <circle cx="33" cy="33" r="2.4" fill="#6E9F4A" />
-      </g>
-    ),
-  }[id];
+  const spec = GARDEN_ITEM_SPECS[id];
   return (
     <g>
       <rect width={S} height={S} fill={SKY_B} />
       <rect y="40" width={S} height="12" fill={GROUNDS.lawn.top} />
-      {item}
+      {spec && <image href={spec.src} x="4" y="4" width={S - 8} height="42" preserveAspectRatio="xMidYMax meet" />}
     </g>
   );
 }

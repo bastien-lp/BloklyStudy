@@ -32,7 +32,7 @@ import { motion, MotionConfig, useReducedMotion } from 'motion/react';
 import { Plus, Minus, Maximize2 } from 'lucide-react';
 import { useTranslation } from '../../i18n';
 import { layoutHouse } from '../../lib/house/houseLayout';
-import { GROUNDS } from '../../lib/house/materials';
+import { GROUNDS, GROUND_IMAGES } from '../../lib/house/materials';
 import useDayPhase from './useDayPhase';
 import useCamera, { fitRect } from './useCamera';
 import SkyLayer from './SkyLayer';
@@ -47,6 +47,9 @@ import './home.css';
 
 const TAP_PX = 8;
 const TAP_MS = 450;
+
+/** The colour of the ground at the bottom of the scene (the stage shows it under the world). */
+const groundBottom = id => GROUND_IMAGES[id]?.bottom || (GROUNDS[id] || GROUNDS.lawn).deep;
 
 /** The world rectangle a focus shows. */
 function focusRect(layout, focus) {
@@ -111,6 +114,8 @@ export default function HouseScene({
   const [stage, setStage] = useState(null);
   const { sky, tint } = useDayPhase();
   const { mv, settled, api } = useCamera();
+  // the piece of furniture being moved: a window's cut in the wall waits for it
+  const [lifted, setLifted] = useState(null);
   const layout = useMemo(() => layoutHouse(house), [house]);
   const rect = focusRect(layout, focus);
   const homeFit = stage ? fitRect(layout.boxes.home, stage, insets) : null;
@@ -313,29 +318,31 @@ export default function HouseScene({
       <div ref={stageRef} className="hs-stage" role="application" aria-label={ariaLabel} tabIndex={0}
         onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}
         onKeyDown={onKeyDown}
-        style={{ background: `linear-gradient(${sky.top}, ${sky.low} 62%, ${tint((GROUNDS[house.garden.ground] || GROUNDS.lawn).deep)} 62%)`, ...style }}>
+        style={{ background: `linear-gradient(${sky.top}, ${sky.low} 62%, ${tint(groundBottom(house.garden.ground))} 62%)`, ...style }}>
         {stage && (
           <motion.div className="hs-world"
             style={{ width: world.w, height: world.h, x: mv.x, y: mv.y, scale: mv.k, originX: 0, originY: 0, '--inv-k': mv.invK }}>
             <svg className="hs-layer" width={world.w} height={world.h} viewBox={`0 0 ${world.w} ${world.h}`} aria-hidden="true">
               <SceneDefs uid={uid} />
               <SkyLayer uid={uid} world={world} bandTop={garden.bandTop} sky={sky} tint={tint} horizon={house.garden.horizon} />
-              <HomeGarden layout={layout} look={house.garden} tint={tint} uid={uid} />
+              <HomeGarden layout={layout} look={house.garden} tint={tint} night={sky.night} uid={uid} />
               {layout.modules.map(box => (
-                <RoomBack key={box.id} box={{ x: box.x, y: box.y, w: box.w, h: box.h }} module={box.module} uid={uid} />
+                <RoomBack key={box.id} box={{ x: box.x, y: box.y, w: box.w, h: box.h }} module={box.module} uid={uid}
+                  preview={editRoomId === box.id ? preview : null} lifted={editRoomId === box.id ? lifted : null} />
               ))}
               <HouseStructure layout={layout} exterior={house.exterior} uid={uid} tint={tint} />
             </svg>
 
-            <GardenObjects band={garden.band} bamboo={garden.bamboo} items={house.garden.items}
-              editable={gardenEditable && !readOnly} selectedUid={gardenSelectedUid} night={sky.night} tint={tint}
+            <GardenObjects band={garden.band} bamboo={garden.bamboo} items={house.garden.items} fence={house.garden.fence}
+              editable={gardenEditable && !readOnly} selectedUid={gardenSelectedUid} night={sky.night}
               onSelect={onGardenSelect} onMove={onGardenMove} plant={plant} />
 
             {layout.modules.map(box => (
               <FurnitureLayer key={box.id} box={{ x: box.x, y: box.y, w: box.w, h: box.h }} items={box.module.placedItems}
                 editable={!readOnly && editRoomId === box.id}
                 preview={editRoomId === box.id ? preview : null}
-                onSelect={onFurnitureSelect} onMove={onFurnitureMove} onDragChange={onFurnitureDrag} />
+                onSelect={onFurnitureSelect} onMove={onFurnitureMove}
+                onDragChange={dragUid => { setLifted(dragUid); onFurnitureDrag?.(dragUid); }} />
             ))}
 
             <svg className="hs-layer hs-front" width={world.w} height={world.h} viewBox={`0 0 ${world.w} ${world.h}`} aria-hidden="true">

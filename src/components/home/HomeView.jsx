@@ -40,7 +40,7 @@ import { SHOP_CATALOG, itemById, defaultSpot, countDrawn } from '../../lib/house
 import {
   moduleById, placedCounts, setPlaced, setModuleStyle, setModuleKind, setExterior, setGardenLook,
   withUnlock, addModule, addFloor, enlargeModule, nextWidth, placeGardenItem, moveGardenItem,
-  storeGardenItem, TERRACE_KIND,
+  storeGardenItem, removeModule, TERRACE_KIND,
 } from '../../lib/house/houseModel';
 import { HOUSE_PRICES, optionPrice, enlargePrice } from '../../lib/house/housePrices';
 import { furnitureRect, newPlaced } from '../../lib/house/furniture';
@@ -209,6 +209,10 @@ export default function HomeView({
     const to = m && nextWidth(m.width);
     if (to) save(enlargeModule(house, id), enlargePrice(to));
   }
+  function removeRoom(id) {
+    // its furniture is back among the student's things: placed nowhere any more
+    if (save(removeModule(house, id))) setBuildSel(null);
+  }
 
   /* ── Garden objects ───────────────────────────────────────────────────── */
   function newGardenSpot() {
@@ -329,7 +333,7 @@ export default function HomeView({
       <BuildToolbar house={house} labels={labels} coins={coins} selectedId={buildSel} slot={slot}
         onPickSlot={s => { setBuildSel(null); setSlot(s); }} onCancelSlot={() => setSlot(null)}
         onAddRoom={buyRoom} onAddFloor={buyFloor} onAddTerrace={buyTerrace}
-        onEnlarge={enlarge} onKind={(id, k) => save(setModuleKind(house, id, k))}
+        onEnlarge={enlarge} onKind={(id, k) => save(setModuleKind(house, id, k))} onRemove={removeRoom}
         onExterior={patch => save(setExterior(house, patch))}
         onBuyExterior={(group, id) => save(withUnlock(setExterior(house, { [group]: id }), group, id), optionPrice(group, id))}
         onPreviewExterior={patch => setStylePreview(patch ? { scope: 'exterior', patch } : null)} />

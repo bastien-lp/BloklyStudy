@@ -1,23 +1,32 @@
 /**
  * HomeGarden — the ground of the home scene and the garden's fixed decor.
  * --------------------------------------------------------------------------
- * An SVG group in world units (lib/house/houseLayout.js): the ground band
- * running under the whole scene (lawn, gravel or meadow), the front lawn
- * below the ground line (the same ground coming on towards the viewer, so
- * the house stands in its garden rather than on a block of earth), a couple
- * of shrubs left of the house, and on the
- * garden plot the fence along its back edge and the path from the garden
- * door. The objects a student places (lantern, bench, pond) and the bamboo
- * are drawn by GardenObjects, in the HTML layer, so they can be dragged and
+ * An SVG group in world units (lib/house/houseLayout.js): the ground running
+ * under the whole scene — the garden band and the front lawn below the
+ * ground line (the same ground coming on towards the viewer, so the house
+ * stands in its garden rather than on a block of earth) — two trees left of
+ * the house, and on the garden plot the fence along its back edge and the
+ * path from the garden door. The objects a student places and the bamboo are
+ * drawn by GardenObjects, in the HTML layer, so they can be dragged and
  * stacked by depth.
  *
- * Outdoors, so every colour goes through `tint` (it darkens at night).
- * Props: { layout, look: { ground, fence, path }, tint, uid }
+ * Painted pictures where there are some (materials.js): the lawn is one
+ * painted field (GROUND_IMAGES, repeated and mirrored), each fence a painted
+ * panel repeated along the plot (FENCE_IMAGES), the trees the garden's own
+ * pictures. Gravel, meadow and the paths are still drawn in code.
+ *
+ * Outdoors, so everything darkens at night: drawn colours go through `tint`,
+ * pictures get a veil of the night's blue cut to their own shape (Painted),
+ * the same mix as `tint`.
+ * Props: { layout, look: { ground, fence, path }, tint, night, uid }
  */
 
 import { memo } from 'react';
-import { GROUNDS } from '../../lib/house/materials';
+import {
+  GROUNDS, GROUND_IMAGES, FENCE_IMAGES, GARDEN_ITEM_SPECS, GARDEN_ITEM_SIZE,
+} from '../../lib/house/materials';
 import { GARDEN_DEPTH, SOIL_DEPTH } from '../../lib/house/houseLayout';
+import { NIGHT_INK, NIGHT_MIX } from '../../lib/house/dayLight';
 
 const rand = i => {
   const s = Math.sin(i * 12.9898 + 78.233) * 43758.5453;
@@ -26,76 +35,91 @@ const rand = i => {
 
 const PAD = 600;
 
-function Fence({ kind, x0, x1, base, tint }) {
-  if (kind === 'none') return null;
-  const w = x1 - x0;
-  if (kind === 'hedge') {
-    let d = `M${x0} ${base + 2}`;
-    for (let x = x0, i = 0; x < x1; x += 30, i += 1) {
-      const h = 54 + rand(i + 7) * 12;
-      d += ` Q${x + 15} ${base - h - 10} ${Math.min(x1, x + 30)} ${base - h + 6}`;
-    }
-    d += ` L${x1} ${base + 2} Z`;
-    return (
-      <g>
-        <path d={d} fill={tint('#55794A')} />
-        <rect x={x0} y={base - 16} width={w} height="18" fill={tint('#46663D')} />
-        {Array.from({ length: Math.floor(w / 22) }, (_, i) => (
-          <circle key={i} cx={x0 + 10 + i * 22 + rand(i) * 8} cy={base - 26 - rand(i + 40) * 26} r="3"
-            fill={tint('#7FA66A')} opacity=".7" />
-        ))}
-      </g>
-    );
-  }
-  if (kind === 'woven') {
-    const stakes = Math.max(2, Math.floor(w / 46));
-    return (
-      <g>
-        {Array.from({ length: stakes + 1 }, (_, i) => (
-          <rect key={i} x={x0 + (w * i) / stakes - 2.5} y={base - 62} width="5" height="62" rx="2" fill={tint('#7A5C3E')} />
-        ))}
-        {[14, 26, 38, 50].map((h, r) => {
-          let d = `M${x0} ${base - h}`;
-          for (let x = x0; x < x1; x += 23) d += ` q11.5 ${r % 2 ? 4 : -4} 23 0`;
-          return <path key={h} d={d} fill="none" stroke={tint(r % 2 ? '#A07E57' : '#8E6E4A')} strokeWidth="5.5" strokeLinecap="round" />;
-        })}
-      </g>
-    );
-  }
-  if (kind === 'iron') {
-    return (
-      <g stroke={tint('#2F3236')} fill={tint('#2F3236')}>
-        <line x1={x0} y1={base - 50} x2={x1} y2={base - 50} strokeWidth="2.5" />
-        <line x1={x0} y1={base - 12} x2={x1} y2={base - 12} strokeWidth="2.5" />
-        {Array.from({ length: Math.floor(w / 12) + 1 }, (_, i) => {
-          const x = x0 + i * 12;
-          return (
-            <g key={i}>
-              <line x1={x} y1={base} x2={x} y2={base - 58} strokeWidth="1.8" />
-              <path d={`M${x - 3} ${base - 58} L${x} ${base - 65} L${x + 3} ${base - 58} Z`} stroke="none" />
-            </g>
-          );
-        })}
-      </g>
-    );
-  }
-  // picket
-  const count = Math.floor(w / 17);
+/** The two trees left of the house: the garden's pictures, smaller. x: their centre; dy: base below the band's top. */
+const SCENERY = [
+  { id: 'cypress', x: 34, dy: 34, height: 180 },
+  { id: 'poplar', x: 70, dy: 48, height: 130 },
+];
+
+/**
+ * Pictures that darken at night: drawn as they are, then a veil of the
+ * night's blue cut to their own shape (an alpha mask made of the same
+ * pictures), as strong as `tint` makes drawn colours.
+ * @param {string} maskId  unique id of the mask
+ * @param {{x,y,w,h}} box  what the pictures cover, world units
+ */
+function Painted({ maskId, box, night, children }) {
+  const veil = night * NIGHT_MIX;
   return (
     <g>
-      <rect x={x0} y={base - 40} width={w} height="4.5" fill={tint('#D9D0C1')} />
-      <rect x={x0} y={base - 18} width={w} height="4.5" fill={tint('#D9D0C1')} />
-      {Array.from({ length: count + 1 }, (_, i) => {
-        const x = x0 + i * 17;
-        return (
-          <g key={i}>
-            <path d={`M${x} ${base} V${base - 48} L${x + 4.5} ${base - 55} L${x + 9} ${base - 48} V${base} Z`} fill={tint('#F1EBDF')} />
-            <path d={`M${x + 6.5} ${base} V${base - 50} L${x + 9} ${base - 48} V${base} Z`} fill={tint('#D6CCBB')} />
-          </g>
-        );
-      })}
+      {children}
+      {veil > 0 && (
+        <>
+          <mask id={maskId} maskUnits="userSpaceOnUse" x={box.x} y={box.y} width={box.w} height={box.h} style={{ maskType: 'alpha' }}>
+            {children}
+          </mask>
+          <rect x={box.x} y={box.y} width={box.w} height={box.h} fill={NIGHT_INK} opacity={veil} mask={`url(#${maskId})`} />
+        </>
+      )}
     </g>
   );
+}
+
+/**
+ * A painted ground from x0 to x1: copies of its picture side by side, every
+ * other one mirrored, its solid grass from the band's top down to the bottom
+ * of the scene, then its last colour below.
+ */
+function PaintedGround({ image, x0, x1, bandTop, bottom, tint, night, maskId }) {
+  const k = (bottom - bandTop) / (image.h - image.solidRow);
+  const w = image.w * k;
+  const h = image.h * k;
+  const y = bandTop - image.solidRow * k;
+  const copies = Array.from({ length: Math.ceil((x1 - x0) / w) }, (_, i) => {
+    const left = x0 + i * w;
+    // half a unit over each neighbour, so no hairline shows between copies
+    return (
+      <image key={i} href={image.src} x={left - 0.5} y={y} width={w + 1} height={h} preserveAspectRatio="none"
+        transform={i % 2 ? `translate(${2 * left + w} 0) scale(-1 1)` : undefined} />
+    );
+  });
+  return (
+    <g>
+      <Painted maskId={maskId} night={night} box={{ x: x0 - 1, y, w: x1 - x0 + 2, h }}>{copies}</Painted>
+      <rect x={x0} y={bottom - 0.5} width={x1 - x0} height={PAD} fill={tint(image.bottom)} />
+    </g>
+  );
+}
+
+/** A fence: its painted panel repeated from x0 to x1, standing on `base`. */
+function Fence({ kind, x0, x1, base, night, maskId }) {
+  const image = FENCE_IMAGES[kind];
+  if (!image) return null;
+  const k = image.height / image.h;
+  // a whole number of panels, each sharing its end posts with its neighbours
+  const n = Math.max(1, Math.round((x1 - x0 - (image.w - image.step) * k) / (image.step * k)));
+  const sx = (x1 - x0) / ((n * image.step + image.w - image.step) * k);
+  const panelW = image.w * k * sx;
+  const step = image.step * k * sx;
+  const h = image.h * k;
+  const panels = Array.from({ length: n }, (_, i) => (
+    <image key={i} href={image.src} x={x0 + i * step} y={base - h} width={panelW} height={h} preserveAspectRatio="none" />
+  ));
+  return <Painted maskId={maskId} night={night} box={{ x: x0, y: base - h, w: x1 - x0, h }}>{panels}</Painted>;
+}
+
+/** The trees left of the house (SCENERY). */
+function Scenery({ bandTop, night, maskId }) {
+  const trees = SCENERY.map(t => {
+    const spec = GARDEN_ITEM_SPECS[t.id];
+    const w = (t.height * GARDEN_ITEM_SIZE[t.id].w) / spec.height;
+    return (
+      <image key={t.id} href={spec.src} x={t.x - w / 2} y={bandTop + t.dy - t.height}
+        width={w} height={t.height} preserveAspectRatio="none" />
+    );
+  });
+  const top = bandTop + Math.min(...SCENERY.map(t => t.dy - t.height));
+  return <Painted maskId={maskId} night={night} box={{ x: 0, y: top, w: 120, h: bandTop + 60 - top }}>{trees}</Painted>;
 }
 
 function GardenPath({ kind, x0, x1, cy, tint }) {
@@ -141,13 +165,9 @@ function GardenPath({ kind, x0, x1, cy, tint }) {
   );
 }
 
-function HomeGarden({ layout, look, tint, uid }) {
-  const { world, garden, groundY } = layout;
-  const g = GROUNDS[look.ground] || GROUNDS.lawn;
-  const bandTop = garden.bandTop;
-  const x0 = -PAD;
-  const x1 = world.w + PAD;
-
+/** A ground drawn in code (gravel, meadow): the band, then the front lawn under the ground line. */
+function DrawnGround({ kind, x0, x1, world, bandTop, groundY, tint, uid }) {
+  const g = GROUNDS[kind] || GROUNDS.lawn;
   return (
     <g>
       <defs>
@@ -165,7 +185,7 @@ function HomeGarden({ layout, look, tint, uid }) {
       {/* the ground band, with a little depth */}
       <rect x={x0} y={bandTop} width={x1 - x0} height={groundY - bandTop + 1} fill={tint(g.top)} />
       <rect x={x0} y={bandTop} width={x1 - x0} height={groundY - bandTop} fill={`url(#${uid}-band)`} />
-      {look.ground !== 'gravel' && Array.from({ length: Math.floor((x1 - x0) / 26) }, (_, i) => {
+      {kind !== 'gravel' && Array.from({ length: Math.floor((x1 - x0) / 26) }, (_, i) => {
         const x = x0 + i * 26 + rand(i) * 14;
         const y = bandTop + 8 + rand(i + 70) * (GARDEN_DEPTH - 14);
         return (
@@ -173,39 +193,22 @@ function HomeGarden({ layout, look, tint, uid }) {
             stroke={tint(g.detail)} strokeWidth="1.6" fill="none" strokeLinecap="round" opacity=".8" />
         );
       })}
-      {look.ground === 'meadow' && Array.from({ length: Math.floor((x1 - x0) / 38) }, (_, i) => (
+      {kind === 'meadow' && Array.from({ length: Math.floor((x1 - x0) / 38) }, (_, i) => (
         <circle key={`f${i}`} cx={x0 + i * 38 + rand(i + 5) * 20} cy={bandTop + 10 + rand(i + 200) * (GARDEN_DEPTH - 20)}
           r="2.6" fill={tint(i % 3 ? '#F4E9C8' : '#E8C86A')} />
       ))}
-      {look.ground === 'gravel' && Array.from({ length: Math.floor((x1 - x0) / 9) }, (_, i) => (
+      {kind === 'gravel' && Array.from({ length: Math.floor((x1 - x0) / 9) }, (_, i) => (
         <circle key={`g${i}`} cx={x0 + i * 9 + rand(i) * 5} cy={bandTop + 4 + rand(i + 400) * (GARDEN_DEPTH - 8)}
           r={0.8 + rand(i + 800) * 1.1} fill={tint(g.detail)} opacity=".7" />
       ))}
 
-      {/* shrubs left of the house */}
-      {[0, 1].map(i => {
-        const cx = 40 + i * 34;
-        const base = bandTop + 34 + i * 14;
-        return (
-          <g key={i}>
-            <ellipse cx={cx} cy={base + 2} rx="30" ry="6" fill="#000" opacity=".1" />
-            <path d={`M${cx - 30} ${base} Q${cx - 34} ${base - 40} ${cx - 6} ${base - 46} Q${cx + 10} ${base - 64} ${cx + 26} ${base - 38} Q${cx + 36} ${base - 16} ${cx + 28} ${base} Z`}
-              fill={tint(i ? '#6E9356' : '#5A7F4B')} />
-            <circle cx={cx - 8} cy={base - 36} r="4" fill={tint('#8FB273')} opacity=".7" />
-          </g>
-        );
-      })}
-
-      <Fence kind={look.fence} x0={garden.x + 10} x1={garden.x + garden.w - 10} base={bandTop + 8} tint={tint} />
-      <GardenPath kind={look.path} x0={garden.x + 30} x1={garden.x + garden.w - 30} cy={groundY - GARDEN_DEPTH * 0.24} tint={tint} />
-
       {/* the front lawn: the ground comes on towards the viewer, a shade
           darker, with the band's grass leaning over its edge */}
       <rect x={x0} y={groundY} width={x1 - x0} height={world.h - groundY + PAD} fill={`url(#${uid}-front)`} />
-      {look.ground !== 'gravel' && Array.from({ length: Math.floor((x1 - x0) / 14) }, (_, i) => (
+      {kind !== 'gravel' && Array.from({ length: Math.floor((x1 - x0) / 14) }, (_, i) => (
         <path key={`l${i}`} d={`M${x0 + i * 14} ${groundY - 1} l4 ${4 + rand(i) * 4} l4 ${-4 - rand(i) * 4} Z`} fill={tint(g.top)} />
       ))}
-      {look.ground === 'gravel'
+      {kind === 'gravel'
         ? Array.from({ length: Math.floor((x1 - x0) / 7) }, (_, i) => (
           <circle key={`fp${i}`} cx={x0 + rand(i + 1500) * (x1 - x0)} cy={groundY + 6 + rand(i + 1900) * (SOIL_DEPTH - 8)}
             r={0.9 + rand(i + 2300) * 1.3} fill={tint(g.detail)} opacity=".75" />
@@ -218,10 +221,34 @@ function HomeGarden({ layout, look, tint, uid }) {
               stroke={tint(i % 3 ? g.top : g.deep)} strokeWidth="1.7" fill="none" strokeLinecap="round" opacity=".85" />
           );
         })}
-      {look.ground === 'meadow' && Array.from({ length: Math.floor((x1 - x0) / 34) }, (_, i) => (
+      {kind === 'meadow' && Array.from({ length: Math.floor((x1 - x0) / 34) }, (_, i) => (
         <circle key={`ff${i}`} cx={x0 + rand(i + 2700) * (x1 - x0)} cy={groundY + 16 + rand(i + 3100) * (SOIL_DEPTH - 22)}
           r="2.8" fill={tint(i % 3 ? '#F4E9C8' : '#E8C86A')} />
       ))}
+    </g>
+  );
+}
+
+function HomeGarden({ layout, look, tint, night = 0, uid }) {
+  const { world, garden, groundY } = layout;
+  const bandTop = garden.bandTop;
+  const x0 = -PAD;
+  const x1 = world.w + PAD;
+  const painted = GROUND_IMAGES[look.ground];
+
+  return (
+    <g>
+      {painted ? (
+        <PaintedGround image={painted} x0={x0} x1={x1} bandTop={bandTop} bottom={world.h}
+          tint={tint} night={night} maskId={`${uid}-groundVeil`} />
+      ) : (
+        <DrawnGround kind={look.ground} x0={x0} x1={x1} world={world} bandTop={bandTop} groundY={groundY} tint={tint} uid={uid} />
+      )}
+
+      <Scenery bandTop={bandTop} night={night} maskId={`${uid}-treesVeil`} />
+      <Fence kind={look.fence} x0={garden.x + 10} x1={garden.x + garden.w - 10} base={bandTop + 8}
+        night={night} maskId={`${uid}-fenceVeil`} />
+      <GardenPath kind={look.path} x0={garden.x + 30} x1={garden.x + garden.w - 30} cy={groundY - GARDEN_DEPTH * 0.24} tint={tint} />
     </g>
   );
 }

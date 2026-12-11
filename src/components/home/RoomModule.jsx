@@ -2,10 +2,17 @@
  * RoomModule — one room of the house, drawn in code.
  * --------------------------------------------------------------------------
  * A front cross-section, like a dollhouse: the back wall (paint, wallpaper),
- * the floor strip with a little depth and the skirting. No window, no ceiling
- * light, no stairs: the walls are left free for the student's furniture. No
- * perspective, no image asset: everything is SVG in world units
+ * the floor strip with a little depth and the skirting. No built-in window,
+ * no ceiling light, no stairs: the walls are left free for the student's
+ * furniture. No perspective, no image asset: everything is SVG in world units
  * (lib/house/houseLayout.js), so it stays crisp at any zoom.
+ *
+ * Windows are furniture (the shop's 'windows' aisle) with transparent panes:
+ * where one hangs, the back wall is cut out behind its panes (WallHoles,
+ * lib/house/windowPanes.js), so the sky, the horizon and the garden drawn
+ * behind the house show through the glass. The cut follows the window as it
+ * is drawn (furnitureRect: spot, size, rotation, a handle being dragged); a
+ * window being moved shows the wall until it is set down.
  *
  * Depth comes from a few cheap, consistent cues drawn once: a soft vertical
  * light on the wall, ambient occlusion in the corners and where the wall
@@ -21,9 +28,12 @@
  * Colours come from lib/house/materials.js; reference: docs/house-system.md §4.2.
  */
 
-import { memo } from 'react';
+import { memo, useEffect, useSyncExternalStore } from 'react';
 import { PAINTS, FLOORINGS, SKIRTINGS } from '../../lib/house/materials';
 import { ROOM_H, FLOOR_BACK, moduleWidthPx } from '../../lib/house/houseLayout';
+import { itemById } from '../../lib/houseCatalog';
+import { furnitureRect } from '../../lib/house/furniture';
+import { loadPanes, paneMask, panesVersion, subscribePanes } from '../../lib/house/windowPanes';
 
 /** A repeatable pseudo-random value in [0, 1) for an index. */
 const rand = i => {
@@ -172,15 +182,61 @@ function FloorDetails({ kind, w, top, depth, colors, patternId }) {
   );
 }
 
+/* ── Windows: the wall opens behind their panes ─────────────────────────── */
+
+/**
+ * The windows hanging in a room, as they are drawn now: a handle being
+ * dragged (`preview`) is applied, the window being moved (`lifted`) is left
+ * out. Each entry: { placed, item }.
+ */
+function windowsOf(module, preview, lifted) {
+  return (module.placedItems || [])
+    .filter(p => p.uid !== lifted)
+    .map(p => ({ placed: preview?.uid === p.uid ? { ...p, ...preview.patch } : p, item: itemById(p.itemId) }))
+    .filter(({ item }) => item?.cat === 'windows');
+}
+
+/**
+ * The mask of a room's back wall: the whole wall, minus the panes of its
+ * windows (black in each window's mask picture, see windowPanes.js). A
+ * window whose picture is still loading cuts nothing yet.
+ */
+function WallHoles({ id, w, wallH, roomH, windows }) {
+  useSyncExternalStore(subscribePanes, panesVersion, panesVersion);
+  const srcs = windows.map(({ item }) => item.image).join('|');
+  useEffect(() => {
+    srcs.split('|').forEach(loadPanes);
+  }, [srcs]);
+  return (
+    <mask id={id} maskUnits="userSpaceOnUse" x="0" y="0" width={w} height={wallH}>
+      <rect width={w} height={wallH} fill="#FFFFFF" />
+      {windows.map(({ placed, item }) => {
+        const href = paneMask(item.image);
+        if (!href) return null;
+        const at = furnitureRect(placed, item, w, roomH);
+        const cx = (at.x / 100) * w;
+        const cy = (at.y / 100) * roomH;
+        return (
+          <image key={placed.uid} href={href} x={cx - at.side / 2} y={cy - at.side / 2}
+            width={at.side} height={at.side} preserveAspectRatio="xMidYMid meet"
+            transform={placed.rot ? `rotate(${placed.rot} ${cx} ${cy})` : undefined} />
+        );
+      })}
+    </mask>
+  );
+}
+
 /* ── The room ───────────────────────────────────────────────────────────── */
 
 /**
  * A room behind its furniture.
  * @param {{x,y,w,h}} box     the room's inside, world units
- * @param {object}    module  the module (style, terrace)
+ * @param {object}    module  the module (style, terrace, placedItems)
  * @param {string}    uid     prefix of the shared gradients (SceneDefs)
+ * @param {object}   [preview] { uid, patch } a handle being dragged on a piece of furniture
+ * @param {string}   [lifted]  uid of the furniture being moved (its window cut waits)
  */
-function RoomBackImpl({ box, module, uid }) {
+function RoomBackImpl({ box, module, uid, preview = null, lifted = null }) {
   const { w, h } = box;
   const wallH = h * FLOOR_BACK;
   const depth = h - wallH;
@@ -189,14 +245,18 @@ function RoomBackImpl({ box, module, uid }) {
   const floor = FLOORINGS[style.flooring] || FLOORINGS.oak;
   const skirting = SKIRTINGS[style.skirting];
   const pid = `${uid}-${module.id}`;
+  const windows = module.terrace ? [] : windowsOf(module, preview, lifted);
 
   return (
     <g transform={`translate(${box.x} ${box.y})`}>
       {!module.terrace && (
-        <>
-          <defs>
-            {style.wallpaper !== 'none' && <Wallpaper id={`${pid}-wp`} kind={style.wallpaper} color={paint.deep} />}
-          </defs>
+        <defs>
+          {style.wallpaper !== 'none' && <Wallpaper id={`${pid}-wp`} kind={style.wallpaper} color={paint.deep} />}
+          {windows.length > 0 && <WallHoles id={`${pid}-holes`} w={w} wallH={wallH} roomH={h} windows={windows} />}
+        </defs>
+      )}
+      {!module.terrace && (
+        <g mask={windows.length ? `url(#${pid}-holes)` : undefined}>
           <rect width={w} height={wallH} fill={paint.base} />
           {style.wallpaper !== 'none' && <rect width={w} height={wallH} fill={`url(#${pid}-wp)`} />}
           <rect width={w} height={wallH} fill={`url(#${uid}-wallLight)`} />
@@ -211,7 +271,7 @@ function RoomBackImpl({ box, module, uid }) {
               <line x1="0" y1={wallH - 8} x2={w} y2={wallH - 8} stroke="#FFFFFF" strokeOpacity=".35" strokeWidth=".8" />
             </g>
           )}
-        </>
+        </g>
       )}
 
       {/* the floor strip */}
@@ -224,12 +284,18 @@ function RoomBackImpl({ box, module, uid }) {
   );
 }
 
-/** Only redraws when what it draws changes — never for the furniture or the camera. */
+/** Where the room's windows hang, as a string: their cuts are the only furniture the room draws. */
+const windowsKey = ({ module, preview = null, lifted = null }) => JSON.stringify(
+  windowsOf(module, preview, lifted).map(({ placed: p }) => [p.uid, p.itemId, p.x, p.y, p.rot || 0, p.scale ?? 1]),
+);
+
+/** Only redraws when what it draws changes — never for the other furniture or the camera. */
 function sameRoom(a, b) {
   return a.uid === b.uid
     && a.box.x === b.box.x && a.box.y === b.box.y && a.box.w === b.box.w && a.box.h === b.box.h
     && a.module.id === b.module.id && a.module.terrace === b.module.terrace
-    && JSON.stringify(a.module.style) === JSON.stringify(b.module.style);
+    && JSON.stringify(a.module.style) === JSON.stringify(b.module.style)
+    && windowsKey(a) === windowsKey(b);
 }
 
 export const RoomBack = memo(RoomBackImpl, sameRoom);
@@ -256,11 +322,14 @@ export function RoomFront({ box, module, isLast }) {
 
 /**
  * A room alone, filling its parent (which keeps the room's aspect ratio):
- * the room by daylight, nothing else. For the shop.
+ * the room by daylight, with a sky and a hill behind it for its windows. For
+ * the shop. `extra`: furniture drawn over it that is not placed (the shop's
+ * candidate), so a window being tried on opens the wall too.
  */
-export function RoomSnapshot({ module, uid }) {
+export function RoomSnapshot({ module, uid, extra = null }) {
   const w = moduleWidthPx(module.width);
   const h = ROOM_H;
+  const shown = extra ? { ...module, placedItems: [...module.placedItems, ...extra] } : module;
   return (
     <svg viewBox={`0 0 ${w} ${h}`} aria-hidden="true"
       style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', display: 'block' }}>
@@ -273,7 +342,7 @@ export function RoomSnapshot({ module, uid }) {
       </defs>
       <rect width={w} height={h} fill={`url(#${uid}-snapSky)`} />
       <path d={`M0 ${h * 0.62} Q${w * 0.3} ${h * 0.46} ${w * 0.55} ${h * 0.58} T${w} ${h * 0.55} V${h} H0 Z`} fill="#93B087" />
-      <RoomBack box={{ x: 0, y: 0, w, h }} module={module} uid={uid} />
+      <RoomBack box={{ x: 0, y: 0, w, h }} module={shown} uid={uid} />
     </svg>
   );
 }

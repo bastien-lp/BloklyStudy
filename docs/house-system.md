@@ -14,13 +14,15 @@ prices or the interaction model.
 
 | File | Role |
 |---|---|
-| `src/lib/house/houseModel.js` | Data model: constants, `readHouse` (migration), `writeHouse` (sanitiser), pure edit operations (add a module, enlarge it, add a floor or a terrace, restyle, place furniture). No React, no Firestore. |
+| `src/lib/house/houseModel.js` | Data model: constants, `readHouse` (migration), `writeHouse` (sanitiser), pure edit operations (add a module, enlarge it, remove it, add a floor or a terrace, restyle, place furniture). No React, no Firestore. |
 | `src/lib/house/houseLayout.js` | Geometry: turns a house into world rectangles (modules, slabs, walls, doors, roofs, the garden plot, the Build mode's "+" slots, the world bounds). Pure. |
 | `src/lib/house/housePrices.js` | **Every price of the house and garden in one object** (`HOUSE_PRICES`). Tune the economy here. |
-| `src/lib/house/materials.js` | Palettes and the list of options: paints, wallpapers, floors, skirtings, facades, roofs, garden ground, fences, paths, horizons (`HORIZON_IMAGES` for the painted ones), garden objects (and `gardenItemSpot`, which keeps one inside the garden). |
+| `src/lib/house/materials.js` | Palettes and the list of options: paints, wallpapers, floors, skirtings, facades, roofs, garden ground (`GROUND_IMAGES` for the painted lawn), fences (`FENCE_IMAGES`), paths, horizons (`HORIZON_IMAGES` for the painted ones), garden objects and trees (`GARDEN_LIST`: picture size, height in the scene, limit, glow, hung on the fence; `gardenItemSpot` keeps one inside the garden). |
 | `src/lib/house/furniture.js` | Furniture geometry: one real-world scale (`PX_PER_M`, `drawnHeight`), each object kept inside its room by its visible outline (`furnitureRect`), stacking, new objects; the cache of what each picture looks like. |
 | `src/lib/houseCatalog.js` | The furniture catalogue (`SHOP_CATALOG`): aisle, placement, real height, price, colour variants, delivery batch; the ids retired from sale (`RETIRED_PRICES`). |
-| `scripts/extract-sprites.mjs` | Cuts a generated sprite sheet into one trimmed PNG per object (`public/reserve/deco/`). Its header lists the commands and the cells left out of each batch. |
+| `scripts/extract-sprites.mjs` | Cuts a generated sprite sheet into one trimmed PNG per object (`public/reserve/deco/`, `garden/`, `fences/`). Its header lists the commands and the cells left out of each batch. |
+| `scripts/key-ground.mjs` | Keys the white paper out of a painted ground (`public/reserve/grounds/lawn.png`): the grass blades keep their soft edges. |
+| `src/lib/house/windowPanes.js` | Finds the panes of each window picture (the transparent holes enclosed by its frame) and serves them as masks, so a window opens the wall it hangs on. |
 | `src/lib/house/dayLight.js` | The one-hour day / night cycle → sky colours, sun / moon position, night factor. Pure. |
 | `src/lib/bambooGarden.js` | The single bamboo: rules, migration of the old groves (refund), cutting, the auto-harvester. Pure. |
 | `src/lib/houseVisit.js` | Who may visit, and `loadHouse` (reads the owner's document through `readHouse`, never writes). |
@@ -30,11 +32,11 @@ prices or the interaction model.
 | `src/components/home/useDayPhase.js` | Reads the cycle every 5 s; `?homeCycle` / `?homeTime` force it for testing. |
 | `src/components/home/SkyLayer.jsx` | Sky gradient, sun / moon, stars, horizon backdrop (drawn in SVG, or a painted picture). |
 | `src/components/home/HouseStructure.jsx` | Shell of the house: slabs, walls, doorways, the garden door, roofs, facade. |
-| `src/components/home/RoomModule.jsx` | One room's interior (back wall, wallpaper, floor strip, skirting, depth cues). Also used by the shop's preview. |
+| `src/components/home/RoomModule.jsx` | One room's interior (back wall, wallpaper, floor strip, skirting, depth cues; the wall is cut where a window's panes are). Also used by the shop's preview. |
 | `src/components/home/FurnitureLayer.jsx` | The furniture of one room (catalogue images), static or editable, always inside the room. |
-| `src/components/home/LightingLayer.jsx` | Terrace railings, the night shade and the warm glows (placed lamps, garden lanterns). |
-| `src/components/home/HomeGarden.jsx` | The garden plot's fixed decor: ground band, path, fence, the front lawn. |
-| `src/components/home/GardenObjects.jsx` | What stands in the garden: the placed objects (pond, lanterns, bench), draggable in the Decor tab, and the bamboo. |
+| `src/components/home/LightingLayer.jsx` | Terrace railings, the night shade and the warm glows (placed lamps, the garden objects that give light). |
+| `src/components/home/HomeGarden.jsx` | The garden plot's fixed decor: ground (the painted lawn, or gravel / meadow drawn in code), two painted trees beside the house, the fence panels, the path, the front lawn. |
+| `src/components/home/GardenObjects.jsx` | What stands in the garden: the placed objects and trees (pictures), draggable in the Decor tab, and the bamboo. |
 | `src/components/home/BambooStalk.jsx` | The bamboo: segment growth, leaves, sway, ripe glow, cut animation. |
 | `src/components/home/CoinFlight.jsx` | `CoinFlight` (coins flying from the bamboo to the coin counter) and `CoinCounter` (the counter that ticks up). |
 | `src/components/home/labels.js` | Room names (numbered when two rooms share a kind) and floor names. |
@@ -68,7 +70,7 @@ house: {
   garden: {
     ground: 'lawn', fence: 'picket', path: 'stones', horizon: 'forest',
     items: [GardenItem],      // placed garden objects
-    stock: { pond: 0, lantern: 0, bench: 0 },   // bought, not placed
+    stock: { pond: 0, lantern: 0, bench: 0, oak: 0, ... },   // bought, not placed: one key per id of GARDEN_ITEMS
   },
   unlocks: ['wallpaper:stripes', 'roof:gable', ...],   // options bought once
   migratedFrom: 'rooms',      // only on houses built from the old rooms
@@ -92,7 +94,7 @@ Module: {
 }
 
 PlacedItem: { uid, itemId, x, y, rot, scale, z, locked }   // x / y in % of the room
-GardenItem: { uid, kind: 'pond' | 'lantern' | 'bench', x, y } // x / y in % of the garden plot
+GardenItem: { uid, kind, x, y }   // kind: an id of GARDEN_ITEMS (objects and trees); x / y in % of the garden plot
 ```
 
 `writeHouse` always writes the whole, sanitised object: unknown ids fall back
@@ -107,6 +109,16 @@ shipped (2026-12-10): no account ever stored a `window`, `windowSize` or
 The kind is a label the student chooses; it changes nothing but the name shown
 and the shop's "suits this room" hint. Ids of the four old rooms are kept so
 nothing that referenced them breaks.
+
+**Removing a room** (`removeBlock` says why it cannot, `removeModule` does it)
+takes the module out of `modules`; its furniture goes back to the student's
+inventory by itself (the inventory is `purchasedCounts` minus what is placed),
+and nothing is refunded. A room cannot be removed when it is the last room of
+the ground floor, when it would leave an upper floor with only a terrace, or
+when the floor above would become wider than what is left below. A terrace can
+always be removed; removing the only room of the top floor removes the floor.
+A removed room never comes back from the old `rooms` fields: the migration
+only runs on documents without `house`.
 
 ### 2.2 `bamboo` (version 3)
 
@@ -219,26 +231,54 @@ toolbars), and zoomed out the world stays whole inside it.
    Adding a painted horizon: put the PNG in `public/reserve/horizons/`, add a
    `HORIZON_IMAGES` entry, its id in `HORIZONS`, a price and the
    `homeScene.opt.horizon.<id>` label.
-2. Garden decor (`HomeGarden`): ground band, path, fence, and the **front
-   lawn**: the strip below the ground line (`SOIL_DEPTH`, 110 world units)
-   is the garden's ground seen from the front, a gradient from the ground's
-   `front` colour to its darker `deep` one (`GROUNDS` in `materials.js`),
-   with a grass lip, tufts (pebbles on gravel) and a few meadow flowers. It
-   replaced the old cut through the earth, which read as a block of soil
-   under the house. The stage's background ends on the same `deep` colour,
-   so a tall phone screen continues the lawn.
+2. Garden decor (`HomeGarden`): ground, two painted trees beside the house
+   (a cypress and a poplar from `public/reserve/garden/`), the fence, the path.
+   - **The lawn** is a painted picture (`public/reserve/grounds/lawn.png`,
+     described in `GROUND_IMAGES`: its size, the row where the grass becomes
+     solid, the colour it ends on). Its blades stand against the horizon at
+     the ground line and it runs down over the whole front strip
+     (`SOIL_DEPTH`, 110 world units), so there is no block of earth under
+     the house. It is laid as mirrored tiles across the world; a plain
+     rect in its `bottom` colour continues it below, and the stage's
+     background ends on the same colour, so a tall phone screen continues
+     the lawn. The picture was keyed from white paper with
+     `scripts/key-ground.mjs`.
+   - Gravel and meadow are still drawn in code: a band, then a gradient
+     from the ground's `front` colour to its `deep` one (`GROUNDS`), with a
+     lip, tufts (pebbles on gravel) and a few flowers. The path is SVG too.
+   - **Fences** are painted panels (`public/reserve/fences/`, described in
+     `FENCE_IMAGES`: picture size, `step`, the distance between two posts
+     in the picture, and the height in the scene). A whole number of panels
+     is stretched a little so they fill the garden's width and join on
+     their posts.
+   - Every picture is darkened at night by a `NIGHT_INK` veil masked by the
+     picture's own alpha, like the painted horizon.
 3. Rooms (`RoomModule`, one per module): back wall with paint and wallpaper
    (SVG `pattern`), a soft vertical gradient and ambient occlusion in the
    corners, the floor strip with slight depth, the skirting, a thin
-   floor-edge highlight. No window, no ceiling light: the walls are the
-   student's.
+   floor-edge highlight. No ceiling light. **Windows open the wall:** a
+   window picture's panes are transparent, and `windowPanes.js` finds them
+   (the transparent areas its frame encloses, found by a flood fill from the
+   picture's border, grown by 2 px under the frame) and builds a mask from
+   them on a canvas, once per picture. The back wall is drawn through an SVG
+   luminance mask with a hole wherever a window hangs (placed by
+   `furnitureRect`, turned and scaled with it), so the sky, the horizon and
+   the garden behind the house show through the glass, by day and by night.
+   A window being dragged keeps the wall whole until it is dropped. The
+   shop's preview cuts the wall for the window it shows as well.
 4. Structure (`HouseStructure`): slabs, inner walls with their doorways, the
    outer walls in the facade material, the garden door, the roofs. No stairs.
-5. Garden objects and the bamboo (`GardenObjects`, HTML).
+5. Garden objects, trees and the bamboo (`GardenObjects`, HTML pictures
+   from `public/reserve/garden/`, each with its night veil, a span masked by
+   the same picture). Every object stands on its base at its `height` in
+   world units; objects marked `mount: 'fence'` (wall fountain, wall
+   lantern) hang on the fence, halfway up its panels, in front of it.
 6. Furniture (`FurnitureLayer`, HTML images). No drop shadow.
 7. Front (`LightingLayer`, no pointer events): terrace railings, the night
    shade, then warm radial glows from the lamps placed in the rooms
-   (catalogue items with `glow: true`) and the garden's lanterns.
+   (catalogue items with `glow: true`) and the garden objects that give
+   light (a `glow` in `GARDEN_LIST`: the height on the picture where the
+   flame or bulb is, from the top).
 
 Static layers are `memo` components keyed on the data they draw; the camera
 never re-renders them. There are no CSS filters on large areas: depth comes
@@ -271,7 +311,7 @@ Sizes use container units (`cqw`), so the same component draws the room in
 the world and in the shop's preview. Garden objects follow the same rules:
 one size, kept inside the garden plot (`gardenItemSpot`).
 
-**The catalogue** (`houseCatalog.js`, 335 items in three deliveries). Each
+**The catalogue** (`houseCatalog.js`, 331 items in three deliveries). Each
 item has an aisle (`cat`: furniture, bath, appliances, lighting, kitchenware,
 food, windows, paintings, decor, plants, household, hobbies), a placement (`type`: `sol` floor, `mur` wall, `surface` on a piece
 of furniture, `plafond` hung from the ceiling, which starts at the top of the
@@ -283,13 +323,16 @@ item, owned and priced on its own). The pictures are cut from generated
 sprite sheets with `scripts/extract-sprites.mjs`; objects drawn at an angle
 (not front-on) and near-duplicates were left out, and a new drawing of an
 object already sold in another colour joins it as a colour (desk lamp, oil
-diffuser, sewing machine, umbrella). Windows are wall items like a frame:
-their panes are filled with pale glass when cut (`--glaze`), so the
-wallpaper does not show through; the glass does not change at night. Food is
-drawn a little from above, as plates and bowls are everywhere in the shop.
+diffuser, sewing machine, umbrella). Windows are wall items like a frame;
+their panes are left transparent on purpose (cut without `--glaze`) and the
+room opens its wall behind them (§4.2). Food is drawn a little from above, as
+plates and bowls are everywhere in the shop. Paintings show no photograph of
+a person.
 
-**Retired furniture.** The first set of pictures (48 ids, listed with their
-base price in `RETIRED_PRICES`) was withdrawn. They are no longer sold and no
+**Retired furniture.** The first set of pictures (48 ids) and the four photo
+frames of the second delivery (`cadreFamille`, `cadrePlage`, `cadreDouble`,
+`cadreOvale`), listed with their base price in `RETIRED_PRICES`, were
+withdrawn. They are no longer sold and no
 longer drawn: `itemById` does not know them, so the room and the night glows
 skip them, and room counts use `countDrawn`. Nothing in the student's data is
 rewritten: `purchasedCounts` and `placedItems` keep them as history. A
@@ -306,7 +349,7 @@ the key times of the cycle and returns the sky colours, the sun or moon
 position and a `night` factor 0..1; `useDayPhase` reads it every 5 seconds,
 so transitions are continuous. At night every room is dimmed — less when a
 lamp lights it, never so much that it cannot be decorated — and the light
-comes from the lamps placed in the rooms and the garden's lanterns.
+comes from the lamps placed in the rooms and the garden's lights.
 
 For testing, `?homeCycle=45` (a minute of the cycle) or `?homeTime=22:30` (a
 time of day mapped onto the cycle: 6:00 is dawn, 18:00 dusk) forces the sky.
@@ -327,10 +370,10 @@ cross-fade.
 | Where | Gestures | Toolbar |
 |---|---|---|
 | **House** (whole scene) | one finger / mouse drag: pan · pinch / wheel: zoom · tap a room: zoom on it (Decorate) · tap the garden: zoom on it | Build button, recentre |
-| **House, Build** | same, plus "+" slots at the end of each floor and above the top floor; tap a room to select it | Rooms (add — also one button per floor —, enlarge, kind), Floors (add a floor, add a terrace), Roof (style, colour), Facade |
+| **House, Build** | same, plus "+" slots at the end of each floor and above the top floor; tap a room to select it | Rooms (add — also one button per floor —, enlarge, kind, remove in two steps, or why it cannot be removed), Floors (add a floor, add a terrace), Roof (style, colour), Facade |
 | **Room, Decorate** | drag a piece of furniture to move it · tap it for its handles (turn, resize) and bubble (front, back, lock, remove) · swipe right or down on empty space: back · tap a neighbouring room: go there | Add an object, open the shop |
 | **Room, Arrange** | same navigation | Room kind, paint, wallpaper, floor, skirting |
-| **Garden** | drag a garden object to move it (Decor tab) · swipe: back | Bamboo (progress, cut, auto-harvester) · Decor (ground, fence, path, horizon, objects) |
+| **Garden** | drag a garden object to move it (Decor tab) · swipe: back | Bamboo (progress, cut, auto-harvester) · Decor (objects, trees, ground, fence, path, horizon; objects and trees are a row of tiles, the one selected shows how many are placed, places one from the shed or buys one) |
 
 Every gesture stays within the scene (§4.1). Furniture and garden objects
 follow the finger only within their room or the garden.
@@ -382,10 +425,12 @@ in `houseCatalog.js`, each extra copy 25 % dearer; a full bamboo 480). A price o
 | Wallpapers | 40–80 |
 | Floors | 0 (light oak) – 80 |
 | Garden ground: lawn / gravel / meadow | 0 / 60 / 80 |
-| Fences: picket / woven / hedge / iron | 0 / 60 / 80 / 100 |
+| Fences: picket / rail, rope / chain / woven / panel, lattice, bamboo / hedge, arched / slats / iron / modern, gabion / leaf / stone | 0 / 40 / 50 / 60 / 70 / 80 / 90 / 100 / 110 / 120 / 130 |
 | Paths: stones / gravel / boardwalk | 0 / 40 / 70 |
 | Horizons: forest / hills / city / sea / valley | 0 / 100 / 120 / 140 / 100 |
-| Garden objects: lantern / bench / pond | 40 / 80 / 140 each |
+| Garden lights: solar light / candle lantern / lamp post / wall lantern | 20 / 30 / 40 / 45 each |
+| Garden objects: birdhouse / birdbath / bench / sundial / stone bench / fire pit / wall fountain / arch / pond (lotus bowl) / swing / fountain | 60 / 70 / 80 / 80 / 90 / 100 / 110 / 120 / 140 / 160 / 180 each |
+| Trees: cypress, poplar / birch / pine, maple, olive, ginkgo, eucalyptus / oak, palm, chestnut, cedar / willow, cherry / baobab | 160 / 180 / 200 / 220 / 240 / 260 each |
 
 Paint colours, roof colours and skirting are free.
 
@@ -394,7 +439,10 @@ Paint colours, roof colours and skirting are free.
 `MAX_FLOORS = 3` (ground + 2). A floor holds at most `FLOOR_MAX_UNITS` width
 units; an upper floor can never be wider than the floor below it. Terraces
 are only on upper floors and always at the right end of their floor. Garden
-objects: one pond, two benches, six lanterns.
+objects (`limit` in `GARDEN_LIST`, placed and in the shed together): eight
+solar lights; six lamp posts and six candle lanterns; four wall lanterns; two
+of each bench (wooden and stone), birdbath, wall fountain and birdhouse; two
+of each tree; one of every other object.
 
 ---
 
@@ -438,6 +486,10 @@ objects: one pond, two benches, six lanterns.
   stays readable; lamps add warmth rather than being required.
 - The valley picture is 1493 px wide for 2120 world px, so it softens when
   zoomed in; a copy about twice as wide (same framing) would stay sharp.
+- The garden pictures are cut from 4×4 sheets, about 230 px a cell: a tree
+  drawn 240–270 world units tall softens when zoomed in on the garden.
+- A window's panes are found from its picture; a window drawn with
+  half-transparent glass instead of a hole would not open the wall.
 - Concurrent edits from two devices: the last write wins (as before).
 - Old cached clients that have not reloaded still read `rooms` and the
   version-2 grove; they cannot see the new house until they reload.

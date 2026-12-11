@@ -20,7 +20,8 @@
  * MIGRATION (readHouse): an account without `house` gets one built from the
  * old fixed rooms (`rooms`, `unlockedRooms`): every room it unlocked or
  * furnished becomes a module with the same id and its furniture as it was.
- * The old fields are never written again and stay in the document as history.
+ * The old fields are never written again and stay in the document as history,
+ * so a room taken down later (removeModule) never comes back from them.
  */
 
 import { ROOMS } from '../houseCatalog';
@@ -383,6 +384,38 @@ export function canEnlarge(house, id) {
 export function enlargeModule(house, id) {
   if (!canEnlarge(house, id)) return null;
   return withModules(house, house.modules.map(m => (m.id === id ? { ...m, width: nextWidth(m.width) } : m)));
+}
+
+/**
+ * Why that room cannot be taken down, or null when it can:
+ *   'lastRoom'   the ground floor keeps at least one room;
+ *   'terraceAlone' a terrace needs a closed room on its floor;
+ *   'holdsFloor' the floor above stands on it (it would be wider than the
+ *                floor left below it, or a middle floor would be emptied).
+ * The top floor's only room can go: the floor goes with it.
+ */
+export function removeBlock(house, id) {
+  const m = moduleById(house, id);
+  if (!m) return 'lastRoom';
+  if (m.terrace) return null;
+  const floors = floorsOf(house);
+  const rest = floors[m.floor].filter(x => x.id !== id);
+  if (!rest.length) {
+    if (m.floor === 0) return 'lastRoom';
+    return m.floor === floors.length - 1 ? null : 'holdsFloor';
+  }
+  if (!rest.some(x => !x.terrace)) return m.floor === 0 ? 'lastRoom' : 'terraceAlone';
+  return floorFits(floors, m.floor, rest) ? null : 'holdsFloor';
+}
+
+/**
+ * Takes a room down. Its furniture goes back to the student's things (what is
+ * owned but placed nowhere: purchasedCounts minus placedCounts); nothing is
+ * refunded. Returns null when removeBlock forbids it.
+ */
+export function removeModule(house, id) {
+  if (removeBlock(house, id)) return null;
+  return withModules(house, house.modules.filter(m => m.id !== id));
 }
 
 /** Relabels a room (terraces keep their kind). */

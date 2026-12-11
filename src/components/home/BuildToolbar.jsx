@@ -3,15 +3,18 @@
  * --------------------------------------------------------------------------
  * Four tabs:
  *   - Rooms: the room tapped in the scene (its name, enlarge it one size,
- *     change its kind), or the "+" slot tapped (buy a new room there). With
+ *     change its kind, take it down), or the "+" slot tapped (buy a new room
+ *     there). With
  *     nothing tapped, one button per floor that has room for another room
  *     arms the same purchase as its "+" — easier than a small target on a
  *     phone, and reachable from the keyboard;
  *   - Floors: add a floor on top, add a terrace at the end of an upper floor;
  *   - Roof: its shape and its colour;
  *   - Facade: its material.
- * Every purchase is two-step ("Buy · price", then confirm). The slots
- * themselves are drawn in the scene by HomeView.
+ * Every purchase is two-step ("Buy · price", then confirm), and so is taking
+ * a room down (its furniture goes back to the student's things, nothing is
+ * refunded; when the house's rules forbid it, the reason is shown instead).
+ * The slots themselves are drawn in the scene by HomeView.
  *
  * Presentation only. Props:
  *   house, labels (id → name), coins
@@ -19,18 +22,19 @@
  *   slot              the "+" slot armed in the scene { type, floor } or null
  *   onPickSlot(slot), onCancelSlot()
  *   onAddRoom(floor), onAddFloor(), onAddTerrace(floor)
- *   onEnlarge(id), onKind(id, kind)
+ *   onEnlarge(id), onKind(id, kind), onRemove(id)
  *   onExterior(patch), onBuyExterior(group, id), onPreviewExterior(patch | null)
  */
 
 import { useState } from 'react';
-import { Check, X, Maximize2, Layers, Plus } from 'lucide-react';
+import { Check, X, Maximize2, Layers, Plus, Trash2 } from 'lucide-react';
 import { useTranslation } from '../../i18n';
 import {
   OPTION_GROUPS, KINDS,
 } from '../../lib/house/materials';
 import {
   ownsOption, moduleById, canEnlarge, nextWidth, canAddFloor, canAddModule, floorsOf, terraceFloors, MAX_FLOORS,
+  removeBlock,
 } from '../../lib/house/houseModel';
 import { HOUSE_PRICES, enlargePrice } from '../../lib/house/housePrices';
 import { CoinIcon } from '../GardenScene';
@@ -67,11 +71,42 @@ function BuyStep({ label, price, coins, onBuy, icon: Icon = Plus, armed: armedPr
   );
 }
 
+/**
+ * Taking a room down: first tap asks (and says what happens to its furniture),
+ * second tap removes. When the house's rules forbid it, says why instead.
+ */
+function RemoveStep({ house, id, name, onRemove }) {
+  const { t } = useTranslation();
+  const [armed, setArmed] = useState(false);
+  const block = removeBlock(house, id);
+  if (block) return <span className="hv-text">{t(`homeScene.removeBlock.${block}`)}</span>;
+  if (!armed) {
+    return (
+      <button type="button" className="hv-btn hv-btn-quiet" onClick={() => setArmed(true)}>
+        <Trash2 size={15} strokeWidth={2.4} aria-hidden="true" />
+        {t('homeScene.removeRoom')}
+      </button>
+    );
+  }
+  return (
+    <span className="hv-row hv-row-wrap" role="status">
+      <span className="hv-text hv-grow">{t('homeScene.removeAsk', { name })}</span>
+      <button type="button" className="hv-btn hv-btn-quiet" aria-label={t('common.cancel')} onClick={() => setArmed(false)}>
+        <X size={15} strokeWidth={2.4} aria-hidden="true" />
+      </button>
+      <button type="button" className="hv-btn hv-btn-danger" onClick={() => { setArmed(false); onRemove(); }}>
+        <Trash2 size={15} strokeWidth={2.4} aria-hidden="true" />
+        {t('homeScene.removeYes')}
+      </button>
+    </span>
+  );
+}
+
 const TABS = ['rooms', 'floors', 'roof', 'facade'];
 
 export default function BuildToolbar({
   house, labels, coins, selectedId, slot, onPickSlot, onCancelSlot,
-  onAddRoom, onAddFloor, onAddTerrace, onEnlarge, onKind,
+  onAddRoom, onAddFloor, onAddTerrace, onEnlarge, onKind, onRemove,
   onExterior, onBuyExterior, onPreviewExterior,
 }) {
   const { t } = useTranslation();
@@ -131,6 +166,10 @@ export default function BuildToolbar({
               ))}
             </div>
           )}
+          <div className="hv-row hv-row-wrap">
+            <RemoveStep key={selected.id} house={house} id={selected.id} name={labels[selected.id]}
+              onRemove={() => onRemove(selected.id)} />
+          </div>
         </>
       );
     } else {
