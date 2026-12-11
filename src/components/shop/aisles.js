@@ -4,17 +4,24 @@
  * Fast Refresh needs that split). Labels come from i18n: `shopCats.<id>`.
  */
 
-import { LayoutGrid, Armchair, WashingMachine, LampCeiling, CookingPot, Frame, Shapes, Leaf, Guitar } from 'lucide-react';
+import {
+  LayoutGrid, Armchair, Bath, WashingMachine, LampCeiling, CookingPot, Croissant, Grid2x2, Frame, Shapes, Leaf,
+  BrushCleaning, Guitar,
+} from 'lucide-react';
 
 export const AISLE_ICONS = {
   all: LayoutGrid,
   furniture: Armchair,
+  bath: Bath,
   appliances: WashingMachine,
   lighting: LampCeiling,
   kitchenware: CookingPot,
+  food: Croissant,
+  windows: Grid2x2,
   paintings: Frame,
   decor: Shapes,
   plants: Leaf,
+  household: BrushCleaning,
   hobbies: Guitar,
 };
 

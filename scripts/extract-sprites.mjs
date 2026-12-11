@@ -12,12 +12,13 @@
  *      cabinet, a haze of speckles: nothing the object is made of);
  *   3. crops each cell's blobs tight, plus a small transparent margin, keeping
  *      only those blobs (a neighbour's glow never leaks into the crop);
- *   4. writes `<outDir>/<name>.png` — never upscaled, never resampled.
+ *   4. with --glaze, puts pale glass in the panes of a window (see glaze);
+ *   5. writes `<outDir>/<name>.png` — never upscaled, never resampled.
  *
  * Usage (no dependency: Node's own zlib reads and writes the PNGs):
  *   node scripts/extract-sprites.mjs <sheet.png> <outDir> --grid 5x3 \
  *     --names a,b,c,...   (row by row, left to right; "-" skips a cell)
- *     [--margin 6] [--alpha 1] [--min-area 40] [--min-mean 0] [--dry]
+ *     [--margin 6] [--alpha 1] [--min-area 40] [--min-mean 0] [--glaze] [--dry]
  * --dry prints what would be written (boxes, sizes, each part's area and
  * mean alpha) and writes nothing.
  *
@@ -42,6 +43,34 @@
  *   laundry     laveLingeCreme,laveLingeSauge,colonneLavageTerracotta,colonneLavageMarine,evierTimbre,meubleEvierSauge,armoirePersiennes,vaisselierTerracotta,meubleLinge,ilotMarine,-,-,-,-,-,etagerePaniers
  *   kitchenware corbeilleFruits,-,verres,theiereTerracotta,tasse,potUstensiles,huileVinaigre,moulins,passoire,pileAssiettes,-,mortier,bocalPates,cafetiere,panierPain,saladiers
  *   wall        horlogeBois,horlogeRomaine,horlogeArche,horlogeSauge,cadreFamille,cadrePlage,cadreDouble,cadreOvale,-,-,-,-,rideauxEmbrasses,rideauxRoses,storeBateau,rideauxSauge
+ *
+ * Batch 03 (seventeen 4x4 sheets, assets-src/deco-batch-03-<sheet>.png), cut
+ * like batch 02; the windows sheet adds --glaze (glass in the panes, so the
+ * wallpaper does not show through). Skipped cells ("-"): seen from above or
+ * in three-quarter view (bay window, bathroom scale, towel rack, laundry
+ * cabinet, trolley, sushi board, the four remote controls, the four
+ * doormats, power strip, ironing board), or too close to an item already in
+ * the shop (tall metal shelving, a second monstera, a second string of
+ * pearls, smart speaker, guitar, watering can, desk lamp, laundry baskets,
+ * a third radio, an upright vacuum, and the clock, ring sculpture and
+ * bookends drawn twice).
+ *   beds        litChene,litBarreaux,litTerracotta,litBaldaquin,litVelours,litRotin,litBouclette,litMetal,canapeMoutarde,canapeBleu,canapeGris,canapeBouclette,canapeCognac,canapeRouille,canapeVert,canapeRose
+ *   bath        vasqueCannelee,vasqueVerte,vasqueDouble,vasqueConsole,baignoireIlot,baignoireTerracotta,baignoirePattes,baignoireNoire,armoireRotin,etagereArche,-,echelleServiettes,miroirArche,-,bancBois,-
+ *   windows     fenetreNoire,fenetreCintree,oeilDeBoeuf,fenetreFixe,-,porteFenetre,fenetreBandeau,fenetreAtelier,fenetreGuillotine,fenetreOctogone,demiLune,fenetreCoulissante,fenetreSauge,fenetreEtroite,fenetreAsymetrique,fenetreGothique
+ *   vintage     telephoneCadran,radioVintage,vasePalme,horlogePoser,bouilloireSifflet,balanceCuisine,cafetierePiston,-,tourneDisqueValise,ventilateurVintage,-,portemanteauCourbe,machineACoudreSauge,barometre,globeTerrestre,-
+ *   decor       vaseOndule,tableauAbstrait,corbeilleMurale,sculptureNoeud,miroirGalet,chandelierTrois,coupeCannelee,tentureMurale,-,horlogeTerrazzo,lanterneBougie,serreLivresArche,porteEncens,clocheFleurs,mobileLaiton,brocOcre
+ *   paintings   tableauFeuillage,tableauGeometrique,tableauDunes,tableauVisage,tableauNatureMorte,tableauArcades,tableauFeuilles,tableauEucalyptus,tableauMer,tableauArcs,tableauLunes,tableauHirondelles,tableauFauteuil,tableauMontagnes,toileAbstraite,tableauBouquet
+ *   plants      monsteraPied,sansevieria,fougereNid,ficusLyrata,pileaPied,calathea,zamioculcas,collierPerles,strelitzia,caoutchouc,palmierPanier,monsteraTuteur,spathiphyllum,aloeVera,begoniaMaculata,arbreJade
+ *   hanging     perlesSuspendues,pothosMacrame,coeursSuspendus,queueDane,plantAraignee,lierreSuspendu,misereSuspendue,-,philodendronSuspendu,fougereSuspendue,cactusSuspendu,hoyaSuspendu,pothosSatin,peperomiaSuspendu,rhipsalisSuspendu,nepenthesSuspendu
+ *   toiletries  gobeletBrosses,distributeurSavon,porteSavon,derouleurPapier,-,brosseWC,boiteCannelee,anneauServiette,-,secheCheveux,miroirGrossissant,serviettesRoulees,flaconsDouche,-,plateauBain,poubellePedale
+ *   food        burger,ramen,fraisier,pizza,salade,-,pancakes,pouletRoti,pates,tartineAvocat,tacos,veloute,viennoiseries,brochettes,saumon,bolFruits
+ *   lamps       lampadaireArc,lampadaireTrepied,lampadaireLed,lampadaireSpots,lampadaireGlobes,lampeBureauSauge,lampadairePlisse,lampadaireRotin,lampeTerracotta,lampeGlobeLaiton,lampeChevet,lampeChampignon,lampeArticulee,lampeVerre,lampeArche,lampeCage
+ *   living      televiseur,radioCompacte,platine,barreSon,bacVinyles,diffuseurTerracotta,-,-,pileCoussins,plaidSangle,-,porteRevues,dessousVerre,-,bougieAllumettes,porteTelecommandes
+ *   cosy        -,-,-,-,bougiePilier,bougiePot,bougeoir,bougieTroisMeches,coussinMoutarde,coussinNoeud,coussinSauge,coussinFrange,plaidTricot,plaidTerracotta,plaidRoule,plaidMoutarde
+ *   entry       porteClesEtagere,porteClesCourrier,porteClesAnneau,porteClesPoche,-,-,-,-,porteParapluieNoir,porteParapluieCreme,porteParapluieLaiton,parapluieNoir,pateresBois,pateresLaiton,pateresTrio,organiseurEntree
+ *   bedroom     reveilSauge,reveilDigital,reveilTerracotta,reveilNoir,porteBijouxT,coffretBijoux,porteBijouxArche,boiteBijouxRose,cintreBois,cintreVelours,cintreFil,housseVetement,malleBois,malleOsier,boitesEmpilees,boiteRangement
+ *   study       livresSerreLivres,pileLivres,porteRevuesBois,planning,potCrayons,organiseurBureau,-,carnet,supportCasque,manette,jeuxSociete,-,chevalet,potPinceaux,instantane,coffretBois
+ *   household   balai,serpilliere,seauZinc,pelleBalayette,-,etendoir,etendoirChaussettes,boitePinces,escabeauBois,caisseOutils,marchepied,aspirateurBalai,-,boiteBambou,pateresMenage,-
  *
  * Why Node and not Python / Pillow: Node is already the project's toolchain,
  * so anyone who can build the app can run this, with nothing to install.
@@ -206,8 +235,58 @@ function blobs({ width, height, rgba }, minAlpha) {
   return { labels, found };
 }
 
+// ── Glass for windows ───────────────────────────────────────────────────────
+
+/** Pale sky at the top of a pane, paler at the bottom, and the sheen's lift. */
+const GLASS_TOP = [188, 214, 228], GLASS_BOTTOM = [226, 237, 240], SHEEN = 22, GLASS_ALPHA = 0.94;
+
+/**
+ * Puts glass in a window's panes, in place: a pane is a transparent area of
+ * the crop that the outside cannot reach (a hole in the frame). It gets a soft
+ * sky gradient with diagonal sheens, laid UNDER the frame's anti-aliased
+ * edges, so the room's wallpaper no longer shows through the window. The
+ * frame's outer edge is left as it is.
+ */
+function glaze(rgba, w, h) {
+  const OPEN = 128; // under this alpha, a pixel lets the outside through
+  const outside = new Uint8Array(w * h);
+  const stack = [];
+  for (let x = 0; x < w; x++) stack.push(x, (h - 1) * w + x);
+  for (let y = 0; y < h; y++) stack.push(y * w, y * w + w - 1);
+  while (stack.length) { // 4-connected, so a pane does not leak out by a corner
+    const i = stack.pop();
+    if (outside[i] || rgba[i * 4 + 3] >= OPEN) continue;
+    outside[i] = 1;
+    const x = i % w;
+    if (x > 0) stack.push(i - 1);
+    if (x < w - 1) stack.push(i + 1);
+    if (i >= w) stack.push(i - w);
+    if (i < w * (h - 1)) stack.push(i + w);
+  }
+  const pane = i => !outside[i] && rgba[i * 4 + 3] < OPEN;
+  let filled = 0;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x, a = rgba[i * 4 + 3] / 255;
+      if (a === 1 || outside[i]) continue;
+      const touches = pane(i) || (x > 0 && pane(i - 1)) || (x < w - 1 && pane(i + 1))
+        || (y > 0 && pane(i - w)) || (y < h - 1 && pane(i + w));
+      if (!touches) continue;
+      const t = y / Math.max(1, h - 1);
+      const lift = (x + y * 0.7) % 90 < 14 ? SHEEN : 0;
+      for (let c = 0; c < 3; c++) {
+        const glass = Math.min(255, GLASS_TOP[c] + (GLASS_BOTTOM[c] - GLASS_TOP[c]) * t + lift);
+        rgba[i * 4 + c] = Math.round(rgba[i * 4 + c] * a + glass * (1 - a));
+      }
+      rgba[i * 4 + 3] = Math.round(255 * (a + (1 - a) * GLASS_ALPHA));
+      filled++;
+    }
+  }
+  return filled;
+}
+
 function parseArgs(argv) {
-  const opts = { margin: 6, alpha: 1, minArea: 40, minMean: 0, dry: false, positional: [] };
+  const opts = { margin: 6, alpha: 1, minArea: 40, minMean: 0, dry: false, glaze: false, positional: [] };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--grid') { const [c, r] = argv[++i].split('x').map(Number); opts.cols = c; opts.rows = r; }
@@ -217,11 +296,12 @@ function parseArgs(argv) {
     else if (a === '--min-area') opts.minArea = Number(argv[++i]);
     else if (a === '--min-mean') opts.minMean = Number(argv[++i]);
     else if (a === '--dry') opts.dry = true;
+    else if (a === '--glaze') opts.glaze = true;
     else opts.positional.push(a);
   }
   const [sheet, outDir] = opts.positional;
   if (!sheet || !outDir || !opts.cols || !opts.names) {
-    throw new Error('usage: extract-sprites.mjs <sheet.png> <outDir> --grid CxR --names a,b,... [--margin 6] [--alpha 1] [--min-area 40] [--min-mean 0] [--dry]');
+    throw new Error('usage: extract-sprites.mjs <sheet.png> <outDir> --grid CxR --names a,b,... [--margin 6] [--alpha 1] [--min-area 40] [--min-mean 0] [--glaze] [--dry]');
   }
   if (opts.names.length !== opts.cols * opts.rows) {
     throw new Error(`${opts.names.length} names for a ${opts.cols}x${opts.rows} grid`);
@@ -267,9 +347,10 @@ function main() {
         out.set(rgba.subarray(i * 4, i * 4 + 4), (y * w + x) * 4);
       }
     }
+    const glazed = opts.glaze ? `, ${glaze(out, w, h)}px of glass` : '';
     const file = join(opts.outDir, `${name}.png`);
     const detail = opts.dry ? ` [${parts.map(b => `${b.area}px@${Math.round(b.weight / b.area)}`).join(' ')}]` : ` -> ${file}`;
-    console.log(`  ${name}: ${parts.length} part(s), box ${x0},${y0} ${w}x${h}${detail}`);
+    console.log(`  ${name}: ${parts.length} part(s), box ${x0},${y0} ${w}x${h}${glazed}${detail}`);
     if (!opts.dry) writePng(file, { width: w, height: h, rgba: out });
   });
 }

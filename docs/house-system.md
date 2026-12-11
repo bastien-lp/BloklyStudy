@@ -271,9 +271,9 @@ Sizes use container units (`cqw`), so the same component draws the room in
 the world and in the shop's preview. Garden objects follow the same rules:
 one size, kept inside the garden plot (`gardenItemSpot`).
 
-**The catalogue** (`houseCatalog.js`). Each item has an aisle (`cat`:
-furniture, appliances, lighting, kitchenware, paintings, decor, plants,
-hobbies), a placement (`type`: `sol` floor, `mur` wall, `surface` on a piece
+**The catalogue** (`houseCatalog.js`, 335 items in three deliveries). Each
+item has an aisle (`cat`: furniture, bath, appliances, lighting, kitchenware,
+food, windows, paintings, decor, plants, household, hobbies), a placement (`type`: `sol` floor, `mur` wall, `surface` on a piece
 of furniture, `plafond` hung from the ceiling, which starts at the top of the
 room and glows from its shade), `h`, a price, the rooms it suits and its
 delivery `batch` (`NEW_BATCH` gets the "new" badge). Items with the same
@@ -281,7 +281,12 @@ delivery `batch` (`NEW_BATCH` gets the "new" badge). Items with the same
 and its sheet lets the student switch colour (each colour is still its own
 item, owned and priced on its own). The pictures are cut from generated
 sprite sheets with `scripts/extract-sprites.mjs`; objects drawn at an angle
-(not front-on) and near-duplicates were left out.
+(not front-on) and near-duplicates were left out, and a new drawing of an
+object already sold in another colour joins it as a colour (desk lamp, oil
+diffuser, sewing machine, umbrella). Windows are wall items like a frame:
+their panes are filled with pale glass when cut (`--glaze`), so the
+wallpaper does not show through; the glass does not change at night. Food is
+drawn a little from above, as plates and bowls are everywhere in the shop.
 
 **Retired furniture.** The first set of pictures (48 ids, listed with their
 base price in `RETIRED_PRICES`) was withdrawn. They are no longer sold and no
