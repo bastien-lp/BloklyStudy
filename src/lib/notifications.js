@@ -28,6 +28,11 @@
  * it on this device (showTimerEndNotice) and drops the item; the service
  * worker makes a push arriving anyway replace that notice silently.
  *
+ * ANNOUNCEMENTS: an administrator can send one message to everyone with a
+ * registered device (the developer console, DevPanel → Config:
+ * broadcastReach / sendBroadcast); the worker queues it and sends it in
+ * batches within a few minutes.
+ *
  * A browser never lets a site turn notifications on by itself: the student
  * has to accept once per browser. `ensurePushSubscription` registers the
  * device silently when that permission is already granted; otherwise the app
@@ -129,6 +134,14 @@ export function notifyUser(user, { kind, toUid, messageId }) {
 
 export const saveNotificationPrefs = (user, prefs, lang) => api(user, 'PUT', '/notifications/prefs', { prefs, lang });
 export const sendTestNotification = (user, title, body) => api(user, 'POST', '/notifications/test', { title, body });
+
+/** Administrators: how many people and devices an announcement reaches, and how many of the last one are still queued. */
+export const broadcastReach = user => api(user, 'GET', '/notify/broadcast');
+/**
+ * Administrators: sends one push to every person with a registered device.
+ * The worker queues it and sends it within a few minutes (POST /notify/broadcast).
+ */
+export const sendBroadcast = (user, title, body) => api(user, 'POST', '/notify/broadcast', { title, body });
 
 /**
  * Fire-and-forget: tell the other members of a group about an action (they

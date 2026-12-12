@@ -12,6 +12,17 @@
  *                                     { groupId, kind: 'message', messageId }
  *   POST   /notify/user              { kind: 'dm', toUid, messageId } | { kind: 'friendRequest', toUid }
  *   PUT    /notifications/mute       { type: 'groups'|'users', id, muted, lang }  → { muted }
+ *   GET    /notify/broadcast         (administrators) → { users, devices, pending }
+ *   POST   /notify/broadcast         (administrators) { title?, body } → { queued, devices }
+ *
+ * ANNOUNCEMENTS (/notify/broadcast, 2026-12-12): an administrator
+ * (`ADMIN_UIDS`) sends one message to every person with a registered
+ * device. The route only queues it — one `scheduled_notifications` row
+ * (kind 'broadcast') per person, in one statement, refused while an earlier
+ * announcement is still queued — and the cron sends at most BROADCAST_BATCH
+ * of them a minute, beside the reminders, so no run goes past the push
+ * services' fan-out. A person's own schedule (PUT /notifications/schedule)
+ * never removes them.
  *
  * SOCIAL notifications (every group message, every private message, every
  * friend request) are ON BY DEFAULT: a member with a registered device gets
@@ -40,7 +51,7 @@
  * SCHEDULE_HORIZON_DAYS, GROUP_NOTIFY_PER_DAY group notifications sent per user.
  */
 
-import { fail, ok } from './docs.js';
+import { fail, ok, isAdmin } from './docs.js';
 import { sendPush } from './webpush.js';
 
 const MAX_SUBSCRIPTIONS = 10;
@@ -56,6 +67,11 @@ const NOTIFY_SENT_KEEP_MS = 2 * 86_400_000;
 const LATE_SKIP_MS = 6 * 3_600_000;        // a reminder this late is not sent any more
 const TIMER_LATE_SKIP_MS = 30 * 60_000;    // nor the end of a focus timer this late
 const TIMER_TTL_SEC = 15 * 60;             // the push service keeps a timer end this long
+/** The kind of an administrators' announcement in scheduled_notifications. */
+const BROADCAST = 'broadcast';
+const BROADCAST_BATCH = 40;                     // people reached per cron run
+const BROADCAST_LATE_SKIP_MS = 24 * 3_600_000;  // an announcement this late is not sent any more
+const BROADCAST_TTL_SEC = 24 * 3600;            // the push service keeps it this long
 const LANGS = new Set(['fr', 'en', 'es', 'de']);
 const TABS = new Set(['planning', 'study', 'syntheses', 'repetition', 'flashcards', 'stats', 'groups', 'exams', 'todo', 'journal', 'profile']);
 
@@ -69,6 +85,8 @@ export const notificationRoutes = [
   ['POST', /^\/notify\/group$/, notifyGroup],
   ['POST', /^\/notify\/user$/, notifyUser],
   ['PUT', /^\/notifications\/mute$/, putMute],
+  ['GET', /^\/notify\/broadcast$/, getBroadcast],
+  ['POST', /^\/notify\/broadcast$/, postBroadcast],
 ];
 
 // ── Helpers ──
@@ -205,7 +223,8 @@ async function putSchedule({ request, env, uid }) {
   const items = data.items
     .map(it => ({
       sendAt: Math.round(Number(it?.sendAt)),
-      kind: text(it?.kind, 20) || 'reminder',
+      // an announcement is the administrators' only (POST /notify/broadcast)
+      kind: (text(it?.kind, 20) || 'reminder').replace(/^broadcast$/, 'reminder'),
       title: text(it?.title, 80),
       body: text(it?.body, 240),
       tab: cleanTab(it?.tab),
@@ -214,9 +233,9 @@ async function putSchedule({ request, env, uid }) {
     .filter(it => it.sendAt > now && it.sendAt < horizon && it.title)
     .slice(0, MAX_SCHEDULED);
 
-  // Replace everything not sent yet, atomically.
+  // Replace everything not sent yet, atomically (an announcement stays queued).
   await env.DB.batch([
-    env.DB.prepare('DELETE FROM scheduled_notifications WHERE uid = ?').bind(uid),
+    env.DB.prepare('DELETE FROM scheduled_notifications WHERE uid = ? AND kind != ?').bind(uid, BROADCAST),
     ...items.map(it => env.DB.prepare(
       'INSERT INTO scheduled_notifications (uid, send_at, kind, title, body, url, tag) VALUES (?, ?, ?, ?, ?, ?, ?)'
     ).bind(uid, it.sendAt, it.kind, it.title, it.body, it.tab, it.tag)),
@@ -231,6 +250,46 @@ async function sendTest({ request, env, uid }) {
     title: text(data?.title, 80) || 'Blokly', body: text(data?.body, 240), tab: 'profile', tag: 'test',
   }, { ttl: 300, urgency: 'high' });
   return delivered ? ok({ delivered }) : fail('no_device', 404);
+}
+
+// ── Announcements (administrators) ──
+
+/** How many people (and devices) an announcement reaches, and how many of the last one are still queued. */
+async function broadcastReach(env) {
+  const reach = await env.DB.prepare('SELECT COUNT(DISTINCT uid) AS users, COUNT(*) AS devices FROM push_subscriptions').first();
+  const queued = await env.DB.prepare('SELECT COUNT(*) AS n FROM scheduled_notifications WHERE kind = ?').bind(BROADCAST).first();
+  return { users: reach?.users || 0, devices: reach?.devices || 0, pending: queued?.n || 0 };
+}
+
+async function getBroadcast({ env, uid }) {
+  if (!available(env)) return fail('push_unavailable', 503);
+  if (!isAdmin(env, uid)) return fail('forbidden', 403);
+  return ok(await broadcastReach(env));
+}
+
+/**
+ * Queues one announcement per person with a device. One statement, which
+ * inserts nothing while an earlier announcement is still queued, so a double
+ * tap never sends it twice.
+ */
+async function postBroadcast({ request, env, uid }) {
+  if (!available(env)) return fail('push_unavailable', 503);
+  if (!isAdmin(env, uid)) return fail('forbidden', 403);
+  const data = await readJson(request);
+  const title = text(data?.title, 80) || 'Blokly Study';
+  const body = text(data?.body, 240);
+  if (!body) return fail('bad_request', 400);
+
+  const now = Date.now();
+  const res = await env.DB.prepare(
+    `INSERT INTO scheduled_notifications (uid, send_at, kind, title, body, url, tag)
+     SELECT DISTINCT uid, ?, ?, ?, ?, '', ? FROM push_subscriptions
+      WHERE NOT EXISTS (SELECT 1 FROM scheduled_notifications WHERE kind = ?)`
+  ).bind(now, BROADCAST, title, body, `broadcast-${now}`, BROADCAST).run();
+  const queued = res.meta?.changes ?? 0;
+  const reach = await broadcastReach(env);
+  if (!queued && reach.users > 0) return fail('broadcast_pending', 409, { pending: reach.pending });
+  return ok({ queued, devices: reach.devices }, 201);
 }
 
 // ── Group activity ──
@@ -438,9 +497,14 @@ export async function runScheduled(env) {
   // Forget announced social events once they are too old to be re-announced anyway.
   await env.DB.prepare('DELETE FROM notify_sent WHERE at < ?').bind(now - NOTIFY_SENT_KEEP_MS).run().catch(() => {});
 
-  const { results } = await env.DB.prepare(
-    `SELECT * FROM scheduled_notifications WHERE send_at <= ? ORDER BY send_at ASC LIMIT ${CRON_BATCH}`
-  ).bind(now).all();
+  const { results: due } = await env.DB.prepare(
+    `SELECT * FROM scheduled_notifications WHERE send_at <= ? AND kind != ? ORDER BY send_at ASC LIMIT ${CRON_BATCH}`
+  ).bind(now, BROADCAST).all();
+  // The administrators' announcement goes out a batch at a time (see the header).
+  const { results: news } = await env.DB.prepare(
+    `SELECT * FROM scheduled_notifications WHERE send_at <= ? AND kind = ? ORDER BY id ASC LIMIT ${BROADCAST_BATCH}`
+  ).bind(now, BROADCAST).all();
+  const results = [...due, ...news];
   if (!results.length) return { sent: 0 };
 
   // Remove them first: a reminder is sent at most once, even if a push fails.
@@ -449,9 +513,11 @@ export async function runScheduled(env) {
   for (const r of results) {
     // Too late to be useful (e.g. the worker was down for hours): skip.
     const timer = r.kind === 'timer';
-    if (now - r.send_at > (timer ? TIMER_LATE_SKIP_MS : LATE_SKIP_MS)) continue;
+    const broadcast = r.kind === BROADCAST;
+    const lateMs = timer ? TIMER_LATE_SKIP_MS : broadcast ? BROADCAST_LATE_SKIP_MS : LATE_SKIP_MS;
+    if (now - r.send_at > lateMs) continue;
     sent += await pushToUser(env, r.uid, { title: r.title, body: r.body, tab: r.url, tag: r.tag || r.kind, kind: r.kind },
-      timer ? { ttl: TIMER_TTL_SEC, urgency: 'high' } : { ttl: 6 * 3600 });
+      timer ? { ttl: TIMER_TTL_SEC, urgency: 'high' } : broadcast ? { ttl: BROADCAST_TTL_SEC } : { ttl: 6 * 3600 });
   }
   return { sent };
 }

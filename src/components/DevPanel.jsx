@@ -13,8 +13,11 @@
  *               of that document it writes)
  *   - Groups  : inspect groups, and delete one with its messages
  *   - Themes  : unlock every theme for the current session (local only)
- *   - Config  : the announcement banner, the maintenance switch, and which
- *               features of the app are open
+ *   - Config  : the announcement banner, the maintenance switch, which
+ *               features of the app are open, and a push notification sent
+ *               to everyone with a registered device (through the worker:
+ *               lib/notifications.js sendBroadcast; tested on my own
+ *               devices first, sent after typing a confirmation word)
  *
  * Two deliberate choices:
  *   - Text stays in French and is NOT routed through i18n. This console is
@@ -37,7 +40,7 @@ import {
 import {
   BarChart3, Users as UsersIcon, MessageSquare, Palette, Settings, Radio,
   RefreshCw, Search, Copy, Trash2, Save, X, AlertTriangle, Megaphone, Wrench, ToggleRight,
-  Send,
+  Send, BellRing,
 } from 'lucide-react';
 import { auth, db } from '../firebase/config';
 import { THEMES, FONTS } from '../themes/themes';
@@ -46,6 +49,7 @@ import { levelFromXp } from '../data/levels';
 import { hasHarvester } from '../lib/bambooGarden';
 import { reportSaveError, notify } from '../lib/notify';
 import { sendPrivateMessage } from '../lib/privateMessages';
+import { broadcastReach, sendBroadcast, sendTestNotification } from '../lib/notifications';
 import { useTranslation } from '../i18n';
 import { FEATURES, FEATURE_IDS, readFeatures, isEnabled } from '../lib/features';
 import { DEV, fmt, inputStyle } from '../lib/devConsole';
@@ -71,7 +75,7 @@ function memberCount(g) {
  * Irreversible action guard. The operator must type the exact confirmation
  * word before the button arms — a single mis-click cannot destroy anything.
  */
-function DangerZone({ title, description, confirmWord, actionLabel, onConfirm, busy }) {
+function DangerZone({ title, description, confirmWord, actionLabel, onConfirm, busy, disabled = false, icon = Trash2 }) {
   const [typed, setTyped] = useState('');
   const armed = typed.trim() === confirmWord;
 
@@ -93,7 +97,7 @@ function DangerZone({ title, description, confirmWord, actionLabel, onConfirm, b
       <div style={{ display: 'flex', gap: 6 }}>
         <input value={typed} onChange={e => setTyped(e.target.value)}
           placeholder={confirmWord} style={{ ...inputStyle, flex: 1, minWidth: 0 }} />
-        <ToolButton icon={Trash2} tone="var(--danger)" disabled={!armed || busy}
+        <ToolButton icon={icon} tone="var(--danger)" disabled={!armed || busy || disabled}
           onClick={() => { onConfirm(); setTyped(''); }}>
           {busy ? '…' : actionLabel}
         </ToolButton>
@@ -1001,6 +1005,119 @@ function TabConfig() {
         tone={saved ? '#27AE60' : 'var(--accent)'}>
         {saving ? 'Enregistrement…' : saved ? 'Enregistré' : 'Appliquer'}
       </ToolButton>
+
+      <BroadcastCard card={card} />
+    </div>
+  );
+}
+
+/** What a refusal of the worker means, for the operator. */
+function broadcastError(e) {
+  switch (e?.code) {
+    case 'forbidden': return "Refusé : ce compte n'est pas dans ADMIN_UIDS du worker.";
+    case 'broadcast_pending': return 'Une annonce précédente part encore. Réessaie dans quelques minutes.';
+    case 'push_unavailable': return "Les notifications push ne sont pas configurées sur le worker.";
+    case 'not_found': return "Le worker en ligne ne connaît pas encore cet envoi : déploie-le (dossier worker, npm run deploy).";
+    case 'no_device': return 'Aucun appareil enregistré sur ton compte : active les notifications dans ton profil.';
+    case 'bad_request': return 'Le message est vide.';
+    default: return "Échec de l'envoi (réseau, ou worker injoignable).";
+  }
+}
+
+/**
+ * A push notification to everyone with a registered device. The worker
+ * queues one per person and sends them within a few minutes, app closed
+ * included; only one announcement can be on its way at a time. "Test" sends
+ * the same text to my own devices; sending to everyone needs the
+ * confirmation word, as it cannot be taken back.
+ */
+function BroadcastCard({ card }) {
+  const [title, setTitle] = useState('');
+  const [body, setBody] = useState('');
+  const [reach, setReach] = useState(null);       // { users, devices, pending } once read
+  const [reachError, setReachError] = useState('');
+  const [busy, setBusy] = useState('');           // '' | 'test' | 'send'
+  const [result, setResult] = useState(null);     // { ok, text }
+
+  // Who it reaches: read on mount and after a send (state set in the promise only).
+  const loadReach = useCallback(() => {
+    const user = auth.currentUser;
+    if (!user) return;
+    broadcastReach(user)
+      .then(r => { setReach(r); setReachError(''); })
+      .catch(e => setReachError(broadcastError(e)));
+  }, []);
+  useEffect(() => { loadReach(); }, [loadReach]);
+
+  const ready = body.trim().length > 0;
+
+  async function test() {
+    if (!ready || busy) return;
+    setBusy('test');
+    setResult(null);
+    try {
+      const r = await sendTestNotification(auth.currentUser, title.trim() || 'Blokly Study', body.trim());
+      setResult({ ok: true, text: `Envoyée sur ${fmt(r.delivered)} de tes appareils.` });
+    } catch (e) { setResult({ ok: false, text: broadcastError(e) }); }
+    setBusy('');
+  }
+
+  async function sendAll() {
+    if (!ready || busy) return;
+    setBusy('send');
+    setResult(null);
+    try {
+      const r = await sendBroadcast(auth.currentUser, title.trim(), body.trim());
+      setResult({ ok: true, text: `Envoi lancé : ${fmt(r.queued)} personne(s), ${fmt(r.devices)} appareil(s). Tout part dans les prochaines minutes.` });
+      setTitle('');
+      setBody('');
+      loadReach();
+    } catch (e) { setResult({ ok: false, text: broadcastError(e) }); }
+    setBusy('');
+  }
+
+  return (
+    <div style={card}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+        <BellRing size={14} strokeWidth={2.2} style={{ color: 'var(--accent)' }} />
+        <span style={{ fontSize: '.82rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+          Notification push à tous
+        </span>
+        {reach && <Chip>{fmt(reach.users)} personne{reach.users > 1 ? 's' : ''}</Chip>}
+      </div>
+      <div style={{ fontSize: '.7rem', color: 'var(--text-muted)', lineHeight: 1.5 }}>
+        Envoie un message sur le téléphone ou l'ordinateur de tous ceux qui ont accepté les
+        notifications{reach ? ` (${fmt(reach.users)} personnes, ${fmt(reach.devices)} appareils)` : ''}.
+        Il arrive dans les minutes qui suivent, même app fermée, et ouvre Blokly au toucher.
+        Teste-le d'abord sur tes appareils.
+      </div>
+      {reachError && <div style={{ fontSize: '.68rem', color: 'var(--danger)', lineHeight: 1.5 }}>{reachError}</div>}
+      {reach?.pending > 0 && (
+        <div style={{ fontSize: '.68rem', color: 'var(--text-muted)' }}>
+          Une annonce part encore : {fmt(reach.pending)} restante{reach.pending > 1 ? 's' : ''}.
+        </div>
+      )}
+      <input value={title} onChange={e => setTitle(e.target.value)} maxLength={80}
+        placeholder="Titre (facultatif, sinon « Blokly Study »)" aria-label="Titre de la notification"
+        style={{ ...inputStyle, width: '100%' }} />
+      <textarea value={body} onChange={e => setBody(e.target.value)} rows={3} maxLength={240}
+        placeholder="ex : La maison fait peau neuve ! Viens la découvrir." aria-label="Message de la notification"
+        style={{ ...inputStyle, width: '100%', resize: 'vertical' }} />
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+        <span style={{ fontSize: '.64rem', color: 'var(--text-muted)' }}>{body.length}/240</span>
+        <ToolButton icon={Send} onClick={test} disabled={!ready || !!busy}>
+          {busy === 'test' ? 'Envoi…' : 'Tester sur mes appareils'}
+        </ToolButton>
+      </div>
+      <DangerZone title="Envoyer à tout le monde" icon={BellRing}
+        description="Impossible à annuler une fois lancé. Une seule annonce peut partir à la fois."
+        confirmWord="ENVOYER" actionLabel={reach ? `Envoyer à ${fmt(reach.users)}` : 'Envoyer'}
+        onConfirm={sendAll} busy={busy === 'send'} disabled={!ready || !!busy} />
+      {result && (
+        <div role="status" style={{ fontSize: '.7rem', lineHeight: 1.5, color: result.ok ? '#27AE60' : 'var(--danger)' }}>
+          {result.text}
+        </div>
+      )}
     </div>
   );
 }

@@ -11,6 +11,7 @@ Firebase Cloud Functions (Spark plan):
 | `GET /ai/quota` | Today's remaining AI generations | KV |
 | `/docs…`, `/groups/:id/docs` | Synthesis documents, shared with groups | R2 (files), D1 (metadata + accounting), KV (daily upload cap) |
 | `/library…`, `/docs/:id/library` | Public synthesis library (search across schools) | D1 (entries + FTS5 search index) |
+| `/push…`, `/notifications…`, `/notify…` | Push notifications: devices, preferences, reminders, group and private activity, and the administrators' announcement to everyone (`/notify/broadcast`, sent by the cron in batches; see the header of `src/notifications.js`) | D1, cron trigger |
 
 Both routes require a Firebase ID token; the uid always comes from the
 verified token.
