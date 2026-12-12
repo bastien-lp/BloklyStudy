@@ -96,6 +96,17 @@
   }
 }
 
+/* A pin hanging under its point instead of centred on it (the bamboo's pill,
+   under its foot), whatever the zoom. */
+.hs-pin-below > * {
+  transform: scale(var(--inv-k, 1)) translate(-50%, 0);
+}
+@media (max-width: 520px) {
+  .hs-pin-end.hs-pin-below > * {
+    transform: scale(var(--inv-k, 1)) translate(calc(-100% + 22px), 0);
+  }
+}
+
 /* The zoom buttons of the whole-house view (a phone pinches instead). */
 .hs-zoom {
   position: absolute;

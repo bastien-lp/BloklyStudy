@@ -420,6 +420,9 @@ const fr = {
     maintenanceAdmin: 'Maintenance active — tu la vois parce que tu es administrateur.',
     announceLabel: 'Annonce',
     announceDismiss: 'Masquer l’annonce',
+    announceAsk: 'Ne plus afficher ce message ?',
+    announceNever: 'Ne plus afficher',
+    announceLater: 'Masquer pour cette fois',
   },
 
   game: {
@@ -2377,8 +2380,8 @@ const fr = {
     gardenEmpty: 'Le jardin attend ses premiers objets : tout ce que tu achètes à la Bamboutique peut aller dehors',
     refundTitle: 'Objets retirés remboursés',
     refundText: 'Des objets que tu avais achetés ne sont plus en boutique : ils t\'ont été remboursés au prix payé, +{coins}',
-    lookRefundTitle: 'Sols retirés remboursés',
-    lookRefundText: 'Des sols que tu avais achetés (gravier, prairie) ne sont plus proposés : ils t\'ont été remboursés au prix payé, +{coins}',
+    lookRefundTitle: 'Options du jardin remboursées',
+    lookRefundText: 'Des options du jardin que tu avais achetées ont été retirées ou sont devenues gratuites : elles t\'ont été remboursées au prix payé, +{coins}',
   },
   house: {
     visit: "Visiter sa maison",
@@ -4225,6 +4228,9 @@ const en = {
     maintenanceAdmin: 'Maintenance is on — you can see this because you are an administrator.',
     announceLabel: 'Announcement',
     announceDismiss: 'Hide the announcement',
+    announceAsk: 'Stop showing this message?',
+    announceNever: 'Don\'t show again',
+    announceLater: 'Hide for now',
   },
 
   game: {
@@ -6180,8 +6186,8 @@ const en = {
     gardenEmpty: 'The garden is waiting for its first things: everything you buy at the Bamboutique can go outdoors',
     refundTitle: 'Retired objects refunded',
     refundText: 'Some objects you had bought are no longer in the shop: they have been refunded at the price you paid, +{coins}',
-    lookRefundTitle: 'Retired grounds refunded',
-    lookRefundText: 'Some grounds you had bought (gravel, meadow) are no longer offered: they have been refunded at the price you paid, +{coins}',
+    lookRefundTitle: 'Garden options refunded',
+    lookRefundText: 'Some garden options you had bought were retired or made free: they have been refunded at the price you paid, +{coins}',
   },
   house: {
     visit: "Visit their house",
@@ -7914,6 +7920,9 @@ const es = {
     maintenanceAdmin: "El mantenimiento está activado: lo ves porque eres administrador.",
     announceLabel: "Anuncio",
     announceDismiss: "Ocultar el anuncio",
+    announceAsk: '¿Dejar de mostrar este mensaje?',
+    announceNever: 'No volver a mostrar',
+    announceLater: 'Ocultar por ahora',
     saveFailed: 'No se pudo guardar. Comprueba tu conexión e inténtalo de nuevo.',
     dmSent: 'Mensaje enviado.',
     saveFailedOffline: 'Estás sin conexión — este cambio no se ha guardado.',
@@ -9748,8 +9757,8 @@ const es = {
     gardenEmpty: 'El jardín espera sus primeros objetos: todo lo que compras en la Bamboutique puede ir fuera',
     refundTitle: 'Objetos retirados reembolsados',
     refundText: 'Algunos objetos que habías comprado ya no están en la tienda: te los hemos reembolsado al precio que pagaste, +{coins}',
-    lookRefundTitle: 'Suelos retirados reembolsados',
-    lookRefundText: 'Algunos suelos que habías comprado (grava, pradera) ya no se ofrecen: te los hemos reembolsado al precio que pagaste, +{coins}',
+    lookRefundTitle: 'Opciones del jardín reembolsadas',
+    lookRefundText: 'Algunas opciones del jardín que habías comprado se han retirado o ahora son gratis: te las hemos reembolsado al precio que pagaste, +{coins}',
   },
   house: {
     visit: "Visitar su casa",
@@ -10865,6 +10874,9 @@ const de = {
     maintenanceAdmin: "Der Wartungsmodus ist aktiv – du siehst das, weil du Administrator bist.",
     announceLabel: "Ankündigung",
     announceDismiss: "Ankündigung ausblenden",
+    announceAsk: 'Diese Nachricht nicht mehr anzeigen?',
+    announceNever: 'Nicht mehr anzeigen',
+    announceLater: 'Vorerst ausblenden',
     saveFailed: 'Speichern nicht möglich. Prüfe deine Verbindung und versuche es erneut.',
     dmSent: 'Nachricht gesendet.',
     saveFailedOffline: 'Du bist offline — diese Änderung wurde nicht gespeichert.',
@@ -12699,8 +12711,8 @@ const de = {
     gardenEmpty: 'Der Garten wartet auf seine ersten Sachen: Alles, was du in der Bamboutique kaufst, kann nach draußen',
     refundTitle: 'Entfernte Objekte erstattet',
     refundText: 'Einige Objekte, die du gekauft hattest, gibt es nicht mehr im Laden: Sie wurden dir zum bezahlten Preis erstattet, +{coins}',
-    lookRefundTitle: 'Entfernte Böden erstattet',
-    lookRefundText: 'Einige Böden, die du gekauft hattest (Kies, Wiese), gibt es nicht mehr: Sie wurden dir zum bezahlten Preis erstattet, +{coins}',
+    lookRefundTitle: 'Gartenoptionen erstattet',
+    lookRefundText: 'Einige Gartenoptionen, die du gekauft hattest, wurden entfernt oder sind jetzt kostenlos: Sie wurden dir zum bezahlten Preis erstattet, +{coins}',
   },
   house: {
     visit: "Haus besuchen",

@@ -12,11 +12,14 @@
  * THE SHAPE, in short:
  *   house = { v, modules[], exterior, garden, unlocks[], migratedFrom? }
  *   module = { id, floor, order, width S|M|L|XL, kind, terrace, style, placedItems[] }
- *   garden item = { uid, kind, x, y, on? }: on the ground, x / y in % of the
- *     garden's object band (past 0..100 when it stands beside the garden or
- *     on the front strip); `on` (added later, absent = the ground) is the
- *     terrace it stands on, x / y then in % of that terrace, or since
- *     2026-12-11 a flat roof, `roof:<floor>` (gardenPlace.js).
+ *   garden item = { uid, kind, x, y, on?, rot?, scale?, z?, behind? }: on the
+ *     ground, x / y in % of the garden's object band (past 0..100 when it
+ *     stands beside the garden or on the front strip); `on` (added later,
+ *     absent = the ground) is the terrace it stands on, x / y then in % of
+ *     that terrace, or since 2026-12-11 a flat roof, `roof:<floor>`
+ *     (gardenPlace.js). Since 2026-12-12 the arrows set `z`, the student's
+ *     stacking (higher in front; absent = by depth), and `behind`, an
+ *     object on the ground drawn behind the house (seen through its windows).
  *     `kind` is a garden object or tree (materials.js GARDEN_ITEMS) or,
  *     since 2026-12-11, any shop item (houseCatalog.js): everything sold can
  *     stand outdoors.
@@ -41,7 +44,7 @@
 
 import { ROOMS, itemById } from '../houseCatalog';
 import { OPTION_GROUPS, cleanOption, KINDS, GARDEN_ITEMS } from './materials';
-import { optionPrice, RETIRED_LOOKS } from './housePrices';
+import { optionPrice, REFUNDED_LOOKS } from './housePrices';
 
 export const HOUSE_VERSION = 1;
 /** Ground floor + two upper floors. */
@@ -103,7 +106,8 @@ export function defaultStyle(kind) {
 }
 
 const DEFAULT_EXTERIOR = { facade: 'render', roof: 'mono', roofColor: 'slate' };
-const DEFAULT_GARDEN = { ground: 'lawn', fence: 'picket', path: 'stones', horizon: 'forest' };
+// The valley is the default horizon since 2026-12-12 (the bamboo forest before).
+const DEFAULT_GARDEN = { ground: 'lawn', fence: 'picket', path: 'stones', horizon: 'valley' };
 
 /** A module as the operations create it. */
 function newModule({ id, floor, order, kind, terrace = false, width = 'S', placedItems = [] }) {
@@ -191,6 +195,8 @@ function normaliseModules(modules) {
 /** How far an object outdoors can be resized (the same range as the rooms' handles, RoomSelection). */
 export const GARDEN_SCALE_MIN = 0.4;
 export const GARDEN_SCALE_MAX = 2.5;
+/** The student's stacking of an object outdoors stays within ± this (GardenItem `z`). */
+export const GARDEN_Z_MAX = 999;
 
 /**
  * One garden object. On the ground its x / y may go past the band (beside
@@ -199,11 +205,14 @@ export const GARDEN_SCALE_MAX = 2.5;
  * (since 2026-12-11, turned and resized with the handles like furniture) are
  * only written when they differ from 0 and 1, and `on` only when set:
  * Firestore refuses undefined, and an object never turned stays as it was.
+ * `z` (the arrows, since 2026-12-12) is kept whenever it was set, 0
+ * included, and `behind` only on the ground (`true`, else absent).
  */
 function cleanGardenItem(it, i) {
   const on = typeof it.on === 'string' && it.on ? it.on.slice(0, 40) : null;
   const rot = ((Math.round(num(it.rot)) % 360) + 360) % 360;
   const scale = Math.round(clamp(num(it.scale, 1), GARDEN_SCALE_MIN, GARDEN_SCALE_MAX) * 100) / 100;
+  const z = it.z == null || !Number.isFinite(Number(it.z)) ? null : Math.round(clamp(Number(it.z), -GARDEN_Z_MAX, GARDEN_Z_MAX));
   return {
     uid: String(it.uid ?? `g${i}`), kind: it.kind,
     x: on ? clamp(num(it.x, 50), 0, 100) : clamp(num(it.x, 50), -2000, 300),
@@ -211,6 +220,8 @@ function cleanGardenItem(it, i) {
     ...(on ? { on } : {}),
     ...(rot ? { rot } : {}),
     ...(scale !== 1 ? { scale } : {}),
+    ...(z != null ? { z } : {}),
+    ...(!on && it.behind === true ? { behind: true } : {}),
   };
 }
 
@@ -231,13 +242,13 @@ function cleanGarden(raw) {
 }
 
 /**
- * The options bought, without the retired ones (RETIRED_LOOKS): those are
- * paid back from the stored document (PageReserve), and a house written
- * afterwards can never bring one back to be paid twice.
+ * The options bought, without those paid back (REFUNDED_LOOKS: retired, or
+ * made free): they are refunded from the stored document (PageReserve), and
+ * a house written afterwards can never bring one back to be paid twice.
  */
 function cleanUnlocks(list) {
   if (!Array.isArray(list)) return [];
-  return [...new Set(list.filter(k => typeof k === 'string' && /^[a-zA-Z]+:[a-zA-Z0-9]+$/.test(k) && !RETIRED_LOOKS[k]))];
+  return [...new Set(list.filter(k => typeof k === 'string' && /^[a-zA-Z]+:[a-zA-Z0-9]+$/.test(k) && !REFUNDED_LOOKS[k]))];
 }
 
 /** The starter house: the living room and a small study, on the ground floor. */
@@ -584,10 +595,19 @@ export function moveGardenItem(house, uid, spot) {
   return { ...house, garden: { ...house.garden, items } };
 }
 
-/** Turns or resizes something placed outdoors: `changes` holds `rot` and / or `scale`. */
+/**
+ * Turns, resizes or restacks something placed outdoors: `changes` holds
+ * `rot`, `scale`, `z` and / or `behind` (gardenPlace.js gardenRestack).
+ */
 export function setGardenItem(house, uid, changes) {
   const items = house.garden.items.map((it, i) => (it.uid === uid
-    ? cleanGardenItem({ ...it, rot: changes.rot ?? it.rot, scale: changes.scale ?? it.scale }, i)
+    ? cleanGardenItem({
+      ...it,
+      rot: changes.rot ?? it.rot,
+      scale: changes.scale ?? it.scale,
+      z: changes.z ?? it.z,
+      behind: changes.behind ?? it.behind,
+    }, i)
     : it));
   return { ...house, garden: { ...house.garden, items } };
 }

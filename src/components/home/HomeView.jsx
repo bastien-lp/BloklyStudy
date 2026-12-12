@@ -64,7 +64,7 @@ import {
 } from '../../lib/house/houseModel';
 import { HOUSE_PRICES, optionPrice, enlargePrice } from '../../lib/house/housePrices';
 import { furnitureRect, newPlaced } from '../../lib/house/furniture';
-import { gardenItemPlace } from '../../lib/house/gardenPlace';
+import { gardenItemPlace, gardenRestack } from '../../lib/house/gardenPlace';
 import { outdoorSpec } from '../../lib/house/outdoor';
 import { CoinIcon } from '../GardenScene';
 import { enterFullscreen, exitFullscreen, isFullscreen } from '../../lib/fullscreen';
@@ -110,6 +110,9 @@ function CoinNote({ title, text, onClose }) {
     </motion.div>
   );
 }
+
+/** World units between the bamboo's foot and the top of its pill (the pill hangs under it). */
+const BAMBOO_PILL_GAP = 10;
 
 /** A unique id (only ever called from event handlers). */
 const uniqueId = prefix => `${prefix}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
@@ -350,17 +353,16 @@ export default function HomeView({
 
   const worldOverlay = layout => (
     <>
-      {/* the bamboo's state above its crown, in the whole-house view (its
+      {/* the bamboo's state under its foot, in the whole-house view (its
           panel, opened by a tap on it or on this pill, says the same) */}
       {current.type === 'home' && !building && (() => {
         const b = layout.garden.bamboo;
-        const lift = Math.max(90, bambooView.segments * 44 + 80);
         const ripe = bambooView.ripe;
         const label = ripe
           ? <><Scissors size={14} strokeWidth={2.4} aria-hidden="true" /> {t('homeScene.ready')}</>
           : <><Sprout size={14} strokeWidth={2.4} aria-hidden="true" /> {t('garden.minutesOf', { mins: Math.min(bamboo.pool, rules.minutesPerBamboo), total: rules.minutesPerBamboo })}</>;
         return (
-          <div className="hs-pin hs-pin-end" style={{ left: b.x, top: b.y - lift }}>
+          <div className="hs-pin hs-pin-end hs-pin-below" style={{ left: b.x, top: b.y + BAMBOO_PILL_GAP }}>
             <button type="button" className="hv-ready" data-tour="tour-home-slots"
               onClick={openBamboo}
               style={ripe ? undefined : { background: 'rgba(251,244,231,.9)', fontWeight: 700 }}>
@@ -410,11 +412,17 @@ export default function HomeView({
       if (done) { setGardenPreview(null); save(setGardenItem(house, it.uid, { [key]: value })); }
       else setGardenPreview({ uid: it.uid, patch: { [key]: value } });
     };
+    // the arrows: in front of or behind the other objects, and behind the house
+    const restack = dir => {
+      const changes = gardenRestack(house.garden.items, it.uid, dir, layout, house.garden.fence);
+      if (changes) save(setGardenItem(house, it.uid, changes));
+    };
     return (
       <div ref={roomRef} style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}>
         <RoomSelection key={it.uid} box={box} roomW={stageSize.w} roomH={stageSize.h} roomRef={roomRef}
           rot={it.rot || 0} scale={it.scale ?? 1} canRotate={!spec.pet}
           onRotate={change('rot')} onScale={change('scale')}
+          onFront={() => restack('front')} onBack={() => restack('back')}
           onRemove={() => { save(storeGardenItem(house, it.uid)); setGardenSel(null); }}
           removeLabel={t('house.removeOutdoors')} />
       </div>

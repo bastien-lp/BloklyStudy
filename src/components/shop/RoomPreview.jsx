@@ -27,7 +27,8 @@ function Candidate({ item, spot, roomW }) {
   return (
     <div className="bshop-preview-obj is-candidate"
       style={{ left: `${at.x}%`, top: `${at.y}%`, width: `${at.sidePct}cqw`, height: `${at.sidePct}cqw`,
-        transform: 'translate(-50%, -50%)', zIndex: 100000 }}>
+        // above the room's three layers (furnitureZ): the object being tried shows whole
+        transform: 'translate(-50%, -50%)', zIndex: 1000000 }}>
       <img src={item.image} alt="" draggable={false}
         onLoad={e => { learnPicture(item.image, e.currentTarget); setKnown(true); }} />
     </div>

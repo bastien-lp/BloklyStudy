@@ -109,5 +109,93 @@ nav, [class*="nav"], [class*="sidebar"], [class*="panel"] { opacity: var(--block
   .app-tab { min-height: 44px; padding-left: 12px !important; padding-right: 12px !important; }
   .lang-switch { min-height: 40px; min-width: 44px; justify-content: center; }
   .banner-close { min-height: 40px; min-width: 40px; }
-  .system-banner { padding: 6px 10px !important; font-size: .72rem; }
+}
+
+/* ── SYSTEM BANNER (SystemBanner.jsx) ──────────────────────────────────────
+   The administrator's announcement: a tinted surface of its own, an icon in
+   a round badge, a title and the message in full-size text — it must not be
+   missed. Its close button first asks whether to hide it for good. */
+.system-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 16px;
+}
+.system-banner-icon {
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.system-banner-body { flex: 1; min-width: 0; }
+.system-banner-title {
+  font-size: .8rem;
+  font-weight: 800;
+  letter-spacing: .02em;
+  margin-bottom: 2px;
+}
+.system-banner-text {
+  font-size: .92rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.system-banner-ask {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  overflow: hidden;
+}
+.system-banner-question {
+  padding-top: 10px;
+  font-size: .86rem;
+  font-weight: 700;
+}
+.system-banner-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 10px;
+}
+.system-banner-btn {
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 18px;
+  border: 1px solid color-mix(in srgb, var(--text-primary) 25%, transparent);
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: .82rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.system-banner-btn.is-primary {
+  border-color: transparent;
+  color: var(--bg-base);
+}
+.system-banner-btn:focus-visible,
+.system-banner .banner-close:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.system-banner .banner-close {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border: none;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--text-primary) 8%, transparent);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+@media (max-width: 680px) {
+  .system-banner { padding: 10px 12px; gap: 10px; }
+  .system-banner-icon { width: 32px; height: 32px; }
+  .system-banner-text { font-size: .86rem; }
+  .system-banner .banner-close { width: 40px; height: 40px; }
+  .system-banner-btn { min-height: 40px; }
 }

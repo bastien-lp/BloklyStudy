@@ -16,12 +16,12 @@ prices or the interaction model.
 |---|---|
 | `src/lib/house/houseModel.js` | Data model: constants, `readHouse` (migration), `writeHouse` (sanitiser), pure edit operations (add a module, enlarge it, remove it, add a floor or a terrace, restyle, place furniture). No React, no Firestore. |
 | `src/lib/house/houseLayout.js` | Geometry: turns a house into world rectangles (modules, slabs, walls, doors, roofs, the garden plot, the Build mode's "+" slots, the world bounds). Pure. |
-| `src/lib/house/housePrices.js` | **Every price of the house and garden in one object** (`HOUSE_PRICES`). Tune the economy here. Also the options retired from the toolbars (`RETIRED_LOOKS`) and their one-time refund (`retiredLookCoins`, §3.4). |
+| `src/lib/house/housePrices.js` | **Every price of the house and garden in one object** (`HOUSE_PRICES`). Tune the economy here. Also the options retired from the toolbars (`REFUNDED_LOOKS`) and their one-time refund (`refundedLookCoins`, §3.4). |
 | `src/lib/house/materials.js` | Palettes and the list of options: paints, wallpapers, floors, skirtings, facades, roofs, garden ground (`GROUND_IMAGES`, all painted: lawn, sand, forest floor, pavement, snow, autumn leaves), fences (`FENCE_IMAGES`), paths, horizons (`HORIZON_IMAGES`: a day and a night painting each), garden objects and trees (`GARDEN_LIST`: picture size, height in the scene, glow, hung on the fence; they are sold in the shop, §4.3). |
-| `src/lib/house/gardenPlace.js` | Where an object placed outdoors stands in the world (`gardenItemPlace`) and where a drag sets it down (`gardenSpotAt`): anywhere on the ground, in front of the house over its footprint, on the fence for the hung ones, on a terrace or on a flat roof (`roofSurfaces`); `gardenRoam`, how far a pet standing outdoors may wander. Pure. |
+| `src/lib/house/gardenPlace.js` | Where an object placed outdoors stands in the world (`gardenItemPlace`) and where a drag sets it down (`gardenSpotAt`): anywhere on the ground, in front of the house over its footprint, on the fence for the hung ones, on a terrace or on a flat roof (`roofSurfaces`); the front / back order (`gardenStackZ`, `gardenLayer`, `gardenRestack`: the arrows, and crossing behind the house); `gardenRoam`, how far a pet standing outdoors may wander. Pure. |
 | `src/lib/house/outdoor.js` | `outdoorSpec(kind)`: how anything placed outdoors is drawn — a garden object at its garden size, any other shop item at the house's scale (from its picture), hung on the fence when it is a wall item. |
 | `src/lib/house/pets.js` | The animation atlases (the three pets, the harvesting panda): cell size, baseline, frames of each pose, walking speed. Pure data. |
-| `src/lib/house/furniture.js` | Furniture geometry: one real-world scale (`PX_PER_M`, `drawnHeight`), each object kept inside its room by its visible outline (`furnitureRect`), stacking, new objects; the cache of what each picture looks like. |
+| `src/lib/house/furniture.js` | Furniture geometry: one real-world scale (`PX_PER_M`, `drawnHeight`), each object kept inside its room by its visible outline (`furnitureRect`), stacking (`furnitureZ`: windows always at the back of their room, pets always in front, the arrows order each band), new objects; the cache of what each picture looks like. |
 | `src/lib/houseCatalog.js` | The shop's catalogue (`SHOP_CATALOG`): aisle, placement, real height, price (from a real-world estimate in euros, `coinsFor`), colour variants, delivery batch; the garden objects (`outdoor: true`) and the pets (`pet`); the ids retired from sale (`RETIRED_PRICES`) and their one-time refund (`retiredRefundCoins`). |
 | `scripts/extract-sprites.mjs` | Cuts a generated sprite sheet into one trimmed PNG per object (`public/reserve/deco/`, `garden/`, `fences/`, the pets' still pictures). Its header lists the commands and the cells left out of each batch. |
 | `scripts/build-sprite-atlas.mjs` | Turns 4×4 animation sheets into one uniform atlas (every cell the same size, the feet on one baseline): the pets' walk and play sheets, the harvesting panda (`public/reserve/pets/*-sprites.png`). Its header lists the commands. |
@@ -75,7 +75,7 @@ house: {
   modules: [Module],          // every room, all floors
   exterior: { facade: 'render', roof: 'mono', roofColor: 'slate' },
   garden: {
-    ground: 'lawn', fence: 'picket', path: 'stones', horizon: 'forest',
+    ground: 'lawn', fence: 'picket', path: 'stones', horizon: 'valley',   // valley since 2026-12-12 (a saved horizon is kept)
     items: [GardenItem],      // placed garden objects
     stock: { pond: 0, lantern: 0, bench: 0, oak: 0, ... },   // the shed: garden objects bought, not placed (one key per id of GARDEN_ITEMS)
   },
@@ -101,9 +101,13 @@ Module: {
 }
 
 PlacedItem: { uid, itemId, x, y, rot, scale, z, locked }   // x / y in % of the room
-GardenItem: { uid, kind, x, y, on?, rot?, scale? }   // kind: an id of GARDEN_ITEMS, or (since 2026-12-11) any catalogue id
+GardenItem: { uid, kind, x, y, on?, rot?, scale?, z?, behind? }   // kind: an id of GARDEN_ITEMS, or (since 2026-12-11) any catalogue id
   // rot (0–359) and scale (0.4–2.5): optional, additive (2026-12-11, the handles outdoors);
   // absent = 0 / 1, written only when not the default
+  // z (-999..999, since 2026-12-12): its place in the front / back order the arrows set;
+  // absent = by depth (a pet in front of the other objects)
+  // behind: true (since 2026-12-12, on the ground only): drawn behind the house, seen
+  // through its windows; absent = in front of the house
   // on absent: on the ground, x / y in % of the garden plot (may run past 0..100: anywhere in the scene)
   // on: the id of a terrace module: x / y in % of that terrace
   // on: 'roof:<floor>' (since 2026-12-11): on that floor's flat roof, x in % of its width, y unused (100)
@@ -231,11 +235,11 @@ a document with nothing to refund gets nothing written. `purchasedCounts`
 and `placedItems` are not touched. A note in the scene ("Retired objects
 refunded", +coins) shows once, after the garden note.
 
-### 3.4 Retired grounds: one-time refund (2026-12-12, owner's request)
+### 3.4 Retired or free looks: one-time refund (2026-12-12, owner's request)
 
 Gravel and meadow, the two grounds drawn in code, were removed from the
 toolbar. Their keys (`ground:gravel` 60, `ground:meadow` 80) are listed in
-`RETIRED_LOOKS` (`housePrices.js`). In the migration transaction, the
+`REFUNDED_LOOKS` (`housePrices.js`). In the migration transaction, the
 stored `house.unlocks` (read as stored, `storedUnlocks`) are checked: what
 the retired keys cost is added to `coins` and the house is written without
 them, in the same write — **no new field**: the key's absence means "paid".
@@ -245,6 +249,12 @@ garden that still names gravel or meadow shows the lawn (`cleanOption`) and
 is written with it. The device that made the refund shows a note ("Retired
 grounds refunded", +coins) for that visit only (page state `lookRefund`, not
 stored). Never reuse these ids.
+
+The same day the valley horizon became the free default (`horizon:valley`,
+100, added to `REFUNDED_LOOKS`, renamed from `RETIRED_LOOKS`): who bought it
+is paid back by the same transaction, and keeps it, free. The note now reads
+"Garden options refunded". A garden already saved keeps its horizon (most
+say forest): only a new house, or a missing value, starts on the valley.
 
 ---
 
@@ -303,9 +313,10 @@ the camera moves. Pictures are decoded off the main thread
    on a transparent sky, one by day and one by night
    (`public/reserve/horizons/<id>-day` / `-night`, WebP, the valley in PNG),
    which replaced the landscapes drawn in SVG under the same ids: forest → a
-   bamboo forest with a torii and a pagoda (free, the default), hills →
+   bamboo forest with a torii and a pagoda (free), hills →
    farmland with a windmill, city → a town, sea → a beach with a lighthouse,
-   valley → a countryside with a village, snow (new) → snowy mountains and a
+   valley → a countryside with a village (free, the default since
+   2026-12-12), snow (new) → snowy mountains and a
    frozen lake. `HORIZON_IMAGES` describes each: the files, the world width
    they cover (2120, the widest scene), the row of the painting that sits on
    the top of the garden's grass (`groundRow`: the painting's own foreground
@@ -359,6 +370,10 @@ the camera moves. Pictures are decoded off the main thread
      picture's own alpha (no CSS filter). A mask is costly to draw, so the
      ground's covers only its strip of separate blades; the solid ground
      under it gets a plain veil (both with crisp edges, so no seam shows).
+   - **Behind the house** (since 2026-12-12): the ground objects sent behind
+     it (`behind`, the arrows, §5), drawn like layer 8 but before the house,
+     with their night glows: they show through its windows and above its
+     roof, and are not pushed in front of it when they overlap it.
 3. Rooms (`RoomModule`, one per module): back wall with paint and wallpaper
    (SVG `pattern`), a soft vertical gradient and ambient occlusion in the
    corners, the floor strip with slight depth, the skirting, a thin
@@ -374,7 +389,12 @@ the camera moves. Pictures are decoded off the main thread
    shop's preview cuts the wall for the window it shows as well.
 4. Structure (`HouseStructure`): slabs, inner walls with their doorways, the
    outer walls in the facade material, the garden door, the roofs. No stairs.
-5. Furniture (`FurnitureLayer`, HTML images). No drop shadow.
+5. Furniture (`FurnitureLayer`, HTML images). No drop shadow. Each room is
+   its own stacking context; the rooms where a pet stands are drawn last, so
+   a pet walking through a doorway stays in front of the next room. Within
+   a room, three fixed bands (`furnitureZ`): windows at the back, then the
+   furniture, then the pets; the front / back arrows order an object within
+   its band.
 6. Objects standing on a terrace or a flat roof (`GardenObjects`), drawn at
    most `TERRACE_MAX_H` (168) tall, between the terrace floor and its front,
    or on the roof's board between its parapets.
@@ -385,7 +405,8 @@ the camera moves. Pictures are decoded off the main thread
 8. Objects on the ground, trees, the bamboo and the harvesting panda
    (`GardenObjects`, HTML pictures — `public/reserve/garden/` or the shop's
    pictures —, each with its night veil, a span masked by the same picture),
-   stacked by depth. A garden object stands on its base at its `height` in
+   stacked by depth (a pet in front of the other objects), unless the
+   arrows set an order (`z`, `gardenStackZ`). A garden object stands on its base at its `height` in
    world units; any other shop item at the house's scale (`outdoor.js`), a
    wall item hung on the fence. A pet walks about (`PetSprite`) except in
    the Decor tab, where it is a still picture to drag. They go anywhere in the
@@ -521,7 +542,7 @@ per frame) and stand still under reduced motion.
 | **House, Build** | same, plus "+" slots at the end of each floor and above the top floor; tap a room to select it | Rooms (add — also one button per floor —, enlarge, remove in two steps, or why it cannot be removed), Floors (add a floor, add a terrace), Roof (style, colour), Facade |
 | **Room, Decorate** | drag a piece of furniture to move it · tap it for its handles (turn, resize) and bubble (front, back, lock, remove) · swipe right or down on empty space: back · tap a neighbouring room: go there | Add an object, open the shop |
 | **Room, Arrange** | same navigation | Paint, wallpaper, floor, skirting |
-| **Garden, Decorate** | like a room: drag an object anywhere — the garden, in front of the house, onto a terrace or a flat roof —, tap it for its handles (turn, resize; a pet is never turned) and bubble (take out of the garden), pan and zoom like the whole house | Add an object (the shed's garden objects and trees, then every shop item bought and not placed), open the shop |
+| **Garden, Decorate** | like a room: drag an object anywhere — the garden, in front of the house, onto a terrace or a flat roof —, tap it for its handles (turn, resize; a pet is never turned) and bubble (front, back, take out of the garden), pan and zoom like the whole house | Add an object (the shed's garden objects and trees, then every shop item bought and not placed), open the shop |
 | **Garden, Arrange** | swipe: back | Ground, fence, path, horizon |
 | **Bamboo** (a tap on the bamboo itself, or its pill) | swipe: back | The bamboo panel: progress, cut, auto-harvest (on, or "In the shop · price") |
 
@@ -566,7 +587,15 @@ in use show only their icon (each button keeps a 44 px target) and the zoom
 buttons give way to the pinch. The dock scrolls when it is taller than 46 % of
 the stage, without ever squashing a row; the hint and the garden note wrap
 instead of being cut. The bamboo's ready pill is shown in the whole-house view
-only (its panel says the same). In the shop, a round button above the dock
+only (its panel says the same).
+
+**Front / back outdoors** (2026-12-12). The arrows of a garden object's
+bubble send it to the front or the back of its layer (`gardenRestack`).
+An object on the ground already at the back of the garden goes behind the
+house, where only its windows and what rises above the roof show it; the
+front arrow from the front of that layer brings it back. On a terrace or a
+roof the arrows only reorder. The bamboo's pill (time grown / 240 min)
+sits under its foot. In the shop, a round button above the dock
 goes back to the top once the storefront has scrolled away.
 
 The visit screen uses `HouseScene` with `readOnly`: pan, zoom, tap a room to
@@ -614,7 +643,7 @@ when the shop's prices went up (2026-12-11).
 | Garden ground: lawn, sand / pavement / forest floor, autumn leaves / snow | 0 / 80 / 90 / 100 / 120 |
 | Fences: picket / rail, rope / chain / woven / panel, lattice, bamboo / hedge, arched / slats / iron / modern, gabion / leaf / stone | 0 / 40 / 50 / 60 / 70 / 80 / 90 / 100 / 110 / 120 / 130 |
 | Paths: stones / gravel / boardwalk | 0 / 40 / 70 |
-| Horizons: forest (bamboo) / hills (farmland) / city / sea / valley / snow | 0 / 100 / 120 / 140 / 100 / 140 |
+| Horizons: valley / forest (bamboo) / hills (farmland) / city / sea / snow | 0 / 0 / 100 / 120 / 140 / 140 |
 
 Paint colours, roof colours and skirting are free. Garden objects and trees
 are shop items since 2026-12-11 (aisle `garden`), priced like the rest: a

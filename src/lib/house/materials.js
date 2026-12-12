@@ -82,7 +82,7 @@ export const ROOF_COLORS = {
  * `detail` its tufts or pebbles. Every ground is painted (GROUND_IMAGES):
  * the tones are for the swatches drawn around a ground (fences, paths…).
  * Gravel and meadow, the two grounds drawn in code, were retired on
- * 2026-12-12 and paid back (RETIRED_LOOKS in housePrices.js): a garden that
+ * 2026-12-12 and paid back (REFUNDED_LOOKS in housePrices.js): a garden that
  * still names one shows the lawn (cleanOption).
  */
 export const GROUNDS = {
@@ -155,8 +155,10 @@ export const PATHS = ['stones', 'gravel', 'boards', 'none'];
  * a painting, which replaced the landscapes drawn in code under the same id:
  * forest → a bamboo forest, hills → farmland, city → a town, sea → a beach
  * with a lighthouse, valley → a countryside with a village; snow is new.
+ * The valley is the default (free, first in the toolbar) since 2026-12-12;
+ * the bamboo forest, the default before, stays free.
  */
-export const HORIZONS = ['forest', 'hills', 'city', 'sea', 'valley', 'snow'];
+export const HORIZONS = ['valley', 'forest', 'hills', 'city', 'sea', 'snow'];
 
 /**
  * Each horizon is a pair of paintings of one landscape on a transparent sky
@@ -284,7 +286,7 @@ export const OPTION_GROUPS = {
   ground:     { ids: Object.keys(GROUNDS), fallback: 'lawn' },
   fence:      { ids: FENCES, fallback: 'picket' },
   path:       { ids: PATHS, fallback: 'stones' },
-  horizon:    { ids: HORIZONS, fallback: 'forest' },
+  horizon:    { ids: HORIZONS, fallback: 'valley' },
 };
 
 /** A value of a group, or its fallback when the stored one is unknown. */

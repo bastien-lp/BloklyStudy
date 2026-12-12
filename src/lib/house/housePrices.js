@@ -40,21 +40,23 @@ export const HOUSE_PRICES = Object.freeze({
     slats: 90, modern: 110, gabion: 110, leaf: 120, stone: 130,
   },
   path:       { stones: 0, none: 0, gravel: 40, boards: 70 },
-  horizon:    { forest: 0, hills: 100, city: 120, sea: 140, valley: 100, snow: 140 },
+  horizon:    { valley: 0, forest: 0, hills: 100, city: 120, sea: 140, snow: 140 },
 });
 
 /**
- * Options taken out of the toolbars, as stored in `house.unlocks`, and what
- * they cost: gravel and meadow, the two grounds drawn in code, retired on
- * 2026-12-12. An account that bought one is paid it back once, and the key
- * leaves its unlocks in the same write (retiredLookCoins, PageReserve), so
- * it is never paid twice. Never reuse one of these ids for a new option.
+ * Options bought that were later taken out of the toolbars or made free, as
+ * stored in `house.unlocks`, and what they cost: gravel and meadow, the two
+ * grounds drawn in code, retired on 2026-12-12, and the valley horizon, made
+ * the free default the same day. An account that bought one is paid it back
+ * once, and the key leaves its unlocks in the same write (refundedLookCoins,
+ * PageReserve; houseModel's writeHouse never writes these keys again), so it
+ * is never paid twice. Never sell one of these keys again.
  */
-export const RETIRED_LOOKS = Object.freeze({ 'ground:gravel': 60, 'ground:meadow': 80 });
+export const REFUNDED_LOOKS = Object.freeze({ 'ground:gravel': 60, 'ground:meadow': 80, 'horizon:valley': 100 });
 
-/** What the retired options among these unlocks cost (0 when there is none). */
-export function retiredLookCoins(unlocks = []) {
-  return [...new Set(unlocks)].reduce((sum, key) => sum + (RETIRED_LOOKS[key] || 0), 0);
+/** What the refunded options among these unlocks cost (0 when there is none). */
+export function refundedLookCoins(unlocks = []) {
+  return [...new Set(unlocks)].reduce((sum, key) => sum + (REFUNDED_LOOKS[key] || 0), 0);
 }
 
 /** The price of one option of a group (0 when free or unknown). */

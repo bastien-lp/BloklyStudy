@@ -8,10 +8,14 @@
  * LAYERS (world units, one transformed element; docs/house-system.md §4):
  *   0. sky SVG — the sky, its stars, the sun and the moon (SkyLayer), then
  *      the painted horizon, by day and by night (Backdrop, HTML);
- *   1. main SVG — the ground and the garden's fixed decor (HomeGarden), the
- *      rooms (RoomBack), the shell (HouseStructure);
- *   2. the furniture of each room (FurnitureLayer, HTML); a pet wanders
- *      along its whole floor (`spanLo` / `spanHi`), through the other rooms;
+ *   1. ground SVG — the ground and the garden's fixed decor (HomeGarden);
+ *      then the garden objects sent behind the house (GardenObjects, and
+ *      their lights' glows), seen through its windows;
+ *   2. house SVG — the rooms (RoomBack), the shell (HouseStructure);
+ *   2b. the furniture of each room (FurnitureLayer, HTML); a pet wanders
+ *      along its whole floor (`spanLo` / `spanHi`), through the other rooms
+ *      — the rooms with a pet are drawn last, so a pet walking into another
+ *      room stays in front of its furniture;
  *   3. the garden objects standing on terraces (GardenObjects, HTML, its own
  *      stacking context);
  *   4. front SVG — terrace railings and the rooms' night lighting
@@ -54,7 +58,8 @@ import { Plus, Minus, Maximize2 } from 'lucide-react';
 import { useTranslation } from '../../i18n';
 import { layoutHouse } from '../../lib/house/houseLayout';
 import { GROUND_IMAGES, OPTION_GROUPS } from '../../lib/house/materials';
-import { terraceOf } from '../../lib/house/gardenPlace';
+import { gardenLayer } from '../../lib/house/gardenPlace';
+import { itemById } from '../../lib/houseCatalog';
 import useDayPhase from './useDayPhase';
 import useCamera, { fitRect } from './useCamera';
 import SkyLayer, { SKY_PAD } from './SkyLayer';
@@ -366,14 +371,19 @@ export default function HouseScene({
     <BambooStalk pct={pct} segments={segments} ripe={ripe}
       tints={tints} cutFx={cutFx} reduced={reduced} tint={tint} species={species} />
   ), [pct, segments, ripe, tints, cutFx, reduced, tint, species]);
-  // Garden objects on a terrace are drawn with the rooms, the others in front of the house.
-  const [terraceItems, groundItems] = useMemo(() => {
-    const on = [];
-    const off = [];
-    house.garden.items.forEach(it => (terraceOf(it, layout) ? on : off).push(it));
-    return [on, off];
+  // Garden objects in three layers (gardenPlace.js gardenLayer): behind the
+  // house, on its terraces, and in front of it.
+  const [behindItems, terraceItems, groundItems] = useMemo(() => {
+    const layers = { behind: [], terrace: [], front: [] };
+    house.garden.items.forEach(it => layers[gardenLayer(it, layout)].push(it));
+    return [layers.behind, layers.terrace, layers.front];
   }, [house.garden.items, layout]);
   const gardenEditing = gardenEditable && !readOnly;
+  // The rooms with a pet come last: a pet walking into the next room stays in front of its furniture.
+  const roomsInOrder = useMemo(() => {
+    const hasPet = box => box.module.placedItems.some(p => itemById(p.itemId)?.pet);
+    return [...layout.modules].sort((a, b) => hasPet(a) - hasPet(b));
+  }, [layout]);
   // Each floor from end to end (world units): where its pets may wander.
   const floorSpans = useMemo(() => {
     const spans = new Map();
@@ -398,8 +408,23 @@ export default function HouseScene({
             </svg>
             <Backdrop horizon={house.garden.horizon} world={world} bandTop={garden.bandTop} night={sky.night} pad={SKY_PAD} />
             <svg className="hs-layer" width={world.w} height={world.h} viewBox={`0 0 ${world.w} ${world.h}`} aria-hidden="true">
-              <SceneDefs uid={uid} />
               <HomeGarden layout={layout} look={house.garden} tint={tint} night={sky.night} uid={uid} />
+            </svg>
+
+            {behindItems.length > 0 && (
+              <GardenObjects layout={layout} items={behindItems} fence={house.garden.fence}
+                editable={gardenEditing} selectedUid={gardenSelectedUid} preview={gardenPreview} night={sky.night}
+                onSelect={onGardenSelect} onMove={onGardenMove} onDragChange={onGardenDragChange} />
+            )}
+            {behindItems.length > 0 && sky.night > 0.02 && (
+              <svg className="hs-layer" width={world.w} height={world.h} viewBox={`0 0 ${world.w} ${world.h}`} aria-hidden="true">
+                <SceneDefs uid={`${uid}b`} />
+                <GardenGlows layout={layout} items={behindItems} fence={house.garden.fence} night={sky.night} glowId={`${uid}b-glow`} />
+              </svg>
+            )}
+
+            <svg className="hs-layer" width={world.w} height={world.h} viewBox={`0 0 ${world.w} ${world.h}`} aria-hidden="true">
+              <SceneDefs uid={uid} />
               {layout.modules.map(box => (
                 <RoomBack key={box.id} box={{ x: box.x, y: box.y, w: box.w, h: box.h }} module={box.module} uid={uid}
                   preview={editRoomId === box.id ? preview : null} lifted={editRoomId === box.id ? lifted : null} />
@@ -407,7 +432,7 @@ export default function HouseScene({
               <HouseStructure layout={layout} exterior={house.exterior} uid={uid} tint={tint} />
             </svg>
 
-            {layout.modules.map(box => {
+            {roomsInOrder.map(box => {
               const editing = !readOnly && editRoomId === box.id;
               const span = floorSpans.get(box.floor);
               return (

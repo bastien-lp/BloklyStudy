@@ -1,20 +1,27 @@
 /**
  * SystemBanner — the announcement the administrator writes in the dev panel.
  * --------------------------------------------------------------------------
- * Sits above the app when `config/app.systemMessage` is non-empty. A reader
- * can dismiss it; the dismissal is remembered per message text, so editing the
- * announcement makes it reappear while re-reading the same one does not.
+ * Sits above the app when `config/app.systemMessage` is non-empty, on a
+ * surface of its own tinted with the theme's accent, with a title and the
+ * message in full-size text: an announcement must not be missed.
+ *
+ * Its close button asks first (since 2026-12-12): "stop showing this
+ * message?" — yes hides it for good, remembered per message text (so an
+ * edited announcement reappears while re-reading the same one does not);
+ * otherwise it is only hidden for this visit (the tab's session).
  *
  * When maintenance is on, administrators keep working and see this banner say
  * so — otherwise it is very easy to forget the app is closed to everyone else.
  */
 
 import { useState } from 'react';
-import { motion } from 'motion/react';
+import { motion, AnimatePresence } from 'motion/react';
 import { Megaphone, Wrench, X } from 'lucide-react';
 import { useTranslation } from '../i18n';
 
+/** The message hidden for good (localStorage) and for this visit (sessionStorage). */
 const KEY = 'blokly-dismissed-announce-v1';
+const SESSION_KEY = 'blokly-hidden-announce-session-v1';
 
 /** A short stable fingerprint of the message, so an edit re-shows the banner. */
 function fingerprint(text) {
@@ -23,83 +30,91 @@ function fingerprint(text) {
   return String(h);
 }
 
+/** Whether `storage` remembers this message as hidden. */
+function remembered(storage, key, id) {
+  try { return !!id && storage.getItem(key) === id; } catch { return false; }
+}
+
 export function SystemBanner({ message, maintenance = false }) {
   const { t } = useTranslation();
   const id = message ? fingerprint(message) : '';
-  const [dismissed, setDismissed] = useState(() => {
-    try { return localStorage.getItem(KEY) === id && !!id; } catch { return false; }
-  });
+  const [dismissed, setDismissed] = useState(
+    () => remembered(localStorage, KEY, id) || remembered(sessionStorage, SESSION_KEY, id));
+  // the close button was pressed: the banner asks whether to hide it for good
+  const [asking, setAsking] = useState(false);
 
   // The maintenance warning is never dismissible: an admin must not lose track
   // of the fact that everyone else is locked out.
   if (!message && !maintenance) return null;
   if (!maintenance && dismissed) return null;
 
-  function dismiss() {
+  /** Hides the banner: for good (`forever`) or for this visit. */
+  function hide(forever) {
     setDismissed(true);
-    try { localStorage.setItem(KEY, id); } catch { /* ignore */ }
+    try {
+      if (forever) localStorage.setItem(KEY, id);
+      else sessionStorage.setItem(SESSION_KEY, id);
+    } catch { /* storage unavailable: hidden until the page reloads */ }
   }
 
   const tone = maintenance ? 'var(--danger)' : 'var(--accent)';
 
   /*
-   * The maintenance notice gets a SOLID surface of its own. It used to sit on
-   * `--bg-card`, which is a 2.5–5 % translucent white: on the darkest themes
-   * that is indistinguishable from the page, so the banner had no surface at
-   * all, and the theme red read at 3.97:1 on `abyssal` (below WCAG AA).
-   *
-   * Both colours are mixed from the theme's own tokens, so every theme gets a
-   * banner that matches it. `--bg-base` is opaque in every theme, which makes
-   * the mix predictable. Measured across all 27 themes, worst case: title
-   * 7.97:1, message 12.11:1 (both AAA), border 3.51:1 against the surface.
+   * A SOLID surface of its own, mixed from the theme's tokens: `--bg-card`
+   * is a 2.5–5 % translucent white, indistinguishable from the page on the
+   * darkest themes. `--bg-base` is opaque in every theme, which makes the mix
+   * predictable. Measured for the maintenance red across all 27 themes, worst
+   * case: title 7.97:1, message 12.11:1 (both AAA), border 3.51:1; the
+   * accent is mixed the same way, the text is the theme's primary one.
    */
-  const surface = maintenance
-    ? {
-        background: 'color-mix(in srgb, var(--danger) 16%, var(--bg-base))',
-        borderBottom: '2px solid var(--danger)',
-        color: 'var(--text-primary)',
-      }
-    : {
-        background: 'var(--bg-card)',
-        borderBottom: `1px solid ${tone}`,
-        color: 'var(--text-secondary)',
-      };
-  // A red pulled towards the theme's text colour: light pink on dark themes,
-  // deep red on light ones — legible on the tinted surface either way.
-  const accentText = maintenance
-    ? 'color-mix(in srgb, var(--danger) 40%, var(--text-primary))'
-    : tone;
+  const surface = {
+    background: `color-mix(in srgb, ${tone} 16%, var(--bg-base))`,
+    borderBottom: `2px solid ${tone}`,
+    color: 'var(--text-primary)',
+  };
+  // The accent pulled towards the theme's text colour: legible on the tinted
+  // surface on light and dark themes alike.
+  const accentText = `color-mix(in srgb, ${tone} 40%, var(--text-primary))`;
+  const Icon = maintenance ? Wrench : Megaphone;
 
   return (
     <motion.div
       initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }}
-      role="status" className="system-banner"
-      style={{
-        display: 'flex', alignItems: 'flex-start', gap: 10,
-        padding: '9px 14px',
-        ...surface,
-      }}>
-      <span style={{ color: accentText, flexShrink: 0, display: 'flex', paddingTop: 1 }}>
-        {maintenance ? <Wrench size={14} strokeWidth={2.4} /> : <Megaphone size={14} strokeWidth={2.4} />}
+      role="status" className="system-banner" style={surface}>
+      <span className="system-banner-icon" aria-hidden="true"
+        style={{ background: `color-mix(in srgb, ${tone} 22%, transparent)`, color: accentText }}>
+        <Icon size={18} strokeWidth={2.3} />
       </span>
 
-      <div style={{ flex: 1, minWidth: 0, fontSize: '.76rem', lineHeight: 1.5 }}>
-        {maintenance && (
-          <div style={{ fontWeight: 800, color: accentText, marginBottom: message ? 3 : 0 }}>
-            {t('system.maintenanceAdmin')}
-          </div>
-        )}
-        {message && (
-          <div style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{message}</div>
-        )}
+      <div className="system-banner-body">
+        <div className="system-banner-title" style={{ color: accentText }}>
+          {maintenance ? t('system.maintenanceAdmin') : t('system.announceLabel')}
+        </div>
+        {message && <div className="system-banner-text">{message}</div>}
+
+        <AnimatePresence initial={false}>
+          {asking && (
+            <motion.div key="ask" className="system-banner-ask"
+              initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }}>
+              <span className="system-banner-question">{t('system.announceAsk')}</span>
+              <span className="system-banner-choices">
+                <button type="button" className="system-banner-btn is-primary" onClick={() => hide(true)}
+                  style={{ background: tone }}>
+                  {t('system.announceNever')}
+                </button>
+                <button type="button" className="system-banner-btn" onClick={() => hide(false)}>
+                  {t('system.announceLater')}
+                </button>
+              </span>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
 
-      {!maintenance && (
-        <button onClick={dismiss} aria-label={t('system.announceDismiss')} className="banner-close"
-          style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 2,
-            color: 'var(--text-muted)', flexShrink: 0,
-            display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <X size={14} />
+      {!maintenance && !asking && (
+        <button type="button" onClick={() => setAsking(true)} aria-label={t('system.announceDismiss')}
+          className="banner-close">
+          <X size={18} strokeWidth={2.4} aria-hidden="true" />
         </button>
       )}
     </motion.div>

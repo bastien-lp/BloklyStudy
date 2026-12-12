@@ -11,10 +11,12 @@
  *     the viewer). Its x / y are % of the garden's object band, as they
  *     always were, and may go past 0..100: below 0 is left of the garden
  *     (beside or in front of the house), above 100 on the y axis is the
- *     front strip. Where the house stands, an object is always in front of
- *     it, never standing in a room. An object hung on the fence (`mount:
- *     'fence'`) hangs there while it is within the fence and behind the
- *     ground line; anywhere else it stands like the others.
+ *     front strip. Where the house stands, an object is in front of it,
+ *     never standing in a room — unless it was sent behind the house
+ *     (`behind`, the arrows): it then stands where it was put, drawn behind
+ *     the house and seen through its windows. An object hung on the fence
+ *     (`mount: 'fence'`) hangs there while it is within the fence and behind
+ *     the ground line; anywhere else it stands like the others.
  *   - ON A TERRACE (`on`: the terrace's module id): on its floor, x / y in %
  *     of the terrace's box like its furniture, drawn at most TERRACE_MAX_H
  *     tall so a tree stays a potted one.
@@ -29,6 +31,13 @@
  * shop item at the house's scale, times the student's `scale` (the resize
  * handle); its `rot` is drawn by GardenObjects. The stored spot is never
  * rewritten to fit; a drag saves the spot the object is drawn at.
+ *
+ * STACKING (since 2026-12-12): objects are drawn in three layers — on the
+ * terraces; on the ground behind the house (`behind`); on the ground and
+ * the flat roofs in front of it. Within a layer, the student's `z` (the
+ * arrows) comes first, higher in front, then the depth (further back drawn
+ * first). Without a `z`, a pet stands in front of the other objects and
+ * the rest at 0 (gardenStep). gardenRestack is what the arrows do.
  */
 
 import { FENCE_IMAGES, FENCE_GAP } from './materials';
@@ -127,9 +136,9 @@ export function gardenItemPlace(item, layout, fenceId = 'none') {
   }
 
   let base = clamp(y, band.y, world.h - 4);
-  // where the house stands, an object is in front of it
+  // where the house stands, an object is in front of it (unless sent behind it)
   const house = layout.floors[0];
-  if (house && x + w / 2 > house.x0 && x - w / 2 < house.x1) base = Math.max(base, groundY + PLINTH + 8);
+  if (!item.behind && house && x + w / 2 > house.x0 && x - w / 2 < house.x1) base = Math.max(base, groundY + PLINTH + 8);
   return { x, y: base, w, h, lift: 0, hung: false, on: null };
 }
 
@@ -137,11 +146,12 @@ export function gardenItemPlace(item, layout, fenceId = 'none') {
  * The stored spot of an object dropped with its base at (wx, wy), world
  * units: on the terrace or the flat roof under that point if there is one,
  * else on the ground; moved, like the drawing, to where the object can stand.
- * @param {{kind: string, scale?: number}} thing  the object (its kind and size)
+ * @param {{kind: string, scale?: number, behind?: boolean}} thing  the object
+ *   (its kind and size; one behind the house stays behind it on the ground)
  * @returns {{x: number, y: number, on: string|null}}
  */
 export function gardenSpotAt(thing, wx, wy, layout, fenceId = 'none') {
-  const { kind, scale } = thing;
+  const { kind, scale, behind } = thing;
   const roof = roofSurfaces(layout).find(r => r.w > 0
     && wx >= r.x && wx <= r.x + r.w && wy >= r.y - ROOF_REACH_UP && wy <= r.y + ROOF_REACH_DOWN);
   if (roof) {
@@ -154,7 +164,7 @@ export function gardenSpotAt(thing, wx, wy, layout, fenceId = 'none') {
   const band = layout.garden.band;
   const raw = terrace
     ? { kind, scale, on: terrace.id, x: pct(wx - terrace.x, terrace.w), y: pct(wy - terrace.y, terrace.h) }
-    : { kind, scale, x: pct(wx - band.x, band.w), y: pct(wy - band.y, band.h) };
+    : { kind, scale, behind, x: pct(wx - band.x, band.w), y: pct(wy - band.y, band.h) };
   const at = gardenItemPlace(raw, layout, fenceId);
   if (at.on) return { on: at.on, x: pct(at.x - terrace.x, terrace.w), y: pct(at.y - terrace.y, terrace.h) };
   // a hung object keeps the depth it was dropped at, so it can be taken off the fence again
@@ -180,4 +190,60 @@ export function gardenRoam(item, at, layout) {
   else if (roof) { x0 = roof.x; x1 = roof.x + roof.w; }
   else { x0 = Math.max(EDGE, at.x - ROAM_GROUND - half); x1 = Math.min(layout.world.w - EDGE, at.x + ROAM_GROUND + half); }
   return [Math.min(0, x0 + half - at.x), Math.max(0, x1 - half - at.x)];
+}
+
+/* ── Stacking (see the header) ──────────────────────────────────────────── */
+
+/** World units between two steps of the student's stacking: more than any depth. */
+const STACK_SPAN = 10000;
+
+/** An object's stacking step: its `z` when set, else 1 for a pet (in front) and 0. */
+export function gardenStep(item) {
+  if (Number.isFinite(item.z)) return item.z;
+  return outdoorSpec(item.kind)?.pet ? 1 : 0;
+}
+
+/**
+ * Its place in its layer's drawing order (a z-index): its step, then its
+ * depth; one hung on the fence is the furthest back of its step.
+ * @param {object} at  gardenItemPlace(item, …)
+ */
+export function gardenStackZ(item, at) {
+  return gardenStep(item) * STACK_SPAN + (at.hung ? 5 : Math.round(at.y) + 10);
+}
+
+/** The layer an object is drawn in: 'terrace', 'behind' (the house) or 'front'. */
+export function gardenLayer(item, layout) {
+  if (terraceOf(item, layout)) return 'terrace';
+  return item.behind && !item.on ? 'behind' : 'front';
+}
+
+/**
+ * What an arrow does to an object (`dir`: 'front' or 'back'): it goes to the
+ * front, or the back, of the objects drawn in its layer. Already at the back
+ * of those in front of the house, an object on the ground goes behind the
+ * house (at the front of what stands there); already at the front of those
+ * behind the house, it comes back in front of it (at their back).
+ * @param {object[]} items  the garden's objects (house.garden.items)
+ * @returns {{z: number, behind: boolean}} the changes to store (setGardenItem)
+ */
+export function gardenRestack(items, uid, dir, layout, fenceId = 'none') {
+  const item = items.find(it => it.uid === uid);
+  if (!item) return null;
+  const layer = gardenLayer(item, layout);
+  const order = it => gardenStackZ(it, gardenItemPlace(it, layout, fenceId));
+  const stepsIn = name => items.filter(it => it.uid !== uid && gardenLayer(it, layout) === name).map(gardenStep);
+  const others = items.filter(it => it.uid !== uid && gardenLayer(it, layout) === layer);
+  const mine = order(item);
+  const behind = layer === 'behind';
+  if (dir === 'front') {
+    if (behind && others.every(it => order(it) < mine)) {
+      return { behind: false, z: Math.min(0, ...stepsIn('front')) - 1 };
+    }
+    return { behind, z: Math.max(0, ...stepsIn(layer)) + 1 };
+  }
+  if (layer === 'front' && !item.on && others.every(it => order(it) > mine)) {
+    return { behind: true, z: Math.max(0, ...stepsIn('behind')) + 1 };
+  }
+  return { behind, z: Math.min(0, ...stepsIn(layer)) - 1 };
 }

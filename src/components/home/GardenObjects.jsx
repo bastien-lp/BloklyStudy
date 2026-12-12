@@ -3,12 +3,14 @@
  * placed, and the bamboo.
  * --------------------------------------------------------------------------
  * HTML in the scene's world layer, positioned in world units, so the objects
- * stack by depth (further back = drawn first) and can be dragged. The layer
- * is its own stacking context (`isolation`): that depth order stays inside
- * it, so the scene's layers keep theirs — a terrace's glass railing, drawn
+ * stack (the student's `z` from the arrows, then the depth: further back =
+ * drawn first; gardenPlace.js gardenStackZ) and can be dragged. The layer
+ * is its own stacking context (`isolation`): that order stays inside it,
+ * so the scene's layers keep theirs — a terrace's glass railing, drawn
  * after the objects standing on the terrace, stays in front of them. The
- * scene draws it twice (HouseScene): once for the objects standing on a
- * terrace, before the railings, and once for the ground and the flat roofs,
+ * scene draws it three times (HouseScene): the objects sent behind the
+ * house, before the house (seen through its windows); those standing on a
+ * terrace, before the railings; those on the ground and the flat roofs,
  * above the house, with the bamboo — an object on the front strip stands in
  * front of the house.
  *
@@ -39,12 +41,15 @@
  */
 
 import { memo, useCallback, useRef, useState } from 'react';
-import { gardenItemPlace, gardenSpotAt, gardenRoam } from '../../lib/house/gardenPlace';
+import { gardenItemPlace, gardenSpotAt, gardenRoam, gardenStackZ } from '../../lib/house/gardenPlace';
 import { outdoorSpec } from '../../lib/house/outdoor';
 import { learnPicture, pictureInfo } from '../../lib/house/furniture';
 import { NIGHT_INK, NIGHT_MIX } from '../../lib/house/dayLight';
 import { PET_ATLASES } from '../../lib/house/pets';
 import PetSprite from './PetSprite';
+
+/** Added to the z-index of the object being dragged: above everything in its layer. */
+const DRAG_LIFT = 50000000;
 
 /** A garden object's picture, darkened at night by a veil cut to its own shape. */
 function Picture({ src, night, hidden = false, onLearn }) {
@@ -162,8 +167,8 @@ function GardenObjects({
             style={{
               position: 'absolute', left: at.x - at.w / 2, top: at.y - at.h - at.lift,
               width: at.w, height: at.h,
-              // hung on the fence: behind everything standing on the ground
-              zIndex: (at.hung ? 5 : Math.round(at.y) + 10) + (dragging ? 2000 : 0),
+              // the arrows' order, then the depth (hung on the fence: furthest back)
+              zIndex: gardenStackZ(item, at) + (dragging ? DRAG_LIFT : 0),
               // a pet is caught by its sprite, wherever it has walked to
               pointerEvents: editable && !pet ? 'auto' : 'none', touchAction: 'none', cursor: editable ? 'grab' : 'default',
               transform: !pet && item.rot ? `rotate(${item.rot}deg)` : undefined,

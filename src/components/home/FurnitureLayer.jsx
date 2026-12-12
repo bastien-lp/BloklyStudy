@@ -9,6 +9,8 @@
  * grows towards the front), no drop shadow, and every picture stays whole
  * inside the room: it never slips behind a wall, yet its visible outline can
  * touch one. What a picture looks like is learnt when it loads, then cached.
+ * Stacking (furnitureZ): the windows at the back, the pets in front, the
+ * rest between; the arrows order the objects within their layer.
  *
  * Editable (Decorate mode): an object follows the finger or the mouse, within
  * the room, and is saved when released; a tap selects it (the page draws its
@@ -99,7 +101,8 @@ function FurnitureItem({
         // a pet stays on its feet (it walks along the floor), whatever its `rot`
         transform: `translate(-50%, -50%) rotate(${pet ? 0 : placed.rot || 0}deg)${dragging ? ' scale(1.06)' : ''}`,
         transition: dragging ? 'none' : 'transform .18s ease-out',
-        zIndex: furnitureZ(placed) + (dragging ? 1000 : 0),
+        // the room's layers (windows, objects, pets); the one dragged above all
+        zIndex: furnitureZ(placed, item) + (dragging ? 1000000 : 0),
         // a pet is caught by its sprite, wherever it has walked to
         pointerEvents: editable && !pet ? 'auto' : 'none', touchAction: 'none',
         cursor: editable ? (placed.locked ? 'pointer' : 'grab') : 'default',

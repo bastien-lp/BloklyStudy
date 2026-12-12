@@ -19,8 +19,9 @@
  *   - the furniture taken out of the shop (RETIRED_PRICES) is paid back
  *     once, at the price it cost (retiredRefundCoins); `retiredRefund`
  *     ({ v, coins, seen }) records it and shows a short note;
- *   - the garden options taken out of the toolbars (RETIRED_LOOKS: the two
- *     grounds drawn in code) are paid back once: their keys leave
+ *   - the garden options taken out of the toolbars or made free
+ *     (REFUNDED_LOOKS: the two grounds drawn in code, the valley horizon)
+ *     are paid back once: their keys leave
  *     `house.unlocks` in the same write, so nothing else needs storing; the
  *     device that wrote it shows a note (`lookRefund`, this visit only).
  * These conversions are written by one transaction (migrateReserve), so they
@@ -59,7 +60,7 @@ import {
   gardenRules, hasHarvester, HARVESTER_ID, SEGMENTS,
 } from '../lib/bambooGarden';
 import { readHouse, writeHouse, addToShed, ownedCopies } from '../lib/house/houseModel';
-import { retiredLookCoins } from '../lib/house/housePrices';
+import { refundedLookCoins } from '../lib/house/housePrices';
 import { questState, claimQuest } from '../lib/dailyQuests';
 import DailyQuests from '../components/DailyQuests';
 import { useFeature } from '../lib/appConfig';
@@ -167,7 +168,7 @@ export default function PageReserve({ user, prefs }) {
         }
         const house = readHouse(d);
         // the house as read has already lost the retired keys (writeHouse)
-        const looks = retiredLookCoins(storedUnlocks(d));
+        const looks = refundedLookCoins(storedUnlocks(d));
         if (house.migrated || looks > 0) patch.house = writeHouse(house.house);
         if (looks > 0) patch.coins = (patch.coins ?? d.coins ?? 0) + looks;
         const refund = pendingRefund(d);
@@ -191,7 +192,7 @@ export default function PageReserve({ user, prefs }) {
           setAutoReplay(next.bamboo.autoCut);
         }
         const needsMigration = readGarden(d, rulesNow).migrated || readHouse(d).migrated || !!pendingRefund(d)
-          || retiredLookCoins(storedUnlocks(d)) > 0;
+          || refundedLookCoins(storedUnlocks(d)) > 0;
         if (needsMigration && !migratedRef.current) {
           migratedRef.current = true;
           migrateReserve()

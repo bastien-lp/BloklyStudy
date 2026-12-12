@@ -161,9 +161,20 @@ export function furnitureRect(placed, item, roomW, roomH = ROOM_H) {
   return { x: (cx / roomW) * 100, y: (cy / roomH) * 100, side, sidePct: (side / roomW) * 100 };
 }
 
-/** Stacking order: the manual one when set, else deeper (lower y) behind. */
-export function furnitureZ(placed) {
-  return placed.z != null ? 200 + placed.z : Math.round(placed.y);
+/** The steps between two of a room's layers: more than any order within one. */
+const LAYER_SPAN = 100000;
+
+/**
+ * Stacking order in a room. Three layers (since 2026-12-12): the windows at
+ * the back, against the wall; the pets in front, walking past everything;
+ * the rest between. Within a layer, the manual order when set (the arrows),
+ * else deeper (lower y) behind.
+ * @param {object} placed  the placed object
+ * @param {object} [item]  its catalogue item (houseCatalog.js), for its layer
+ */
+export function furnitureZ(placed, item) {
+  const layer = item?.pet ? 2 : item?.cat === 'windows' ? 0 : 1;
+  return layer * LAYER_SPAN + (placed.z != null ? 200 + placed.z : Math.round(placed.y));
 }
 
 /** A new object, on top of everything already in the room. `uid` comes from the caller. */
