@@ -160,7 +160,7 @@ export default function AppShowcase() {
             <span className="shot-dot" style={{ background: '#ff5f57' }} />
             <span className="shot-dot" style={{ background: '#febc2e' }} />
             <span className="shot-dot" style={{ background: '#28c840' }} />
-            <span className="shot-url">blokly-study.app</span>
+            <span className="shot-url">bloklystudy.app</span>
           </div>
 
           {/* Scaled screenshot area */}

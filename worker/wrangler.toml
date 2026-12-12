@@ -9,7 +9,7 @@ compatibility_date = "2026-09-01"
 [vars]
 FIREBASE_PROJECT_ID = "bloklystudy-9a88f"
 # Browser origins allowed to call the worker (comma-separated).
-ALLOWED_ORIGINS = "http://localhost:5173,http://localhost:4173,https://bastien-lp.github.io"
+ALLOWED_ORIGINS = "http://localhost:5173,http://localhost:4173,https://bloklystudy.app,https://www.bloklystudy.app,https://bastien-lp.github.io"
 # Workers AI model used for flashcard generation (swap for a cheaper one if the
 # free daily budget runs out too often — see README).
 AI_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
@@ -31,7 +31,7 @@ ADMIN_UIDS = "VgHygV4pt5Qq7hL6yYQfXA0yql02"
 # The private key is a secret: `npx wrangler secret put VAPID_PRIVATE_KEY`
 # (local dev: worker/.dev.vars, git-ignored).
 VAPID_PUBLIC_KEY = "BPsnp-kb_4Wrzxdgsd4qf8sJwYuCLlXd0OThJN5XM0ZlIdhpgmaQSMGL0Ps_i3V20z3dTVxVG0llkAnEtrWUpn0"
-VAPID_SUBJECT = "https://bastien-lp.github.io/BloklyStudy/"
+VAPID_SUBJECT = "https://bloklystudy.app/"
 
 # Cron trigger: sends the reminders that are due, every minute (the end of a
 # focus timer must arrive on time). Cheap: one indexed query when nothing is due.

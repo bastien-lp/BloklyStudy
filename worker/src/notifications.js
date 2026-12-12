@@ -92,7 +92,7 @@ export const notificationRoutes = [
 // ── Helpers ──
 
 const available = env => Boolean(env.DB && env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY);
-const vapidOf = env => ({ publicKey: env.VAPID_PUBLIC_KEY, privateKey: env.VAPID_PRIVATE_KEY, subject: env.VAPID_SUBJECT || 'https://bastien-lp.github.io/BloklyStudy/' });
+const vapidOf = env => ({ publicKey: env.VAPID_PUBLIC_KEY, privateKey: env.VAPID_PRIVATE_KEY, subject: env.VAPID_SUBJECT || 'https://bloklystudy.app/' });
 
 async function readJson(request) {
   try { return await request.json(); } catch { return null; }

@@ -4,11 +4,10 @@ import react from '@vitejs/plugin-react'
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react()],
-  // Deployed as a GitHub Pages PROJECT site: https://bastien-lp.github.io/BloklyStudy/
-  // Every built URL is prefixed with this path. Consequences:
-  //   - the dev server is now at http://localhost:5173/BloklyStudy/
-  //   - files from public/ referenced in JS must go through `asset()`
-  //     (src/lib/assets.js), since Vite does not rewrite plain strings
-  // Changing the repository name means changing this value.
-  base: '/BloklyStudy/',
+  // Deployed on GitHub Pages behind the custom domain https://bloklystudy.app/
+  // (the old https://bastien-lp.github.io/BloklyStudy/ address redirects there).
+  // The site is served from the domain root, so the base is '/'.
+  // Files from public/ referenced in JS still go through `asset()`
+  // (src/lib/assets.js), so a future sub-path only needs this value changed.
+  base: '/',
 })

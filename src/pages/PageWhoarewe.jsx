@@ -658,8 +658,8 @@ export default function PageWhoarewe({ user }) {
           <motion.a whileHover={{ scale: 1.03, y: -2 }} whileTap={{ scale: .97 }}
             href="#" onClick={e => {
               e.preventDefault();
-              if (navigator.share) navigator.share({ title: 'Blokly Study', text: t('whoarewe.shareText'), url: 'https://bastien-lp.github.io/BloklyStudy/' });
-              else navigator.clipboard.writeText('https://bastien-lp.github.io/BloklyStudy/');
+              if (navigator.share) navigator.share({ title: 'Blokly Study', text: t('whoarewe.shareText'), url: 'https://bloklystudy.app/' });
+              else navigator.clipboard.writeText('https://bloklystudy.app/');
             }}
             style={{ padding: '12px', borderRadius: 12, background: 'var(--accent-subtle)',
               border: '1px solid var(--accent)', display: 'flex', alignItems: 'center',

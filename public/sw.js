@@ -16,7 +16,7 @@
  * built assets → cache first; images and fonts → cached copy, refreshed in
  * the background. Only GET requests are touched.
  *
- * Scope: the folder this file is served from (/BloklyStudy/ on GitHub Pages).
+ * Scope: the folder this file is served from (the root of bloklystudy.app).
  */
 
 const SHELL_CACHE = 'blokly-shell-v1';
@@ -24,7 +24,7 @@ const ASSET_CACHE = 'blokly-assets-v1';
 const MEDIA_CACHE = 'blokly-media-v1';
 const KNOWN_CACHES = [SHELL_CACHE, ASSET_CACHE, MEDIA_CACHE];
 
-const BASE = new URL(self.registration.scope).pathname;   // e.g. "/BloklyStudy/"
+const BASE = new URL(self.registration.scope).pathname;   // e.g. "/"
 const SHELL_URL = BASE;                                     // index.html
 const NAV_TIMEOUT_MS = 3000;
 const MAX_CRAWL = 400;

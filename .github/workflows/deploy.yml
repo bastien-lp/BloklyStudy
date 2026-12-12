@@ -1,6 +1,7 @@
 # Build the Vite app and publish it to GitHub Pages.
 #
-# Site: https://bastien-lp.github.io/BloklyStudy/
+# Site: https://bloklystudy.app/ (custom domain, set in Settings → Pages;
+# the old https://bastien-lp.github.io/BloklyStudy/ redirects there).
 #
 # PREREQUISITE (one-time, before the first push that includes this file):
 #   Repository Settings → Pages → Build and deployment → Source: "GitHub Actions".
