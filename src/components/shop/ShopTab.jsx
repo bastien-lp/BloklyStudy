@@ -590,7 +590,7 @@ function ShelfItem({ item, name, colours, owned, placed, price, coins, popping, 
               </span>
             </span>
           )}
-          <img className="bshop-img" src={item.image} alt="" draggable={false} loading="lazy"
+          <img className="bshop-img" src={item.image} alt="" draggable={false} loading="lazy" decoding="async"
             style={{ '--k': standHeight(item) }} />
           {colours && (
             <span className="bshop-dots" aria-hidden="true">

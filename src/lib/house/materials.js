@@ -79,12 +79,14 @@ export const ROOF_COLORS = {
 /**
  * Each ground's tones: `top` the garden band, `front` and `deep` the front
  * lawn below the ground line (from its edge down to the bottom of the scene),
- * `detail` its tufts, flowers or pebbles.
+ * `detail` its tufts or pebbles. Every ground is painted (GROUND_IMAGES):
+ * the tones are for the swatches drawn around a ground (fences, paths…).
+ * Gravel and meadow, the two grounds drawn in code, were retired on
+ * 2026-12-12 and paid back (RETIRED_LOOKS in housePrices.js): a garden that
+ * still names one shows the lawn (cleanOption).
  */
 export const GROUNDS = {
   lawn:   { top: '#8DB36A', front: '#6E9550', deep: '#587E40', detail: '#A6C783' },
-  gravel: { top: '#D3C8B5', front: '#B5A891', deep: '#9E907A', detail: '#A3957D' },
-  meadow: { top: '#9DB870', front: '#7D9A55', deep: '#668443', detail: '#E8C86A' },
   sand:   { top: '#E6CD98', front: '#DCC08A', deep: '#D4B383', detail: '#B9A06E' },
   forest: { top: '#7F8F45', front: '#5B6631', deep: '#36301D', detail: '#A0B060' },
   street: { top: '#B0AB9D', front: '#6A6D70', deep: '#4D5154', detail: '#8A8D90' },
@@ -93,9 +95,7 @@ export const GROUNDS = {
 };
 
 /**
- * Grounds painted as a picture rather than drawn in code (HomeGarden); the
- * others (gravel, meadow) are still drawn, and the tones above stand for a
- * painted one only in its swatch's fallback. The picture (cut out of its
+ * The grounds, each one painted picture (HomeGarden). The picture (cut out of its
  * white paper by scripts/key-ground.mjs, which prints `solidRow` and
  * `bottom`) is repeated under the whole scene, every other copy mirrored so
  * the copies meet without a seam. Its row `solidRow` (where the ground
@@ -149,30 +149,50 @@ export const FENCE_IMAGES = {
   stone:   fence('stone', 228, 152, 171, 66),
 };
 export const PATHS = ['stones', 'gravel', 'boards', 'none'];
-export const HORIZONS = ['forest', 'hills', 'city', 'sea', 'valley'];
+/**
+ * The horizons. The ids are stored (`house.garden.horizon`, and `horizon:<id>`
+ * in `house.unlocks` once bought): never rename one. Since 2026-12-12 each is
+ * a painting, which replaced the landscapes drawn in code under the same id:
+ * forest → a bamboo forest, hills → farmland, city → a town, sea → a beach
+ * with a lighthouse, valley → a countryside with a village; snow is new.
+ */
+export const HORIZONS = ['forest', 'hills', 'city', 'sea', 'valley', 'snow'];
 
 /**
- * Horizons painted as a picture rather than drawn in code (SkyLayer). The
- * picture holds the landscape only, on a transparent sky, so the scene's own
- * sky, sun, moon and stars stay behind it; at night it sinks into the night
- * blue like the rest of the outdoors.
+ * Each horizon is a pair of paintings of one landscape on a transparent sky
+ * (public/reserve/horizons/<id>-day / <id>-night, prepared by
+ * scripts/prepare-horizons.ps1), so the scene's own sky, sun, moon and stars
+ * stay behind it. Backdrop shows the day painting and fades the night one
+ * over it as the night falls (and back at dawn).
  *
- * Placement, in world units (lib/house/houseLayout.js): the picture is
+ * Placement, in world units (lib/house/houseLayout.js): the painting is
  * `worldW` wide whatever the house (one scale for every student), anchored on
  * the scene's right edge — the garden side, where the garden view looks — so
- * a smaller house only crops its left part. Its row `horizonRow` (pixels of
- * the file: where the land meets the far trees) sits `horizonLift` above the
- * top of the garden's grass; what lies lower is hidden by the grass band and
- * the front lawn, drawn in front of it.
+ * a smaller house only crops its left part. Its row `groundRow` sits on the
+ * top of the garden's grass: what lies lower (the painting's own foreground)
+ * is hidden by the grass band and the front lawn, drawn in front of it.
  *
- *   src         file in public/ (transparent PNG)
- *   w, h        the file's size in pixels
+ *   day, night  the two files in public/
+ *   thumb       a 104 px square of the day painting, for the swatch
+ *   w, h        the files' size in pixels
  *   worldW      drawn width, world units (2120 = the widest possible scene)
- *   horizonRow  row of the file that is the horizon
- *   horizonLift world units between that row and the top of the grass
+ *   groundRow   row of the files that sits on the top of the grass
+ *   fadeTop     rows at the top that fade into the sky (a landscape cut by
+ *               the top of its painting, so its edge never shows)
  */
+const horizon = (id, ext, groundRow, fadeTop = 0) => ({
+  day: asset(`reserve/horizons/${id}-day.${ext}`),
+  night: asset(`reserve/horizons/${id}-night.${ext}`),
+  thumb: asset(`reserve/horizons/${id}-thumb.png`),
+  w: 1493, h: 640, worldW: 2120, groundRow, fadeTop,
+});
 export const HORIZON_IMAGES = {
-  valley: { src: asset('reserve/horizons/valley.png'), w: 1493, h: 640, worldW: 2120, horizonRow: 350, horizonLift: 150 },
+  forest: horizon('forest', 'webp', 435, 140),
+  hills:  horizon('hills', 'webp', 390),
+  city:   horizon('city', 'webp', 410),
+  sea:    horizon('sea', 'webp', 440),
+  valley: horizon('valley', 'png', 400),
+  snow:   horizon('snow', 'webp', 380),
 };
 
 /**

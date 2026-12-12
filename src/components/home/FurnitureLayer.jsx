@@ -104,7 +104,7 @@ function FurnitureItem({
         pointerEvents: editable && !pet ? 'auto' : 'none', touchAction: 'none',
         cursor: editable ? (placed.locked ? 'pointer' : 'grab') : 'default',
       }}>
-      <img src={item.image} alt="" draggable={false}
+      <img src={item.image} alt="" draggable={false} decoding="async"
         onLoad={e => {
           learnPicture(item.image, e.currentTarget);
           setKnown(true);

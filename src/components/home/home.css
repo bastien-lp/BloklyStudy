@@ -128,25 +128,56 @@
   .hs-zoom { display: none; }
 }
 
-/* The bamboo sways from its foot; the glow behind a ripe bamboo breathes. */
+/* The painted horizon (Backdrop): the night painting fades over the day one
+   in one reading of the clock (useDayPhase reads it every 5 s), so the dusk
+   never steps. An opacity: the compositor plays it, nothing is repainted. */
+.hs-backdrop {
+  position: absolute;
+  overflow: hidden;
+  pointer-events: none;
+}
+.hs-backdrop img {
+  display: block;
+  max-width: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.hs-backdrop-night {
+  position: absolute;
+  inset: 0;
+  transition: opacity 5s linear;
+}
+
+/* The bamboo sways from its foot (BambooStalk: BASE_X, BASE_Y of its 220 x
+   480 box); the glow behind a ripe bamboo breathes. Both are a transform or
+   an opacity on an HTML box, so they run on the compositor and never repaint
+   the scene under them, even while the camera moves. */
+.hs-fill {
+  position: absolute;
+  inset: 0;
+}
 .hs-sway {
-  transform-box: view-box;
-  transform-origin: 110px 462px;
+  transform-origin: 50% 96.25%;
   animation: hs-sway 6.5s ease-in-out infinite;
 }
 @keyframes hs-sway {
   0%, 100% { transform: rotate(-0.9deg); }
   50% { transform: rotate(1.1deg); }
 }
-.hs-ripe { animation: hs-ripe 3.2s ease-in-out infinite; }
+.hs-ripe {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  top: 8.75%;
+  height: 95.83%;
+  pointer-events: none;
+  background: radial-gradient(closest-side, rgba(255, 227, 160, .55), rgba(255, 213, 128, .2) 50%, rgba(255, 213, 128, 0));
+  animation: hs-ripe 3.2s ease-in-out infinite;
+}
 @keyframes hs-ripe {
   0%, 100% { opacity: .55; }
   50% { opacity: 1; }
 }
-/* Both animations repaint their SVG every frame: hold them while the camera
-   moves so a pan or a pinch only has the world layer to slide. */
-.hs-world.is-moving .hs-sway,
-.hs-world.is-moving .hs-ripe { animation-play-state: paused; }
 
 /* ── The view around the stage ─────────────────────────────────────────── */
 
@@ -550,6 +581,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .hs-sway, .hs-ripe { animation: none; }
+  .hs-backdrop-night { transition: none; }
 }
 
 /* The hint shown when no toolbar is open: it wraps rather than being cut. */

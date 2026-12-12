@@ -45,8 +45,9 @@
  *   harvest          { id } the red panda's harvest being played, or null
  *   note             the one-time garden note ({ refund, seen }) or null
  *   refund           the one-time refund of retired objects ({ coins, seen }) or null
+ *   lookRefund       coins just paid back for retired garden options (0: none)
  *   onSaveHouse(next, price) → boolean
- *   onCut(), onGoShop(), onDismissNote(), onDismissRefund(),
+ *   onCut(), onGoShop(), onDismissNote(), onDismissRefund(), onDismissLookRefund(),
  *   onHarvestStrike(id), onHarvestDone(id)
  */
 
@@ -85,13 +86,38 @@ const TOP_INSET = 64;
 /** Where new garden objects are set down (x % of the plot), clear of the bamboo. */
 const GARDEN_SPOTS = [16, 36, 52, 88, 26, 44, 8, 60];
 
+/**
+ * A one-time note about coins paid back: a title, a line ending with the
+ * amount and a coin, and a close button.
+ */
+function CoinNote({ title, text, onClose }) {
+  const { t } = useTranslation();
+  return (
+    <motion.div className="hv-note" role="status" initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }}>
+      <Coins size={18} strokeWidth={2.2} aria-hidden="true" style={{ color: '#D8A23C', flexShrink: 0, marginTop: 2 }} />
+      <div className="hv-grow">
+        <div className="hv-strong" style={{ marginBottom: 3 }}>{title}</div>
+        <div className="hv-text">
+          {/* the coin (a block svg) sits inline, held to its amount by a no-break space */}
+          {text}{'\u00A0'}
+          <span style={{ display: 'inline-block', verticalAlign: '-2px' }}><CoinIcon size={12} /></span>
+        </div>
+      </div>
+      <button type="button" className="hv-round" onClick={onClose} aria-label={t('common.close')}
+        style={{ width: 40, height: 40, boxShadow: 'none', background: 'var(--bg-card)' }}>
+        <X size={17} strokeWidth={2.4} aria-hidden="true" />
+      </button>
+    </motion.div>
+  );
+}
+
 /** A unique id (only ever called from event handlers). */
 const uniqueId = prefix => `${prefix}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
 export default function HomeView({
   house, coins = 0, purchasedCounts = {}, bamboo, bambooView, rules, subjects, species, harvester, tints,
-  cutFx, cutting, harvest = null, note, refund = null,
-  onSaveHouse, onCut, onGoShop, onDismissNote, onDismissRefund, onHarvestStrike, onHarvestDone,
+  cutFx, cutting, harvest = null, note, refund = null, lookRefund = 0,
+  onSaveHouse, onCut, onGoShop, onDismissNote, onDismissRefund, onDismissLookRefund, onHarvestStrike, onHarvestDone,
 }) {
   const { t, formatNumber } = useTranslation();
   const [view, setView] = useState({ type: 'home' });
@@ -485,6 +511,11 @@ export default function HomeView({
   const title = current.type === 'garden' ? t('homeScene.garden')
     : current.type === 'bamboo' ? t('homeScene.gardenTab.bamboo') : null;
 
+  // The one-time notes, one at a time: the bamboo rebalance, then the refunds.
+  const noteOpen = !!note && !note.seen;
+  const refundOpen = !noteOpen && !!refund && !refund.seen && refund.coins > 0;
+  const looksOpen = !noteOpen && !refundOpen && lookRefund > 0;
+
   const stage = (
     <div className={`hv${full ? ' is-full' : ''}`}>
       <HouseScene house={shown} bamboo={bambooView} species={species} tints={tints}
@@ -563,25 +594,17 @@ export default function HomeView({
         </div>
       )}
 
-      {/* the one-time notes: the bamboo rebalance first, then the refund of retired objects */}
+      {/* the one-time notes: the bamboo rebalance first, then the refunds of retired objects and options */}
       <AnimatePresence>
-        {(!note || note.seen) && refund && !refund.seen && refund.coins > 0 && (
-          <motion.div key="refund" className="hv-note" role="status" initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }}>
-            <Coins size={18} strokeWidth={2.2} aria-hidden="true" style={{ color: '#D8A23C', flexShrink: 0, marginTop: 2 }} />
-            <div className="hv-grow">
-              <div className="hv-strong" style={{ marginBottom: 3 }}>{t('homeScene.refundTitle')}</div>
-              <div className="hv-text">
-                {t('homeScene.refundText', { coins: formatNumber(refund.coins) })}{'\u00A0'}
-                <span style={{ display: 'inline-block', verticalAlign: '-2px' }}><CoinIcon size={12} /></span>
-              </div>
-            </div>
-            <button type="button" className="hv-round" onClick={onDismissRefund} aria-label={t('common.close')}
-              style={{ width: 40, height: 40, boxShadow: 'none', background: 'var(--bg-card)' }}>
-              <X size={17} strokeWidth={2.4} aria-hidden="true" />
-            </button>
-          </motion.div>
+        {refundOpen && (
+          <CoinNote key="refund" title={t('homeScene.refundTitle')} onClose={onDismissRefund}
+            text={t('homeScene.refundText', { coins: formatNumber(refund.coins) })} />
         )}
-        {note && !note.seen && (
+        {looksOpen && (
+          <CoinNote key="looks" title={t('homeScene.lookRefundTitle')} onClose={onDismissLookRefund}
+            text={t('homeScene.lookRefundText', { coins: formatNumber(lookRefund) })} />
+        )}
+        {noteOpen && (
           <motion.div key="garden" className="hv-note" role="status" initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }}>
             <Sprout size={18} strokeWidth={2.2} aria-hidden="true" style={{ color: 'var(--success, #4F7A38)', flexShrink: 0, marginTop: 2 }} />
             <div className="hv-grow">

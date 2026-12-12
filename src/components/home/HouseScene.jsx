@@ -6,9 +6,10 @@
  * edited and what happens on a tap is decided by its parent.
  *
  * LAYERS (world units, one transformed element; docs/house-system.md §4):
- *   1. main SVG — sky and horizon (SkyLayer), the ground and the garden's
- *      fixed decor (HomeGarden), the rooms (RoomBack), the shell
- *      (HouseStructure);
+ *   0. sky SVG — the sky, its stars, the sun and the moon (SkyLayer), then
+ *      the painted horizon, by day and by night (Backdrop, HTML);
+ *   1. main SVG — the ground and the garden's fixed decor (HomeGarden), the
+ *      rooms (RoomBack), the shell (HouseStructure);
  *   2. the furniture of each room (FurnitureLayer, HTML); a pet wanders
  *      along its whole floor (`spanLo` / `spanHi`), through the other rooms;
  *   3. the garden objects standing on terraces (GardenObjects, HTML, its own
@@ -38,7 +39,11 @@
  *
  * PERFORMANCE: the layers are memoised on what they draw, and the props they
  * get are kept stable (the layout's own boxes, callbacks that never change),
- * so the sky's readings re-render the sky and little else.
+ * so the sky's readings re-render the sky and little else. What moves for
+ * long (the bamboo's sway and glow, the horizon's dusk) is a transform or an
+ * opacity on an HTML box, which the compositor plays without repainting the
+ * scene under it; the night's veils use as few SVG masks, over as little
+ * area, as they can (HomeGarden).
  *
  * Props: see the destructuring below.
  */
@@ -48,11 +53,12 @@ import { motion, MotionConfig, useReducedMotion } from 'motion/react';
 import { Plus, Minus, Maximize2 } from 'lucide-react';
 import { useTranslation } from '../../i18n';
 import { layoutHouse } from '../../lib/house/houseLayout';
-import { GROUNDS, GROUND_IMAGES } from '../../lib/house/materials';
+import { GROUND_IMAGES, OPTION_GROUPS } from '../../lib/house/materials';
 import { terraceOf } from '../../lib/house/gardenPlace';
 import useDayPhase from './useDayPhase';
 import useCamera, { fitRect } from './useCamera';
-import SkyLayer from './SkyLayer';
+import SkyLayer, { SKY_PAD } from './SkyLayer';
+import Backdrop from './Backdrop';
 import HomeGarden from './HomeGarden';
 import HouseStructure from './HouseStructure';
 import GardenObjects from './GardenObjects';
@@ -66,7 +72,7 @@ import './home.css';
 const TAP_PX = 8;
 const TAP_MS = 450;
 /** How far past its left and right sides the world may show: the sky
- *  (SkyLayer SPAN_PAD) and the ground (HomeGarden PAD) are drawn 600 world
+ *  (SkyLayer SKY_PAD, Backdrop) and the ground (HomeGarden PAD) are drawn 600 world
  *  units further, so the stage's plain background never shows beside them. */
 const SIDE_PAD = 560;
 /** The bamboo as a tap target: half its width, and the height of one segment (BambooStalk). */
@@ -74,7 +80,7 @@ const BAMBOO_HALF_W = 60;
 const BAMBOO_SEG_H = 44;
 
 /** The colour of the ground at the bottom of the scene (the stage shows it under the world). */
-const groundBottom = id => GROUND_IMAGES[id]?.bottom || (GROUNDS[id] || GROUNDS.lawn).deep;
+const groundBottom = id => (GROUND_IMAGES[id] || GROUND_IMAGES[OPTION_GROUPS.ground.fallback]).bottom;
 
 /** The world rectangle a focus shows. */
 function focusRect(layout, focus) {
@@ -388,8 +394,11 @@ export default function HouseScene({
           <motion.div ref={layerRef} className="hs-world"
             style={{ width: world.w, height: world.h, x: mv.x, y: mv.y, scale: mv.k, originX: 0, originY: 0, '--inv-k': mv.invK }}>
             <svg className="hs-layer" width={world.w} height={world.h} viewBox={`0 0 ${world.w} ${world.h}`} aria-hidden="true">
+              <SkyLayer uid={uid} world={world} bandTop={garden.bandTop} sky={sky} />
+            </svg>
+            <Backdrop horizon={house.garden.horizon} world={world} bandTop={garden.bandTop} night={sky.night} pad={SKY_PAD} />
+            <svg className="hs-layer" width={world.w} height={world.h} viewBox={`0 0 ${world.w} ${world.h}`} aria-hidden="true">
               <SceneDefs uid={uid} />
-              <SkyLayer uid={uid} world={world} bandTop={garden.bandTop} sky={sky} tint={tint} horizon={house.garden.horizon} />
               <HomeGarden layout={layout} look={house.garden} tint={tint} night={sky.night} uid={uid} />
               {layout.modules.map(box => (
                 <RoomBack key={box.id} box={{ x: box.x, y: box.y, w: box.w, h: box.h }} module={box.module} uid={uid}

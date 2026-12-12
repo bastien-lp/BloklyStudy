@@ -1,0 +1,64 @@
+/*
+ * gardenScene.css — the endless movements of GardenScene's plant.
+ * ---------------------------------------------------------------------------
+ * The plant's sway and the fireflies of a ripe plant never stop, so they are
+ * CSS transforms and opacities on HTML boxes: the compositor plays them
+ * without repainting the garden or the scene drawn under them (a transform
+ * animated on an SVG group is redrawn by the page every frame).
+ */
+
+/* A drawing laid over the plot's first one, the same size. */
+.gp-layer {
+  position: absolute;
+  inset: 0;
+}
+
+/* The plant sways from its foot (--gp-foot-x / -y, set by GardenPlant). */
+.gp-sway {
+  transform-origin: var(--gp-foot-x) var(--gp-foot-y);
+  animation: gp-sway 7s ease-in-out infinite;
+}
+.gp-sway-ripe { animation-name: gp-sway-ripe; }
+@keyframes gp-sway {
+  0%, 50%, 100% { transform: rotate(0deg); }
+  25% { transform: rotate(.6deg); }
+  75% { transform: rotate(-.6deg); }
+}
+@keyframes gp-sway-ripe {
+  0%, 50%, 100% { transform: rotate(0deg); }
+  25% { transform: rotate(1.2deg); }
+  75% { transform: rotate(-1.2deg); }
+}
+
+/* A firefly rises the height of its track (from just above the ground to
+   near the top of the plot), glowing up then fading out. */
+.gp-firefly-track {
+  position: absolute;
+  pointer-events: none;
+}
+.gp-firefly {
+  position: absolute;
+  inset: 0;
+  animation: gp-rise 4s ease-out infinite backwards;
+}
+.gp-firefly::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: #FFDC8C;
+  transform: translateY(50%);
+}
+@keyframes gp-rise {
+  0% { transform: translateY(0); opacity: 0; }
+  50% { opacity: .95; }
+  100% { transform: translateY(-100%); opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gp-sway { animation: none; }
+  .gp-firefly { animation: none; opacity: 0; }
+}

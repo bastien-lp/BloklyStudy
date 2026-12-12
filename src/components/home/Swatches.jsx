@@ -4,8 +4,10 @@
  * One 52 × 52 SVG per option, in the colours the renderer uses
  * (lib/house/materials.js), so what a student picks in a toolbar is what
  * appears in the house: a few shapes per option, the same rounded stroke
- * everywhere, or, for what the scene paints (the lawn, the fences, the
- * garden's objects and trees, a painted horizon), its own picture. No emoji.
+ * everywhere, or, for what the scene paints (the grounds, the fences, the
+ * garden's objects and trees), its own picture, and for a horizon a small
+ * thumbnail of its painting (so a toolbar never downloads the paintings).
+ * No emoji.
  *
  * <Swatch group="wallpaper" id="botanical" />
  */
@@ -148,23 +150,7 @@ function PaintedGround({ image }) {
 }
 
 function Ground({ id }) {
-  if (GROUND_IMAGES[id]) return <PaintedGround image={GROUND_IMAGES[id]} />;
-  const g = GROUNDS[id] || GROUNDS.lawn;
-  return (
-    <g>
-      <rect width={S} height={S} fill={g.top} />
-      <rect y="38" width={S} height="14" fill={g.front} />
-      {id === 'lawn' && [[8, 12], [20, 24], [36, 10], [44, 28], [14, 32]].map(([x, y]) => (
-        <path key={`${x}${y}`} d={`M${x} ${y} l2 -5 M${x + 3} ${y} l-1 -6`} stroke={g.detail} strokeWidth="1.4" strokeLinecap="round" />
-      ))}
-      {id === 'gravel' && [[8, 10], [18, 22], [30, 12], [42, 24], [12, 30], [36, 32], [24, 6]].map(([x, y]) => (
-        <circle key={`${x}${y}`} cx={x} cy={y} r="1.8" fill={g.detail} />
-      ))}
-      {id === 'meadow' && [[10, 14], [26, 22], [40, 12], [18, 30], [44, 30]].map(([x, y]) => (
-        <circle key={`${x}${y}`} cx={x} cy={y} r="2.4" fill={g.detail} />
-      ))}
-    </g>
-  );
+  return <PaintedGround image={GROUND_IMAGES[id] || GROUND_IMAGES.lawn} />;
 }
 
 function Fence({ id }) {
@@ -196,40 +182,9 @@ function GardenPathSwatch({ id }) {
   );
 }
 
-/** A painted horizon: a square of its picture, centred on its horizon row. */
-function PaintedHorizon({ image }) {
-  const side = image.h * 0.62;
-  const vx = (image.w - side) / 2;
-  const vy = Math.max(0, Math.min(image.h - side, image.horizonRow - side * 0.62));
-  return (
-    <svg x="0" y="0" width={S} height={S} viewBox={`${vx} ${vy} ${side} ${side}`} preserveAspectRatio="xMidYMid slice">
-      <image href={image.src} width={image.w} height={image.h} />
-    </svg>
-  );
-}
-
+/** A horizon: its thumbnail (a square of the day painting) over the day sky. */
 function Horizon({ id }) {
-  const painted = HORIZON_IMAGES[id];
-  const scene = painted ? null : {
-    forest: [8, 18, 28, 38, 48].map((x, i) => (
-      <path key={x} d={`M${x} 40 L${x - 6} 40 L${x} ${22 - (i % 2) * 6} L${x + 6} 40 Z`} fill="#4F6E4A" />
-    )),
-    hills: (
-      <g>
-        <path d="M0 40 Q14 18 28 32 Q40 22 52 30 V40 Z" fill="#8FAA78" />
-        <path d="M0 40 Q20 30 36 38 Q46 34 52 36 V40 Z" fill="#6F8E5C" />
-      </g>
-    ),
-    city: [[4, 22, 9], [14, 16, 8], [23, 26, 10], [34, 12, 7], [42, 20, 9]].map(([x, y, w]) => (
-      <rect key={x} x={x} y={y} width={w} height={40 - y} fill="#7A8694" />
-    )),
-    sea: (
-      <g>
-        <rect y="28" width={S} height="12" fill="#5F93B5" />
-        <path d="M6 33 q3 -2 6 0 M26 36 q3 -2 6 0 M40 31 q3 -2 6 0" stroke="#D9ECF6" strokeWidth="1.2" fill="none" strokeLinecap="round" />
-      </g>
-    ),
-  }[id];
+  const image = HORIZON_IMAGES[id];
   return (
     <g>
       <defs>
@@ -239,8 +194,7 @@ function Horizon({ id }) {
         </linearGradient>
       </defs>
       <rect width={S} height={S} fill={`url(#sw-sky-${id})`} />
-      {painted ? <PaintedHorizon image={painted} /> : scene}
-      {!painted && <rect y="40" width={S} height="12" fill={GROUNDS.lawn.top} />}
+      {image && <image href={image.thumb} width={S} height={S} preserveAspectRatio="xMidYMid slice" />}
     </g>
   );
 }

@@ -2,14 +2,16 @@
  * BambooStalk — the garden's single bamboo, growing and being cut.
  * --------------------------------------------------------------------------
  * Fills its parent (an HTML box of 220 × 480 world units placed by
- * GardenObjects, its base at the bottom centre) with an SVG drawing.
+ * GardenObjects, its base at the bottom centre) with SVG drawings.
  *
  * GROWTH: the stalk is SEGMENTS (8) segments of 30 minutes each
  * (lib/bambooGarden.js). A new segment rises from the node below on a
  * spring, its leaves unfurl a moment later, and the topmost segment grows
  * continuously with the minutes banked in it. The stalk sways gently (a CSS
- * transform, stopped by prefers-reduced-motion). Full: a warm glow pulses
- * behind it; the "ready" pill is drawn by the scene above it.
+ * transform on its own HTML box, stopped by prefers-reduced-motion). Full: a
+ * warm glow pulses behind it (an HTML box's opacity); the "ready" pill is
+ * drawn by the scene above it. Both run on the compositor: an animation that
+ * never ends must not repaint the scene behind it every frame.
  *
  * CUT (≈ 1.2 s, `cutFx` = { id, segments, frac, done } describes the stalk that is
  * cut): a slash trail across the foot, the stalk tilts back, falls and
@@ -53,6 +55,22 @@ const rand = i => {
   const s = Math.sin(i * 12.9898 + 78.233) * 43758.5453;
   return s - Math.floor(s);
 };
+
+/** Each drawing fills the bamboo's box; what passes its edges (leaves, the fall) still shows. */
+const DRAWING = { position: 'absolute', inset: 0, width: '100%', height: '100%', overflow: 'visible', display: 'block' };
+
+/** The stalk's shading, light on the left: one per drawing that uses it. */
+function StalkGradient({ id, tint }) {
+  return (
+    <defs>
+      <linearGradient id={id} x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0" stopColor={tint(STALK_LIGHT)} />
+        <stop offset=".38" stopColor={tint(STALK_MID)} />
+        <stop offset="1" stopColor={tint(STALK_DARK)} />
+      </linearGradient>
+    </defs>
+  );
+}
 
 /** A long, drooping bamboo leaf from its attachment point. */
 function leafPath(x, y, dir, len, droop) {
@@ -233,44 +251,40 @@ function BambooStalk({ pct = 0, segments = 0, ripe = false, tints = [], cutFx = 
   }
 
   const frac = segments > 0 ? Math.max(0, Math.min(1, pct * SEGMENTS - (segments - 1))) : 0;
+  // Two drawings over each other: the standing stalk, in an HTML box that
+  // sways (a composited CSS transform: home.css .hs-sway), then the tuft at
+  // its foot and the cut, which stay still. Each has its own gradient.
   return (
-    <svg viewBox={`0 0 ${VB_W} ${VB_H}`} aria-hidden="true"
-      style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', overflow: 'visible', display: 'block' }}>
-      <defs>
-        <linearGradient id={gradId} x1="0" y1="0" x2="1" y2="0">
-          <stop offset="0" stopColor={tint(STALK_LIGHT)} />
-          <stop offset=".38" stopColor={tint(STALK_MID)} />
-          <stop offset="1" stopColor={tint(STALK_DARK)} />
-        </linearGradient>
-        <radialGradient id={`${id}-ripe`}>
-          <stop offset="0" stopColor="#FFE3A0" stopOpacity=".55" />
-          <stop offset=".5" stopColor="#FFD580" stopOpacity=".2" />
-          <stop offset="1" stopColor="#FFD580" stopOpacity="0" />
-        </radialGradient>
-      </defs>
+    <>
+      {ripe && !playing && <div className="hs-ripe" aria-hidden="true" />}
 
-      {ripe && !playing && (
-        <ellipse className="hs-ripe" cx={BASE_X} cy={BASE_Y - 190} rx="110" ry="230" fill={`url(#${id}-ripe)`} />
-      )}
+      <motion.div key={cutFx?.id || 'stalk'} className="hs-fill" {...after}>
+        <div className={reduced ? 'hs-fill' : 'hs-fill hs-sway'}>
+          <svg viewBox={`0 0 ${VB_W} ${VB_H}`} aria-hidden="true" style={DRAWING}>
+            <StalkGradient id={gradId} tint={tint} />
+            {segments === 0
+              ? <Sprout leaf={leaf} delay={cutFx ? (reduced ? 0.2 : 0.9) : 0.1} />
+              : <StalkBody segments={segments} frac={frac} gradId={gradId} leaf={leaf} animate />}
+          </svg>
+        </div>
+      </motion.div>
 
-      <motion.g key={cutFx?.id || 'stalk'} {...after}>
-        <g className={reduced ? undefined : 'hs-sway'}>
-          {segments === 0
-            ? <Sprout leaf={leaf} delay={cutFx ? (reduced ? 0.2 : 0.9) : 0.1} />
-            : <StalkBody segments={segments} frac={frac} gradId={gradId} leaf={leaf} animate />}
+      <svg viewBox={`0 0 ${VB_W} ${VB_H}`} aria-hidden="true" style={DRAWING}>
+        {/* a tuft at the foot */}
+        <g stroke={tint('#4F7A38')} strokeWidth="2.2" strokeLinecap="round" fill="none">
+          <path d={`M${BASE_X - 20} ${BASE_Y + 1} q-4 -10 -10 -13`} />
+          <path d={`M${BASE_X - 13} ${BASE_Y + 2} q1 -12 -3 -17`} />
+          <path d={`M${BASE_X + 15} ${BASE_Y + 2} q2 -11 8 -15`} />
+          <path d={`M${BASE_X + 22} ${BASE_Y + 1} q5 -7 12 -8`} />
         </g>
-      </motion.g>
-
-      {/* a tuft at the foot */}
-      <g stroke={tint('#4F7A38')} strokeWidth="2.2" strokeLinecap="round" fill="none">
-        <path d={`M${BASE_X - 20} ${BASE_Y + 1} q-4 -10 -10 -13`} />
-        <path d={`M${BASE_X - 13} ${BASE_Y + 2} q1 -12 -3 -17`} />
-        <path d={`M${BASE_X + 15} ${BASE_Y + 2} q2 -11 8 -15`} />
-        <path d={`M${BASE_X + 22} ${BASE_Y + 1} q5 -7 12 -8`} />
-      </g>
-
-      {playing && <CutBamboo key={cutFx.id} fx={cutFx} gradId={gradId} leaf={leaf} reduced={reduced} clipId={`${id}-cut`} />}
-    </svg>
+        {playing && (
+          <>
+            <StalkGradient id={`${gradId}-cut`} tint={tint} />
+            <CutBamboo key={cutFx.id} fx={cutFx} gradId={`${gradId}-cut`} leaf={leaf} reduced={reduced} clipId={`${id}-cut`} />
+          </>
+        )}
+      </svg>
+    </>
   );
 }
 

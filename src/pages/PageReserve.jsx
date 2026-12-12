@@ -18,7 +18,11 @@
  *     and a short note (`gardenNote`) explains it.
  *   - the furniture taken out of the shop (RETIRED_PRICES) is paid back
  *     once, at the price it cost (retiredRefundCoins); `retiredRefund`
- *     ({ v, coins, seen }) records it and shows a short note.
+ *     ({ v, coins, seen }) records it and shows a short note;
+ *   - the garden options taken out of the toolbars (RETIRED_LOOKS: the two
+ *     grounds drawn in code) are paid back once: their keys leave
+ *     `house.unlocks` in the same write, so nothing else needs storing; the
+ *     device that wrote it shows a note (`lookRefund`, this visit only).
  * These conversions are written by one transaction (migrateReserve), so they
  * happen exactly once even with several devices open; the old fields stay
  * in place as history.
@@ -55,6 +59,7 @@ import {
   gardenRules, hasHarvester, HARVESTER_ID, SEGMENTS,
 } from '../lib/bambooGarden';
 import { readHouse, writeHouse, addToShed, ownedCopies } from '../lib/house/houseModel';
+import { retiredLookCoins } from '../lib/house/housePrices';
 import { questState, claimQuest } from '../lib/dailyQuests';
 import DailyQuests from '../components/DailyQuests';
 import { useFeature } from '../lib/appConfig';
@@ -77,6 +82,9 @@ function pendingRefund(d) {
   const coins = retiredRefundCoins(d.purchasedCounts || {});
   return coins > 0 ? { v: 1, coins, seen: false } : null;
 }
+
+/** The option keys stored in the document, as they are (retired ones included). */
+const storedUnlocks = d => (Array.isArray(d.house?.unlocks) ? d.house.unlocks : []);
 
 /** Everything the page shows, from the document (or an empty account). */
 function readReserve(d = {}, rules) {
@@ -118,6 +126,8 @@ export default function PageReserve({ user, prefs }) {
   const [pendingCoins, setPendingCoins] = useState(0);
   // An auto-harvester cut that is waiting to be shown.
   const [autoReplay, setAutoReplay] = useState(null);
+  // Coins just paid back for retired garden options, for a note (see the header).
+  const [lookRefund, setLookRefund] = useState(0);
   // The red panda's harvest being played: { id, fx, coins, view, struck }.
   const [harvest, setHarvest] = useState(null);
   const harvestRef = useRef(null);
@@ -156,13 +166,17 @@ export default function PageReserve({ user, prefs }) {
           Object.assign(patch, settleGardenMigration(d, garden));
         }
         const house = readHouse(d);
-        if (house.migrated) patch.house = writeHouse(house.house);
+        // the house as read has already lost the retired keys (writeHouse)
+        const looks = retiredLookCoins(storedUnlocks(d));
+        if (house.migrated || looks > 0) patch.house = writeHouse(house.house);
+        if (looks > 0) patch.coins = (patch.coins ?? d.coins ?? 0) + looks;
         const refund = pendingRefund(d);
         if (refund) {
           patch.coins = (patch.coins ?? d.coins ?? 0) + refund.coins;
           patch.retiredRefund = refund;
         }
         if (Object.keys(patch).length) tx.set(ref, patch, { merge: true });
+        return looks;
       });
     }
 
@@ -176,10 +190,13 @@ export default function PageReserve({ user, prefs }) {
           replayedRef.current = true;
           setAutoReplay(next.bamboo.autoCut);
         }
-        const needsMigration = readGarden(d, rulesNow).migrated || readHouse(d).migrated || !!pendingRefund(d);
+        const needsMigration = readGarden(d, rulesNow).migrated || readHouse(d).migrated || !!pendingRefund(d)
+          || retiredLookCoins(storedUnlocks(d)) > 0;
         if (needsMigration && !migratedRef.current) {
           migratedRef.current = true;
-          migrateReserve().catch(e => reportSaveError(e));
+          migrateReserve()
+            .then(looks => { if (looks > 0) setLookRefund(looks); })
+            .catch(e => reportSaveError(e));
         }
       }
       setLoading(false);
@@ -440,9 +457,10 @@ export default function PageReserve({ user, prefs }) {
                 species={prefs?.plantId || 'bamboo'} harvester={hasHarvester(reserve.purchasedCounts)} tints={tints}
                 cutFx={cutFx} cutting={!!harvest || (!!cutFx && !cutFx.done)}
                 harvest={harvest} onHarvestStrike={strikeHarvest} onHarvestDone={finishHarvest}
-                note={reserve.gardenNote} refund={reserve.retiredRefund}
+                note={reserve.gardenNote} refund={reserve.retiredRefund} lookRefund={lookRefund}
                 onSaveHouse={saveHouse} onCut={cutGarden}
-                onGoShop={() => setTab('shop')} onDismissNote={dismissNote} onDismissRefund={dismissRefund} />
+                onGoShop={() => setTab('shop')} onDismissNote={dismissNote} onDismissRefund={dismissRefund}
+                onDismissLookRefund={() => setLookRefund(0)} />
               {questsOpen && (
                 <DailyQuests state={questState(main || {}, reserve, user.uid, questDay)}
                   onClaim={claimDailyQuest} busyId={claiming} />

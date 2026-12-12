@@ -33,15 +33,29 @@ export const HOUSE_PRICES = Object.freeze({
   wallpaper:  { none: 0, stripes: 40, dots: 40, grid: 50, herringbone: 60, botanical: 80 },
   flooring:   { oak: 0, carpet: 40, concrete: 50, darkWood: 60, tiles: 60, herringbone: 80 },
   skirting:   {},   // free
-  ground:     { lawn: 0, gravel: 60, meadow: 80, sand: 80, street: 90, forest: 100, leaves: 100, snow: 120 },
+  ground:     { lawn: 0, sand: 80, street: 90, forest: 100, leaves: 100, snow: 120 },
   fence: {
     picket: 0, none: 0, woven: 60, hedge: 80, iron: 100,
     rail: 40, rope: 40, chain: 50, panel: 70, lattice: 70, bamboo: 70, arched: 80,
     slats: 90, modern: 110, gabion: 110, leaf: 120, stone: 130,
   },
   path:       { stones: 0, none: 0, gravel: 40, boards: 70 },
-  horizon:    { forest: 0, hills: 100, city: 120, sea: 140, valley: 100 },
+  horizon:    { forest: 0, hills: 100, city: 120, sea: 140, valley: 100, snow: 140 },
 });
+
+/**
+ * Options taken out of the toolbars, as stored in `house.unlocks`, and what
+ * they cost: gravel and meadow, the two grounds drawn in code, retired on
+ * 2026-12-12. An account that bought one is paid it back once, and the key
+ * leaves its unlocks in the same write (retiredLookCoins, PageReserve), so
+ * it is never paid twice. Never reuse one of these ids for a new option.
+ */
+export const RETIRED_LOOKS = Object.freeze({ 'ground:gravel': 60, 'ground:meadow': 80 });
+
+/** What the retired options among these unlocks cost (0 when there is none). */
+export function retiredLookCoins(unlocks = []) {
+  return [...new Set(unlocks)].reduce((sum, key) => sum + (RETIRED_LOOKS[key] || 0), 0);
+}
 
 /** The price of one option of a group (0 when free or unknown). */
 export function optionPrice(group, id) {

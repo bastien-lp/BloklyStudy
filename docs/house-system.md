@@ -16,8 +16,8 @@ prices or the interaction model.
 |---|---|
 | `src/lib/house/houseModel.js` | Data model: constants, `readHouse` (migration), `writeHouse` (sanitiser), pure edit operations (add a module, enlarge it, remove it, add a floor or a terrace, restyle, place furniture). No React, no Firestore. |
 | `src/lib/house/houseLayout.js` | Geometry: turns a house into world rectangles (modules, slabs, walls, doors, roofs, the garden plot, the Build mode's "+" slots, the world bounds). Pure. |
-| `src/lib/house/housePrices.js` | **Every price of the house and garden in one object** (`HOUSE_PRICES`). Tune the economy here. |
-| `src/lib/house/materials.js` | Palettes and the list of options: paints, wallpapers, floors, skirtings, facades, roofs, garden ground (`GROUND_IMAGES` for the painted ones: lawn, sand, forest floor, pavement, snow, autumn leaves), fences (`FENCE_IMAGES`), paths, horizons (`HORIZON_IMAGES` for the painted ones), garden objects and trees (`GARDEN_LIST`: picture size, height in the scene, glow, hung on the fence; they are sold in the shop, §4.3). |
+| `src/lib/house/housePrices.js` | **Every price of the house and garden in one object** (`HOUSE_PRICES`). Tune the economy here. Also the options retired from the toolbars (`RETIRED_LOOKS`) and their one-time refund (`retiredLookCoins`, §3.4). |
+| `src/lib/house/materials.js` | Palettes and the list of options: paints, wallpapers, floors, skirtings, facades, roofs, garden ground (`GROUND_IMAGES`, all painted: lawn, sand, forest floor, pavement, snow, autumn leaves), fences (`FENCE_IMAGES`), paths, horizons (`HORIZON_IMAGES`: a day and a night painting each), garden objects and trees (`GARDEN_LIST`: picture size, height in the scene, glow, hung on the fence; they are sold in the shop, §4.3). |
 | `src/lib/house/gardenPlace.js` | Where an object placed outdoors stands in the world (`gardenItemPlace`) and where a drag sets it down (`gardenSpotAt`): anywhere on the ground, in front of the house over its footprint, on the fence for the hung ones, on a terrace or on a flat roof (`roofSurfaces`); `gardenRoam`, how far a pet standing outdoors may wander. Pure. |
 | `src/lib/house/outdoor.js` | `outdoorSpec(kind)`: how anything placed outdoors is drawn — a garden object at its garden size, any other shop item at the house's scale (from its picture), hung on the fence when it is a wall item. |
 | `src/lib/house/pets.js` | The animation atlases (the three pets, the harvesting panda): cell size, baseline, frames of each pose, walking speed. Pure data. |
@@ -34,14 +34,15 @@ prices or the interaction model.
 | `src/components/home/HouseScene.jsx` | The stage: gestures, camera bounds (`boundCam`), and the layers (sky, horizon, house, furniture, lighting, garden). Also used read-only by the visit screen. |
 | `src/components/home/useCamera.js` | Camera motion values, `fitRect`, and the flight (a token-guarded requestAnimationFrame loop). |
 | `src/components/home/useDayPhase.js` | Reads the cycle every 5 s, in steps (§4.4); `?homeCycle` / `?homeTime` force it for testing. |
-| `src/components/home/SkyLayer.jsx` | Sky gradient, sun / moon, stars, horizon backdrop (drawn in SVG, or a painted picture). |
+| `src/components/home/SkyLayer.jsx` | Sky gradient, sun / moon, stars (its own SVG, the scene's first layer). |
+| `src/components/home/Backdrop.jsx` | The painted horizon: the day painting, the night one fading over it as the night falls (HTML images, §4.2). |
 | `src/components/home/HouseStructure.jsx` | Shell of the house: slabs, walls, doorways, the garden door, roofs, facade. |
 | `src/components/home/RoomModule.jsx` | One room's interior (back wall, wallpaper, floor strip, skirting, depth cues; the wall is cut where a window's panes are). Also used by the shop's preview. |
 | `src/components/home/FurnitureLayer.jsx` | The furniture of one room (catalogue images), static or editable, always inside the room. |
 | `src/components/home/LightingLayer.jsx` | Terrace railings, the night shade and the warm glows (placed lamps, the garden objects that give light on a terrace); `GardenGlows`, the glows of the lights standing on the ground. |
-| `src/components/home/HomeGarden.jsx` | The garden plot's fixed decor: ground (the painted lawn, or gravel / meadow drawn in code), two painted trees beside the house, the fence panels, the path, the front lawn. |
+| `src/components/home/HomeGarden.jsx` | The garden plot's fixed decor: the painted ground, two painted trees beside the house, the fence panels, the path, the front lawn. |
 | `src/components/home/GardenObjects.jsx` | What stands outdoors: the placed objects (garden objects and any shop item, `outdoor.js`), draggable anywhere in the Decor tab (`gardenPlace.js`), the pets (walking about when not edited), the bamboo and the harvesting panda. Drawn twice: the objects on terraces and flat roofs, then those on the ground. |
-| `src/components/home/BambooStalk.jsx` | The bamboo: segment growth, leaves, sway, ripe glow, cut animation. No soil mound under it (removed 2026-12-11). |
+| `src/components/home/BambooStalk.jsx` | The bamboo: segment growth, leaves, sway, ripe glow, cut animation. No soil mound under it (removed 2026-12-11). The sway and the glow are CSS on HTML boxes (§4.1, smoothness). |
 | `src/components/home/PetSprite.jsx` | A pet bought in the shop, alive: walks to and fro within its room, its terrace or roof, or a stretch of garden, and plays a pose now and then (sit, sleep, stretch…); still under reduced motion. `SpriteFrame` draws one frame of an atlas. |
 | `src/components/home/HarvestPanda.jsx` | The red panda that cuts the bamboo: walks in from the scene's right edge, swings its axe (the bamboo falls on the strike), fills its basket and walks back out. Plays for a cut by hand and for the auto-harvest. |
 | `src/components/home/CoinFlight.jsx` | `CoinFlight` (coins flying from the bamboo to the coin counter) and `CoinCounter` (the counter that ticks up). |
@@ -230,6 +231,21 @@ a document with nothing to refund gets nothing written. `purchasedCounts`
 and `placedItems` are not touched. A note in the scene ("Retired objects
 refunded", +coins) shows once, after the garden note.
 
+### 3.4 Retired grounds: one-time refund (2026-12-12, owner's request)
+
+Gravel and meadow, the two grounds drawn in code, were removed from the
+toolbar. Their keys (`ground:gravel` 60, `ground:meadow` 80) are listed in
+`RETIRED_LOOKS` (`housePrices.js`). In the migration transaction, the
+stored `house.unlocks` (read as stored, `storedUnlocks`) are checked: what
+the retired keys cost is added to `coins` and the house is written without
+them, in the same write — **no new field**: the key's absence means "paid".
+`writeHouse` (`cleanUnlocks`) drops these keys from every house it writes,
+so a save racing the refund can never bring one back to be paid twice. A
+garden that still names gravel or meadow shows the lawn (`cleanOption`) and
+is written with it. The device that made the refund shows a note ("Retired
+grounds refunded", +coins) for that visit only (page state `lookRefund`, not
+stored). Never reuse these ids.
+
 ---
 
 ## 4. Rendering
@@ -268,21 +284,47 @@ camera moves (`is-moving`, removed 220 ms after the last move, in
 the zoom it had when it was promoted, and a room zoomed into afterwards
 looks blurred.
 
+**Smoothness (2026-12-12).** Nothing that moves for good may repaint the
+scene under it every frame: at rest the world is painted as one surface, so
+a repaint redraws everything behind the moving thing (pictures, masks). The
+movements that never end are therefore a `transform` or an `opacity` on an
+HTML box, which the compositor plays on its own: the bamboo's sway and its
+ripe glow (`home.css` `.hs-sway`, `.hs-ripe`), the other species' sway and
+fireflies (`GardenScene.jsx`, `gardenScene.css`; they were animations of
+SVG groups and circles), the horizon's dusk (§4.2). They keep running while
+the camera moves. Pictures are decoded off the main thread
+(`decoding="async"`: furniture, garden objects, horizon, shop).
+
 ### 4.2 Layers, back to front
 
-1. Sky (`SkyLayer`): gradient, sun or moon, stars, the horizon backdrop
-   behind both the house and the garden. Forest, hills, city and sea are
-   drawn in SVG; valley is a painted picture with a transparent sky
-   (`public/reserve/horizons/valley.png`, described in `HORIZON_IMAGES`: its
-   pixel size, the world width it covers, the picture row that meets the
-   garden's grass and how far its meadow rises above it). The picture is
-   anchored on the world's right edge, with a mirrored copy on each side so a
-   zoomed-out view never shows where it ends; the sky gradient shows through
-   its transparent top. At night it is darkened by a `NIGHT_INK` veil masked
-   by the picture's own alpha (no CSS filter), as the SVG horizons are.
-   Adding a painted horizon: put the PNG in `public/reserve/horizons/`, add a
-   `HORIZON_IMAGES` entry, its id in `HORIZONS`, a price and the
-   `homeScene.opt.horizon.<id>` label.
+1. Sky (`SkyLayer`, its own SVG): gradient, sun or moon, stars. Then the
+   horizon (`Backdrop`, HTML images), behind both the house and the garden.
+   Since 2026-12-12 every horizon is a **pair of paintings** of one landscape
+   on a transparent sky, one by day and one by night
+   (`public/reserve/horizons/<id>-day` / `-night`, WebP, the valley in PNG),
+   which replaced the landscapes drawn in SVG under the same ids: forest → a
+   bamboo forest with a torii and a pagoda (free, the default), hills →
+   farmland with a windmill, city → a town, sea → a beach with a lighthouse,
+   valley → a countryside with a village, snow (new) → snowy mountains and a
+   frozen lake. `HORIZON_IMAGES` describes each: the files, the world width
+   they cover (2120, the widest scene), the row of the painting that sits on
+   the top of the garden's grass (`groundRow`: the painting's own foreground
+   is hidden by the ground) and, for the bamboo forest whose canopy touches
+   the painting's top, how many rows fade into the sky (`fadeTop`, a CSS
+   mask). The painting is anchored on the world's right edge, with mirrored
+   copies beside it so a zoomed-out view never shows where it ends; only the
+   strip the camera can reach is kept. The night painting's opacity is the
+   darkness (`sky.night`): it is only in the page at dusk, at night and at
+   dawn, the day one only by day and at dusk and dawn, so a visit downloads
+   one painting. Each step of the darkness (every 5 s at dusk) fades in over
+   5 s (CSS transition), so the dusk is continuous; no mask, no filter.
+   `scripts/prepare-horizons.ps1` (Windows' own codecs) puts the files in
+   place: WebP copied as is; a PNG night painting a few pixels wider than its
+   day one is cropped to line up (the valley's, by 1 px), colours on 6 bits;
+   a 104 px thumbnail of each day painting for the toolbar's swatch
+   (`<id>-thumb.png`), so the toolbar never downloads the paintings. Adding
+   one: a pair in the script's table, a `horizon(id, ext, groundRow)` line,
+   its id in `HORIZONS`, a price and the `homeScene.opt.horizon.<id>` label.
 2. Garden decor (`HomeGarden`): ground, two painted trees beside the house
    (a cypress and a poplar from `public/reserve/garden/`), the fence, the path.
    The plot was enlarged on 2026-12-11: 880 world units wide (`GARDEN_W`),
@@ -306,16 +348,17 @@ looks blurred.
      `GROUND_IMAGES` and a `GROUNDS` entry (its tones; the option list is
      the keys of `GROUNDS`), a price and the `homeScene.opt.ground.<id>`
      label.
-   - Gravel and meadow are still drawn in code: a band, then a gradient
-     from the ground's `front` colour to its `deep` one (`GROUNDS`), with a
-     lip, tufts (pebbles on gravel) and a few flowers. The path is SVG too.
+   - Gravel and meadow, drawn in code, were retired on 2026-12-12 and paid
+     back (§3.4). The path is still SVG.
    - **Fences** are painted panels (`public/reserve/fences/`, described in
      `FENCE_IMAGES`: picture size, `step`, the distance between two posts
      in the picture, and the height in the scene). A whole number of panels
      is stretched a little so they fill the garden's width and join on
      their posts.
    - Every picture is darkened at night by a `NIGHT_INK` veil masked by the
-     picture's own alpha, like the painted horizon.
+     picture's own alpha (no CSS filter). A mask is costly to draw, so the
+     ground's covers only its strip of separate blades; the solid ground
+     under it gets a plain veil (both with crisp edges, so no seam shows).
 3. Rooms (`RoomModule`, one per module): back wall with paint and wallpaper
    (SVG `pattern`), a soft vertical gradient and ambient occlusion in the
    corners, the floor strip with slight depth, the skirting, a thin
@@ -568,10 +611,10 @@ when the shop's prices went up (2026-12-11).
 | Facade: render / light wood / white stone / brick | 0 / 120 / 140 / 120 |
 | Wallpapers | 40–80 |
 | Floors | 0 (light oak) – 80 |
-| Garden ground: lawn / gravel / meadow, sand / pavement / forest floor, autumn leaves / snow | 0 / 60 / 80 / 90 / 100 / 120 |
+| Garden ground: lawn, sand / pavement / forest floor, autumn leaves / snow | 0 / 80 / 90 / 100 / 120 |
 | Fences: picket / rail, rope / chain / woven / panel, lattice, bamboo / hedge, arched / slats / iron / modern, gabion / leaf / stone | 0 / 40 / 50 / 60 / 70 / 80 / 90 / 100 / 110 / 120 / 130 |
 | Paths: stones / gravel / boardwalk | 0 / 40 / 70 |
-| Horizons: forest / hills / city / sea / valley | 0 / 100 / 120 / 140 / 100 |
+| Horizons: forest (bamboo) / hills (farmland) / city / sea / valley / snow | 0 / 100 / 120 / 140 / 100 / 140 |
 
 Paint colours, roof colours and skirting are free. Garden objects and trees
 are shop items since 2026-12-11 (aisle `garden`), priced like the rest: a
@@ -634,8 +677,10 @@ each extra copy costs 25 % more, like furniture.
   day starts at that offset instead of on the hour.
 - A room without a lamp is only dimmed at night (half of every hour), so it
   stays readable; lamps add warmth rather than being required.
-- The valley picture is 1493 px wide for 2120 world px, so it softens when
-  zoomed in; a copy about twice as wide (same framing) would stay sharp.
+- The horizon paintings are 1493 px wide for 2120 world px, so they soften
+  when zoomed in; copies about twice as wide (same framing) would stay sharp.
+  At dusk and dawn the day and night paintings are blended: where the two
+  differ in outline (a few pixels), the blend shows both for a moment.
 - The garden pictures are cut from 4×4 sheets, about 230 px a cell: a tree
   drawn 240–270 world units tall softens when zoomed in on the garden.
 - A window's panes are found from its picture; a window drawn with

@@ -2252,8 +2252,6 @@ const fr = {
       },
       ground: {
         lawn: "Pelouse",
-        gravel: "Gravier",
-        meadow: "Prairie",
         sand: "Sable",
         forest: "Sous-bois",
         street: "Trottoir",
@@ -2286,11 +2284,12 @@ const fr = {
         none: "Aucune",
       },
       horizon: {
-        forest: "Forêt",
-        hills: "Collines",
+        forest: "Bambouseraie",
+        hills: "Champs",
         city: "Ville",
-        sea: "Mer",
+        sea: "Bord de mer",
         valley: "Vallée",
+        snow: "Montagne enneigée",
       },
       gardenItem: {
         lantern: "Réverbère",
@@ -2378,6 +2377,8 @@ const fr = {
     gardenEmpty: 'Le jardin attend ses premiers objets : tout ce que tu achètes à la Bamboutique peut aller dehors',
     refundTitle: 'Objets retirés remboursés',
     refundText: 'Des objets que tu avais achetés ne sont plus en boutique : ils t\'ont été remboursés au prix payé, +{coins}',
+    lookRefundTitle: 'Sols retirés remboursés',
+    lookRefundText: 'Des sols que tu avais achetés (gravier, prairie) ne sont plus proposés : ils t\'ont été remboursés au prix payé, +{coins}',
   },
   house: {
     visit: "Visiter sa maison",
@@ -6054,8 +6055,6 @@ const en = {
       },
       ground: {
         lawn: "Lawn",
-        gravel: "Gravel",
-        meadow: "Meadow",
         sand: "Sand",
         forest: "Forest floor",
         street: "Pavement",
@@ -6088,11 +6087,12 @@ const en = {
         none: "None",
       },
       horizon: {
-        forest: "Forest",
-        hills: "Hills",
+        forest: "Bamboo grove",
+        hills: "Farmland",
         city: "City",
-        sea: "Sea",
+        sea: "Seaside",
         valley: "Valley",
+        snow: "Snowy mountains",
       },
       gardenItem: {
         lantern: "Lamp post",
@@ -6180,6 +6180,8 @@ const en = {
     gardenEmpty: 'The garden is waiting for its first things: everything you buy at the Bamboutique can go outdoors',
     refundTitle: 'Retired objects refunded',
     refundText: 'Some objects you had bought are no longer in the shop: they have been refunded at the price you paid, +{coins}',
+    lookRefundTitle: 'Retired grounds refunded',
+    lookRefundText: 'Some grounds you had bought (gravel, meadow) are no longer offered: they have been refunded at the price you paid, +{coins}',
   },
   house: {
     visit: "Visit their house",
@@ -9621,8 +9623,6 @@ const es = {
       },
       ground: {
         lawn: "Césped",
-        gravel: "Grava",
-        meadow: "Pradera",
         sand: "Arena",
         forest: "Sotobosque",
         street: "Acera",
@@ -9655,11 +9655,12 @@ const es = {
         none: "Ninguno",
       },
       horizon: {
-        forest: "Bosque",
-        hills: "Colinas",
+        forest: "Bambusal",
+        hills: "Campos",
         city: "Ciudad",
-        sea: "Mar",
+        sea: "Costa",
         valley: "Valle",
+        snow: "Montaña nevada",
       },
       gardenItem: {
         lantern: "Farola",
@@ -9747,6 +9748,8 @@ const es = {
     gardenEmpty: 'El jardín espera sus primeros objetos: todo lo que compras en la Bamboutique puede ir fuera',
     refundTitle: 'Objetos retirados reembolsados',
     refundText: 'Algunos objetos que habías comprado ya no están en la tienda: te los hemos reembolsado al precio que pagaste, +{coins}',
+    lookRefundTitle: 'Suelos retirados reembolsados',
+    lookRefundText: 'Algunos suelos que habías comprado (grava, pradera) ya no se ofrecen: te los hemos reembolsado al precio que pagaste, +{coins}',
   },
   house: {
     visit: "Visitar su casa",
@@ -12571,8 +12574,6 @@ const de = {
       },
       ground: {
         lawn: "Rasen",
-        gravel: "Kies",
-        meadow: "Wiese",
         sand: "Sand",
         forest: "Waldboden",
         street: "Gehweg",
@@ -12605,11 +12606,12 @@ const de = {
         none: "Keiner",
       },
       horizon: {
-        forest: "Wald",
-        hills: "Hügel",
+        forest: "Bambushain",
+        hills: "Felder",
         city: "Stadt",
-        sea: "Meer",
+        sea: "Küste",
         valley: "Tal",
+        snow: "Verschneite Berge",
       },
       gardenItem: {
         lantern: "Garten­laterne",
@@ -12697,6 +12699,8 @@ const de = {
     gardenEmpty: 'Der Garten wartet auf seine ersten Sachen: Alles, was du in der Bamboutique kaufst, kann nach draußen',
     refundTitle: 'Entfernte Objekte erstattet',
     refundText: 'Einige Objekte, die du gekauft hattest, gibt es nicht mehr im Laden: Sie wurden dir zum bezahlten Preis erstattet, +{coins}',
+    lookRefundTitle: 'Entfernte Böden erstattet',
+    lookRefundText: 'Einige Böden, die du gekauft hattest (Kies, Wiese), gibt es nicht mehr: Sie wurden dir zum bezahlten Preis erstattet, +{coins}',
   },
   house: {
     visit: "Haus besuchen",

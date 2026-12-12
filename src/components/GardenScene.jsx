@@ -24,6 +24,7 @@
 import { useId } from 'react';
 import { motion } from 'motion/react';
 import { SCENE } from '../lib/gardenPalette';
+import './gardenScene.css';
 
 /* ── Coin ────────────────────────────────────────────────────────────────── */
 
@@ -108,6 +109,9 @@ const SOIL_Y = 186;      // where a plant meets the ground
 const PLANT_TOP = 22;    // how high a fully grown plant reaches
 const CENTER = 65;
 const FULL_H = SOIL_Y - PLANT_TOP;
+const FIREFLY_TOP = 40;  // where the fireflies of a ripe plant fade out
+/** A drawing laid over the plot's first one, the same size. */
+const PLOT_LAYER = { position: 'absolute', inset: 0, width: '100%', height: '100%', display: 'block', overflow: 'visible' };
 
 /** A single leaf, drawn from its attachment point outwards. */
 function Leaf({ x, y, dir, len, tilt, fill, opacity = 1 }) {
@@ -517,44 +521,38 @@ export function GardenPlant({ species = 'bamboo', pct = 0, ripe = false, tints =
 
   return (
     <div style={{ position: 'relative', width: '100%' }}>
-      {ripe && (
-        <motion.div aria-hidden="true"
-          initial={{ opacity: 0 }} animate={{ opacity: [.55, .9, .55] }}
-          transition={{ duration: 3.6, repeat: Infinity, ease: 'easeInOut' }}
-          style={{
-            position: 'absolute', inset: '2% -10% 12%', borderRadius: '50%', pointerEvents: 'none',
-            background: 'radial-gradient(circle at 50% 58%, rgba(255,214,130,.45) 0%, rgba(255,214,130,.18) 42%, transparent 72%)',
-          }} />
-      )}
-
-      <svg viewBox={`0 0 ${VIEW_W} ${VIEW_H}`} style={{ width: '100%', display: 'block', overflow: 'visible' }}>
+      {/* the shade under the plant; this drawing gives the plot its height */}
+      <svg viewBox={`0 0 ${VIEW_W} ${VIEW_H}`} aria-hidden="true" style={{ width: '100%', display: 'block', overflow: 'visible' }}>
         <defs>
-          <clipPath id={`grow${id}`}>
-            <motion.rect x="-40" width={VIEW_W + 80}
-              initial={false}
-              animate={{ y: SOIL_Y - revealH, height: revealH }}
-              transition={{ duration: .9, ease: [.22, 1, .36, 1] }} />
-          </clipPath>
           <radialGradient id={`shade${id}`} cx="50%" cy="50%" r="50%">
             <stop offset="0%" stopColor={SCENE.soilDark} stopOpacity=".35" />
             <stop offset="100%" stopColor={SCENE.soilDark} stopOpacity="0" />
           </radialGradient>
-          <linearGradient id={`petal${id}`} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#F7DC8A" />
-            <stop offset="100%" stopColor="#E8B33C" />
-          </linearGradient>
-          <radialGradient id={`seeds${id}`} cx="38%" cy="34%" r="70%">
-            <stop offset="0%" stopColor="#8A6238" stopOpacity=".9" />
-            <stop offset="100%" stopColor="#4B3220" stopOpacity=".9" />
-          </radialGradient>
         </defs>
-
         {soil && <ellipse cx={CENTER} cy={SOIL_Y + 6} rx="46" ry="12" fill={`url(#shade${id})`} />}
+      </svg>
 
-        <motion.g
-          animate={idle ? { rotate: ripe ? [0, 1.2, 0, -1.2, 0] : [0, .6, 0, -.6, 0] } : {}}
-          transition={{ duration: 7, repeat: Infinity, ease: 'easeInOut' }}
-          style={{ ...anchor, originX: `${CENTER}px`, originY: `${SOIL_Y}px` }}>
+      {/* the plant, swaying from its foot (gardenScene.css: a composited
+          CSS transform on this box, not a transform redrawn every frame) */}
+      <div className={idle ? `gp-layer gp-sway${ripe ? ' gp-sway-ripe' : ''}` : 'gp-layer'}
+        style={{ '--gp-foot-x': `${(CENTER / VIEW_W) * 100}%`, '--gp-foot-y': `${(SOIL_Y / VIEW_H) * 100}%` }}>
+        <svg viewBox={`0 0 ${VIEW_W} ${VIEW_H}`} style={PLOT_LAYER}>
+          <defs>
+            <clipPath id={`grow${id}`}>
+              <motion.rect x="-40" width={VIEW_W + 80}
+                initial={false}
+                animate={{ y: SOIL_Y - revealH, height: revealH }}
+                transition={{ duration: .9, ease: [.22, 1, .36, 1] }} />
+            </clipPath>
+            <linearGradient id={`petal${id}`} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#F7DC8A" />
+              <stop offset="100%" stopColor="#E8B33C" />
+            </linearGradient>
+            <radialGradient id={`seeds${id}`} cx="38%" cy="34%" r="70%">
+              <stop offset="0%" stopColor="#8A6238" stopOpacity=".9" />
+              <stop offset="100%" stopColor="#4B3220" stopOpacity=".9" />
+            </radialGradient>
+          </defs>
           <motion.g
             initial={false} animate={{ scale }} transition={{ duration: .9, ease: [.22, 1, .36, 1] }}
             style={{ ...anchor, originX: `${CENTER}px`, originY: `${baseY}px` }}>
@@ -564,8 +562,10 @@ export function GardenPlant({ species = 'bamboo', pct = 0, ripe = false, tints =
                 : <Body tint={tints[0]} id={id} />}
             </g>
           </motion.g>
-        </motion.g>
+        </svg>
+      </div>
 
+      <svg viewBox={`0 0 ${VIEW_W} ${VIEW_H}`} aria-hidden="true" style={PLOT_LAYER}>
         {/* soil mound (unless `soil` is off) and grass, drawn over the foot of the plant */}
         {soil && (
           <>
@@ -581,15 +581,35 @@ export function GardenPlant({ species = 'bamboo', pct = 0, ripe = false, tints =
         </g>
         {soil && <ellipse cx="36" cy={SOIL_Y + 5} rx="5" ry="2.4" fill={SCENE.soilDark} opacity=".3" />}
         {soil && <ellipse cx="96" cy={SOIL_Y + 7} rx="4" ry="2" fill={SCENE.soilDark} opacity=".22" />}
-
-        {/* fireflies rising from a ripe plant */}
-        {ripe && idle && [0, 1, 2, 3].map(i => (
-          <motion.circle key={i} cx={42 + i * 15} r={i % 2 ? 1.5 : 2.1} fill="#FFDC8C"
-            initial={{ cy: SOIL_Y - 24, opacity: 0 }}
-            animate={{ cy: [SOIL_Y - 24, 40], opacity: [0, .95, 0] }}
-            transition={{ duration: 3.8 + i * .4, repeat: Infinity, delay: i * .9, ease: 'easeOut' }} />
-        ))}
       </svg>
+
+      {/* fireflies rising from a ripe plant: HTML boxes moved by CSS (gardenScene.css) */}
+      {ripe && idle && (
+        <div className="gp-layer" aria-hidden="true">
+          {[0, 1, 2, 3].map(i => {
+            const r = i % 2 ? 1.5 : 2.1;
+            return (
+              <span key={i} className="gp-firefly-track" style={{
+                left: `${((42 + i * 15 - r) / VIEW_W) * 100}%`, width: `${((2 * r) / VIEW_W) * 100}%`,
+                top: `${(FIREFLY_TOP / VIEW_H) * 100}%`, height: `${((SOIL_Y - 24 - FIREFLY_TOP) / VIEW_H) * 100}%`,
+              }}>
+                <span className="gp-firefly" style={{ animationDuration: `${3.8 + i * .4}s`, animationDelay: `${i * .9}s` }} />
+              </span>
+            );
+          })}
+        </div>
+      )}
+
+      {/* the warm halo of a ripe plant, laid over it */}
+      {ripe && (
+        <motion.div aria-hidden="true"
+          initial={{ opacity: 0 }} animate={{ opacity: [.55, .9, .55] }}
+          transition={{ duration: 3.6, repeat: Infinity, ease: 'easeInOut' }}
+          style={{
+            position: 'absolute', inset: '2% -10% 12%', borderRadius: '50%', pointerEvents: 'none',
+            background: 'radial-gradient(circle at 50% 58%, rgba(255,214,130,.45) 0%, rgba(255,214,130,.18) 42%, transparent 72%)',
+          }} />
+      )}
     </div>
   );
 }

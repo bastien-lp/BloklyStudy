@@ -48,7 +48,7 @@ export default function DecorToolbar({ count, available, onAdd, onShop, emptyTex
               <button key={item.id} type="button" className="hv-opt"
                 onClick={() => { onAdd(item.id); setPicking(false); }}>
                 <span className="hv-opt-swatch" style={{ background: 'var(--bg-card)', boxShadow: 'none' }}>
-                  <img src={item.image} alt="" draggable={false}
+                  <img src={item.image} alt="" draggable={false} decoding="async"
                     style={{ width: '100%', height: '100%', objectFit: 'contain', padding: 4, boxSizing: 'border-box' }} />
                 </span>
                 <span className="hv-opt-name">{t(`shopItems.${item.id}`)}</span>

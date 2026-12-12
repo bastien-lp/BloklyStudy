@@ -41,7 +41,7 @@
 
 import { ROOMS, itemById } from '../houseCatalog';
 import { OPTION_GROUPS, cleanOption, KINDS, GARDEN_ITEMS } from './materials';
-import { optionPrice } from './housePrices';
+import { optionPrice, RETIRED_LOOKS } from './housePrices';
 
 export const HOUSE_VERSION = 1;
 /** Ground floor + two upper floors. */
@@ -230,9 +230,14 @@ function cleanGarden(raw) {
   };
 }
 
+/**
+ * The options bought, without the retired ones (RETIRED_LOOKS): those are
+ * paid back from the stored document (PageReserve), and a house written
+ * afterwards can never bring one back to be paid twice.
+ */
 function cleanUnlocks(list) {
   if (!Array.isArray(list)) return [];
-  return [...new Set(list.filter(k => typeof k === 'string' && /^[a-zA-Z]+:[a-zA-Z0-9]+$/.test(k)))];
+  return [...new Set(list.filter(k => typeof k === 'string' && /^[a-zA-Z]+:[a-zA-Z0-9]+$/.test(k) && !RETIRED_LOOKS[k]))];
 }
 
 /** The starter house: the living room and a small study, on the ground floor. */
