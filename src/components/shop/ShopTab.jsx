@@ -4,7 +4,9 @@
  * Drawn as a place rather than a grid of cards (styles in ./shop.css):
  *   - the storefront: the shopkeeper behind her counter, whose speech bubble
  *     welcomes, reacts to a purchase and says so when a search finds nothing;
- *   - right under it, the shop's one service: the auto-harvest (the red
+ *   - right under it, while it waits, the developer's gift for the new
+ *     house (2026-12-12): a card with one button that pays it, once;
+ *   - then the shop's one service: the auto-harvest (the red
  *     panda who cuts the bamboo), bought once, in two steps;
  *   - the pet corner: the animals for sale, alive (PetSprite) on a strip of
  *     meadow, each with its paper tag; a tap opens its sheet. They have no
@@ -37,7 +39,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion, useReducedMotion } from 'motion/react';
 import {
   Search, X, ArrowUpDown, Sparkles, Wallet, Home, Check, Package,
-  TrendingUp, Store, PackageOpen, RotateCcw, SlidersHorizontal, PawPrint, ArrowUp,
+  TrendingUp, Store, PackageOpen, RotateCcw, SlidersHorizontal, PawPrint, ArrowUp, Gift,
 } from 'lucide-react';
 import { HARVESTER_ATLAS, PET_ATLASES } from '../../lib/house/pets';
 import PetSprite from '../home/PetSprite';
@@ -88,8 +90,10 @@ const standHeight = item => {
  * @param {(item:object) => 'bought'|'poor'} props.onBuy
  * @param {{owned: boolean, price: number, minutes: number, onBuy: () => 'bought'|'poor'}} [props.harvester]
  *   the auto-harvest, sold at the top of the shop
+ * @param {{amount: number, busy: boolean, onClaim: () => Promise<boolean>}} [props.gift]
+ *   the developer's gift, while it waits to be claimed (null once claimed)
  */
-export default function ShopTab({ coins = 0, purchasedCounts = {}, house, onBuy, harvester = null }) {
+export default function ShopTab({ coins = 0, purchasedCounts = {}, house, onBuy, harvester = null, gift = null }) {
   const { t, lang } = useTranslation();
   const [query, setQuery] = useState('');
   const [aisle, setAisle] = useState('all');
@@ -262,6 +266,10 @@ export default function ShopTab({ coins = 0, purchasedCounts = {}, house, onBuy,
             </AnimatePresence>
           </div>
         </div>
+
+        {gift && (
+          <GiftOffer {...gift} onClaimed={() => say(t('shop.giftThanks'))} />
+        )}
 
         {harvester && (
           <HarvesterOffer {...harvester} coins={coins}
@@ -487,6 +495,38 @@ function PetCorner({ coins, ownedOf, priceOf, placedById, poppingId, onOpen }) {
           );
         })}
       </ul>
+    </section>
+  );
+}
+
+/**
+ * The developer's gift for the new house: what it is and one button that
+ * claims it (PageReserve pays it once, by a transaction). The card leaves the
+ * shop once it is claimed.
+ */
+function GiftOffer({ amount, busy, onClaim, onClaimed }) {
+  const { t, formatNumber } = useTranslation();
+  async function claim() {
+    if (busy) return;
+    if (await onClaim()) onClaimed();
+  }
+  return (
+    <section className="bshop-service bshop-gift" aria-label={t('shop.giftKicker')}>
+      <span className="bshop-gift-art" aria-hidden="true">
+        <Gift size={28} strokeWidth={2} />
+      </span>
+      <div className="bshop-service-text">
+        <span className="bshop-service-kicker">{t('shop.giftKicker')}</span>
+        <h3 className="bshop-service-title">{t('shop.giftTitle', { coins: formatNumber(amount) })}</h3>
+        <p className="bshop-service-body">{t('shop.giftText')}</p>
+      </div>
+      <div className="bshop-service-act">
+        <button type="button" className="bshop-cta" onClick={claim} disabled={busy} aria-busy={busy}>
+          {t('shop.giftClaim')} · <span aria-hidden="true">{formatNumber(amount)}</span>
+          <CoinIcon size={16} />
+          <span className="bshop-sr">{t('shop.coins', { count: amount })}</span>
+        </button>
+      </div>
     </section>
   );
 }

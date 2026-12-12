@@ -51,7 +51,7 @@ export const MAX_SLOTS = 1;
 export const SEGMENTS = 8;
 /** The auto-harvester: its key in `purchasedCounts`, and its price. */
 export const HARVESTER_ID = 'autoHarvester';
-export const HARVESTER_PRICE = 300;
+export const HARVESTER_PRICE = 500;   // 300 until 2026-12-12
 /**
  * What the second and third plots of the old grove cost, refunded once when
  * that grove becomes the single bamboo (index = plots owned).

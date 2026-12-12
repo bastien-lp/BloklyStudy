@@ -1361,3 +1361,31 @@
   white-space: nowrap;
   border: 0;
 }
+
+/* ── The developer's gift (2026-12-12) ─────────────────────────────────────
+ * The service card's layout, warmed with the coins' gold instead of the
+ * bamboo's green, and a round gift badge where the panda stands. */
+
+.bshop-gift {
+  background:
+    linear-gradient(90deg, color-mix(in srgb, #D8A23C 16%, transparent), transparent 55%),
+    var(--bg-card);
+  box-shadow: inset 3px 0 0 color-mix(in srgb, #D8A23C 80%, transparent);
+}
+
+.bshop-gift-art {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  margin-left: 4px;
+  border-radius: 50%;
+  background: color-mix(in srgb, #D8A23C 22%, transparent);
+  color: #B9821F;
+}
+
+
+@media (max-width: 520px) {
+  .bshop-gift-art { width: 46px; height: 46px; }
+}

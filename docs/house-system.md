@@ -14,7 +14,7 @@ prices or the interaction model.
 
 | File | Role |
 |---|---|
-| `src/lib/house/houseModel.js` | Data model: constants, `readHouse` (migration), `writeHouse` (sanitiser), pure edit operations (add a module, enlarge it, remove it, add a floor or a terrace, restyle, place furniture). No React, no Firestore. |
+| `src/lib/house/houseModel.js` | Data model: constants, `readHouse` (migration, and the reset of 2026-12-12: `resetHouse`), `writeHouse` (sanitiser), pure edit operations (add a module, enlarge it, remove it, add a floor or a terrace, restyle, place furniture). No React, no Firestore. |
 | `src/lib/house/houseLayout.js` | Geometry: turns a house into world rectangles (modules, slabs, walls, doors, roofs, the garden plot, the Build mode's "+" slots, the world bounds). Pure. |
 | `src/lib/house/housePrices.js` | **Every price of the house and garden in one object** (`HOUSE_PRICES`). Tune the economy here. Also the options retired from the toolbars (`REFUNDED_LOOKS`) and their one-time refund (`refundedLookCoins`, §3.4). |
 | `src/lib/house/materials.js` | Palettes and the list of options: paints, wallpapers, floors, skirtings, facades, roofs, garden ground (`GROUND_IMAGES`, all painted: lawn, sand, forest floor, pavement, snow, autumn leaves), fences (`FENCE_IMAGES`), paths, horizons (`HORIZON_IMAGES`: a day and a night painting each), garden objects and trees (`GARDEN_LIST`: picture size, height in the scene, glow, hung on the fence; they are sold in the shop, §4.3). |
@@ -51,7 +51,8 @@ prices or the interaction model.
 | `src/components/home/OptionRow.jsx` | Shared row of option swatches (owned / locked with price / selected), two-step purchase. |
 | `src/components/home/Swatches.jsx` | Small code-drawn previews of each option. |
 | `src/components/GardenTab.jsx` | The bamboo panel: the garden toolbar's Bamboo tab (progress, cut, the auto-harvest: on, or a link to the shop that sells it). |
-| `src/pages/PageReserve.jsx` | The page: header (title, Home / Shop tabs, coins), the migration transaction (with the one-time refund of retired furniture), cutting (the panda's walk, then the coin flight), the auto-harvest replay. |
+| `src/components/home/HouseWelcome.jsx` | The new house's welcome message, once per account (§5). |
+| `src/pages/PageReserve.jsx` | The page: header (title, Home / Shop tabs, coins), the migration transaction (with the one-time refund of retired furniture and the reset), the developer's gift and the welcome message (`relaunch`), cutting (the panda's walk, then the coin flight), the auto-harvest replay. |
 | `src/components/HouseVisit.jsx` | Someone else's house, with the same renderer, read-only. |
 | `src/components/shop/*` | The Bamboutique. At the top, under the keeper, the auto-harvest offer (`HarvesterOffer`, a quiet card), then the aisles. Its preview draws the room with `RoomModule` (a garden object shows on a plain sky and lawn). A purchase goes to the student's things — a garden object to the shed — and is placed from a room ("Add an object") or from the garden (Decor → Your things); the shop does not ask where. |
 
@@ -75,7 +76,7 @@ house: {
   modules: [Module],          // every room, all floors
   exterior: { facade: 'render', roof: 'mono', roofColor: 'slate' },
   garden: {
-    ground: 'lawn', fence: 'picket', path: 'stones', horizon: 'valley',   // valley since 2026-12-12 (a saved horizon is kept)
+    ground: 'lawn', fence: 'picket', path: 'none', horizon: 'valley',   // since 2026-12-12 (stones and forest before)
     items: [GardenItem],      // placed garden objects
     stock: { pond: 0, lantern: 0, bench: 0, oak: 0, ... },   // the shed: garden objects bought, not placed (one key per id of GARDEN_ITEMS)
   },
@@ -170,7 +171,19 @@ retiredRefund: { v: 1, coins, seen }   // the one-time refund of retired furnitu
 Written once, with the coins, in the migration transaction; `seen` turns
 true when the student closes its note. Its presence means "already paid".
 
-### 2.4 Untouched
+### 2.4 `relaunch` (new, 2026-12-12)
+
+```js
+relaunch: { v: 1, reset?: true, gift?: true, seen?: true }   // the new house's one-time things
+```
+
+Each key is written by itself, with a merge, so none erases another:
+`reset` by the migration transaction that resets the house (§3.5),
+`gift` by the transaction that pays the developer's gift (`RELAUNCH_GIFT`,
+1000, in `housePrices.js`), `seen` when the welcome message is closed. A
+key's presence means "done". Approved with the reset by the owner.
+
+### 2.5 Untouched
 
 `coins`, `purchasedCounts` (furniture ids and the `autoHarvester` key),
 `quests`, `energy`, `studyTime`, `harvested`, `lastStudyDay`. The old house
@@ -202,8 +215,9 @@ migrate twice or refund twice.
    - the living room and the kitchen go on the ground floor first; the ground
      floor holds two rooms, the others go upstairs;
    - a house with a single room gets the starter study (`bureau`, size `S`),
-     so nobody has less than a new student (who starts with the living room
-     and the study).
+     so nobody has less than a new student (who started with the living room
+     and the study). Since the reset (§3.5) such a house is reset before it
+     is written.
 3. `migratedFrom: 'rooms'` records where it came from.
 
 Nothing is deleted: `rooms` and `unlockedRooms` stay in the document.
@@ -255,6 +269,26 @@ The same day the valley horizon became the free default (`horizon:valley`,
 is paid back by the same transaction, and keeps it, free. The note now reads
 "Garden options refunded". A garden already saved keeps its horizon (most
 say forest): only a new house, or a missing value, starts on the valley.
+
+### 3.5 Every house reset (2026-12-12, owner's request)
+
+The owner asked for every house to start again from the smallest one, with
+a lawn, the valley, no path, and everything placed back among the student's
+things. `readHouse` applies `resetHouse` to any document whose
+`relaunch.reset` is not true, so the scene, the shop and the visit screen
+(`houseVisit.js`) never show the old house, even before the write; the
+migration transaction then writes the reset house with `relaunch.reset`.
+The reset house: one S living room (`piece`, the new starter house too),
+the default facade and roof, ground `lawn`, fence `picket`, path
+`none`, horizon `valley`, nothing placed. The furniture of the rooms
+needs nothing to return: what is owned (`purchasedCounts`) and placed
+nowhere is the student's things. Garden objects placed outdoors go back to
+the shed (`garden.stock`). **Kept:** `unlocks` (every option bought,
+free to choose again), `purchasedCounts`, the coins, the bamboo and the
+auto-harvest. **Not refunded:** rooms, floors, terraces and enlargements;
+the developer's gift (1000 coins, claimed at the top of the shop) is offered
+to every account instead, once. A welcome message (`HouseWelcome`) says so
+the first time the Home tab opens.
 
 ---
 
@@ -573,6 +607,16 @@ has none, and the view covers the viewport by itself). The button again,
 Escape at the whole-house level, or leaving the browser's full screen ends
 it.
 
+**The new house (2026-12-12).** The first time the Home tab opens after
+the reset (§3.5), a message in the middle of the screen (`HouseWelcome`,
+mounted on `document.body`) says that every house starts again from one
+room, what the house can do, that a gift waits in the shop, and that
+problems and ideas go to About → Contact us; its contact button opens the
+About page on its form (`lib/aboutIntent.js`, category "bug"). Closed
+once, it never comes back on that account (`relaunch.seen`). At the top of
+the shop, the developer's gift of 1000 coins waits on a card with one
+button until it is claimed (`relaunch.gift`).
+
 **Buying furniture.** The shop no longer asks for a room: a purchase goes
 to the student's things, with a line saying how many are waiting there, and
 is placed from a room (Decorate → Add an object) or outdoors (Garden → Decor
@@ -614,8 +658,8 @@ second buys and applies. An option bought once is available everywhere.
   30 min).
 - `COINS_PER_MINUTE = 2`: a full bamboo pays 480. Cutting is possible at any
   time and pays the minutes banked. No bonus ladder any more.
-- Auto-harvest ("Récolte automatique", `purchasedCounts.autoHarvester`, 300
-  coins, sold at the top of the shop): cuts automatically when the bamboo is
+- Auto-harvest ("Récolte automatique", `purchasedCounts.autoHarvester`, 500
+  coins since 2026-12-12, 300 before; sold at the top of the shop): cuts automatically when the bamboo is
   full during a session and pays the minutes; each cut is recorded in
   `bamboo.autoCut` and played by the panda the next time the garden is shown.
 - Every account has the same rules (`gardenRules` returns `STANDARD_RULES`):
@@ -642,7 +686,7 @@ when the shop's prices went up (2026-12-11).
 | Floors | 0 (light oak) – 80 |
 | Garden ground: lawn, sand / pavement / forest floor, autumn leaves / snow | 0 / 80 / 90 / 100 / 120 |
 | Fences: picket / rail, rope / chain / woven / panel, lattice, bamboo / hedge, arched / slats / iron / modern, gabion / leaf / stone | 0 / 40 / 50 / 60 / 70 / 80 / 90 / 100 / 110 / 120 / 130 |
-| Paths: stones / gravel / boardwalk | 0 / 40 / 70 |
+| Paths: none (the default since 2026-12-12) / stones / gravel / boardwalk | 0 / 0 / 40 / 70 |
 | Horizons: valley / forest (bamboo) / hills (farmland) / city / sea / snow | 0 / 0 / 100 / 120 / 140 / 140 |
 
 Paint colours, roof colours and skirting are free. Garden objects and trees

@@ -68,3 +68,10 @@ export function optionPrice(group, id) {
 export function enlargePrice(toWidth) {
   return HOUSE_PRICES.enlarge[toWidth] ?? null;
 }
+
+/**
+ * The developer's gift for the new house (2026-12-12, when every house was
+ * reset, houseModel.js RESET): offered once per account at the top of the
+ * shop, and recorded in `relaunch.gift` (PageReserve) so it is paid once.
+ */
+export const RELAUNCH_GIFT = 1000;

@@ -40,6 +40,14 @@
  * furnished becomes a module with the same id and its furniture as it was.
  * The old fields are never written again and stay in the document as history,
  * so a room taken down later (removeModule) never comes back from them.
+ *
+ * RESET (2026-12-12, the owner's request): every house starts again from the
+ * smallest one (resetHouse): a single S room, the default facade and roof, a
+ * lawn, the valley, no path. Everything that was placed goes back to the
+ * student's things (garden objects to the shed); the options bought
+ * (`unlocks`) are kept. readHouse applies it to any document whose
+ * `relaunch.reset` is not true, so the scene, the shop and the visit screen
+ * never show the old house; the Réserve writes it once (PageReserve).
  */
 
 import { ROOMS, itemById } from '../houseCatalog';
@@ -106,8 +114,8 @@ export function defaultStyle(kind) {
 }
 
 const DEFAULT_EXTERIOR = { facade: 'render', roof: 'mono', roofColor: 'slate' };
-// The valley is the default horizon since 2026-12-12 (the bamboo forest before).
-const DEFAULT_GARDEN = { ground: 'lawn', fence: 'picket', path: 'stones', horizon: 'valley' };
+// Since 2026-12-12 a new garden has the valley (the bamboo forest before) and no path (stones before).
+const DEFAULT_GARDEN = { ground: 'lawn', fence: 'picket', path: 'none', horizon: 'valley' };
 
 /** A module as the operations create it. */
 function newModule({ id, floor, order, kind, terrace = false, width = 'S', placedItems = [] }) {
@@ -251,12 +259,12 @@ function cleanUnlocks(list) {
   return [...new Set(list.filter(k => typeof k === 'string' && /^[a-zA-Z]+:[a-zA-Z0-9]+$/.test(k) && !REFUNDED_LOOKS[k]))];
 }
 
-/** The starter house: the living room and a small study, on the ground floor. */
+/**
+ * The starter house, the smallest there is: one S room on the ground floor
+ * (since 2026-12-12; a living room M and a study S before).
+ */
 function starterModules() {
-  return [
-    newModule({ id: 'piece', floor: 0, order: 0, kind: 'living', width: 'M' }),
-    newModule({ id: 'bureau', floor: 0, order: 1, kind: 'study', width: 'S' }),
-  ];
+  return [newModule({ id: 'piece', floor: 0, order: 0, kind: 'living', width: 'S' })];
 }
 
 /**
@@ -329,17 +337,42 @@ export function houseFromRooms(reserve = {}) {
   });
 }
 
+/** Whether a reserve document has been through the reset of 2026-12-12 (see RESET in the header). */
+export const houseResetDone = (reserve = {}) => reserve?.relaunch?.reset === true;
+
 /**
- * The house held by a reserve document, migrating the old rooms on the fly.
- * @returns {{ house: object, migrated: boolean }} `migrated` is true when the
- *          house was built from the old fields and should be written once.
+ * The smallest house, for a house that had grown (see RESET in the header):
+ * one S room, the default exterior, a lawn, the valley and no path. What was
+ * placed outdoors is put away like storeGardenItem does (garden objects back
+ * to the shed); the furniture of the rooms needs nothing, as what is owned
+ * and placed nowhere is the student's things. The options bought stay.
+ */
+export function resetHouse(house) {
+  const stock = { ...house.garden.stock };
+  for (const it of house.garden.items) if (isShedKind(it.kind)) stock[it.kind] = (stock[it.kind] || 0) + 1;
+  return writeHouse({
+    modules: starterModules(),
+    exterior: DEFAULT_EXTERIOR,
+    garden: { ...DEFAULT_GARDEN, items: [], stock },
+    unlocks: house.unlocks,
+    ...(house.migratedFrom ? { migratedFrom: house.migratedFrom } : {}),
+  });
+}
+
+/**
+ * The house held by a reserve document, migrating the old rooms and applying
+ * the reset (see RESET in the header) on the fly.
+ * @returns {{ house: object, migrated: boolean, reset: boolean }} `migrated`
+ *          is true when the house should be written once (built from the old
+ *          fields, or reset); `reset` when the reset was applied, so the
+ *          write records it (`relaunch.reset`).
  */
 export function readHouse(reserve = {}) {
   const h = reserve.house;
-  if (h && typeof h === 'object' && num(h.v) >= HOUSE_VERSION) {
-    return { house: writeHouse(h), migrated: false };
-  }
-  return { house: houseFromRooms(reserve), migrated: true };
+  const stored = !!h && typeof h === 'object' && num(h.v) >= HOUSE_VERSION;
+  const house = stored ? writeHouse(h) : houseFromRooms(reserve);
+  if (!houseResetDone(reserve)) return { house: resetHouse(house), migrated: true, reset: true };
+  return { house, migrated: !stored, reset: false };
 }
 
 /* ── Reading ──────────────────────────────────────────────────────────── */

@@ -12,10 +12,13 @@
  * A review is shown publicly only when `consent === true`; otherwise it is
  * delivered privately to the creator (visible in the admin panel).
  *
+ * Another page may ask for the contact form (lib/aboutIntent.js): the page
+ * then opens scrolled to it, on the "bug" category.
+ *
  * Props: { user }
  */
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { motion } from 'motion/react';
 import { db } from '../firebase/config';
 import {
@@ -31,6 +34,7 @@ import { useTranslation } from '../i18n';
 import { GuidedTour, useGuidedTour, TourButton } from '../components/GuidedTour';
 import { reportSaveError } from '../lib/notify';
 import { PAGE_MAX_W } from '../components/ui/scale';
+import { takeAboutContact } from '../lib/aboutIntent';
 
 // Contact categories. `labelKey` resolves to a localized label; `id` is the
 // stored value (stable). `color` tints the category in the admin inbox.
@@ -154,7 +158,10 @@ export default function PageWhoarewe({ user }) {
   const isAdmin = user?.uid === ADMIN_UID;
   const [adminMessages, setAdminMessages] = useState([]);
   const [adminFilter, setAdminFilter] = useState('all'); // all | pending | handled
-  const [contactType, setContactType] = useState('suggestion');
+  // Opened from another page's "contact us" (lib/aboutIntent.js): straight to the form, on "bug".
+  const [contactAsked] = useState(takeAboutContact);
+  const contactRef = useRef(null);
+  const [contactType, setContactType] = useState(contactAsked ? 'bug' : 'suggestion');
   const [name, setName]   = useState(user?.displayName?.split(' ')[0] || '');
   const [email, setEmail] = useState(user?.email || '');
   const [msg, setMsg]     = useState('');
@@ -183,6 +190,13 @@ export default function PageWhoarewe({ user }) {
     });
     return unsub;
   }, []);
+
+  // Asked for from another page: scroll to the contact form once it has appeared.
+  useEffect(() => {
+    if (!contactAsked) return undefined;
+    const timer = setTimeout(() => contactRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 450);
+    return () => clearTimeout(timer);
+  }, [contactAsked]);
 
   // Contact messages — admin only.
   useEffect(() => {
@@ -656,7 +670,7 @@ export default function PageWhoarewe({ user }) {
       </motion.div>
 
       {/* ── Contact ── */}
-      <motion.div data-tour="tour-about-contact" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: .4 }}
+      <motion.div ref={contactRef} data-tour="tour-about-contact" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: .4 }}
         style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 16, padding: '1.4rem' }}>
         <IconHeading icon={Mail} style={{ marginBottom: 14 }}>{t('whoarewe.contactTitle')}</IconHeading>
         <div style={{ display: 'flex', gap: 8, marginBottom: 14 }}>

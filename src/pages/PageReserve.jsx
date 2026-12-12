@@ -23,7 +23,9 @@
  *     (REFUNDED_LOOKS: the two grounds drawn in code, the valley horizon)
  *     are paid back once: their keys leave
  *     `house.unlocks` in the same write, so nothing else needs storing; the
- *     device that wrote it shows a note (`lookRefund`, this visit only).
+ *     device that wrote it shows a note (`lookRefund`, this visit only);
+ *   - every house is reset once to the smallest one (houseModel.js RESET,
+ *     2026-12-12): `relaunch.reset` records it.
  * These conversions are written by one transaction (migrateReserve), so they
  * happen exactly once even with several devices open; the old fields stay
  * in place as history.
@@ -35,6 +37,13 @@
  * auto-harvest during a session (`bamboo.autoCut`) are played the same way
  * the next time the home scene is shown, then cleared. With reduced motion
  * there is no panda: the bamboo falls at once.
+ *
+ * The relaunch of the house (2026-12-12) adds two one-time things, recorded
+ * in `relaunch` ({ v, reset, gift, seen }, each written by itself with a
+ * merge): the welcome message shown the first time the Home tab opens
+ * (HouseWelcome, `seen`; its contact button leads to the About page's
+ * contact form), and the developer's gift of RELAUNCH_GIFT coins, claimed at
+ * the top of the shop (`gift`, paid by a transaction, so once).
  *
  * The shop sells the garden's objects and trees too: a copy bought goes to
  * the garden's shed (`house.garden.stock`, as before), every other item to
@@ -60,7 +69,9 @@ import {
   gardenRules, hasHarvester, HARVESTER_ID, SEGMENTS,
 } from '../lib/bambooGarden';
 import { readHouse, writeHouse, addToShed, ownedCopies } from '../lib/house/houseModel';
-import { refundedLookCoins } from '../lib/house/housePrices';
+import { refundedLookCoins, RELAUNCH_GIFT } from '../lib/house/housePrices';
+import HouseWelcome from '../components/home/HouseWelcome';
+import { openAboutContact } from '../lib/aboutIntent';
 import { questState, claimQuest } from '../lib/dailyQuests';
 import DailyQuests from '../components/DailyQuests';
 import { useFeature } from '../lib/appConfig';
@@ -97,6 +108,7 @@ function readReserve(d = {}, rules) {
     house,
     gardenNote: d.gardenNote || null,
     retiredRefund: d.retiredRefund || null,
+    relaunch: d.relaunch || null,
     purchasedCounts: d.purchasedCounts || {},
     quests: d.quests || null,
     studyTime: d.studyTime || {},
@@ -104,7 +116,7 @@ function readReserve(d = {}, rules) {
   };
 }
 
-export default function PageReserve({ user, prefs }) {
+export default function PageReserve({ user, prefs, onNavigate }) {
   const { t } = useTranslation();
   const tour = useGuidedTour('home');
   const reduced = !!useReducedMotion();
@@ -129,6 +141,10 @@ export default function PageReserve({ user, prefs }) {
   const [autoReplay, setAutoReplay] = useState(null);
   // Coins just paid back for retired garden options, for a note (see the header).
   const [lookRefund, setLookRefund] = useState(0);
+  // The welcome message, closed during this visit (before its write lands).
+  const [welcomeShut, setWelcomeShut] = useState(false);
+  // The developer's gift: being claimed, or claimed during this visit.
+  const [gift, setGift] = useState('idle');   // idle | busy | taken
   // The red panda's harvest being played: { id, fx, coins, view, struck }.
   const [harvest, setHarvest] = useState(null);
   const harvestRef = useRef(null);
@@ -170,6 +186,7 @@ export default function PageReserve({ user, prefs }) {
         // the house as read has already lost the retired keys (writeHouse)
         const looks = refundedLookCoins(storedUnlocks(d));
         if (house.migrated || looks > 0) patch.house = writeHouse(house.house);
+        if (house.reset) patch.relaunch = { v: 1, reset: true };
         if (looks > 0) patch.coins = (patch.coins ?? d.coins ?? 0) + looks;
         const refund = pendingRefund(d);
         if (refund) {
@@ -324,6 +341,43 @@ export default function PageReserve({ user, prefs }) {
     updateDoc(reserveRef(), { 'gardenNote.seen': true }).catch(e => reportSaveError(e));
   }
 
+  /** The welcome message of the new house was read: never shown again on this account. */
+  function closeWelcome() {
+    setWelcomeShut(true);
+    setDoc(reserveRef(), { relaunch: { v: 1, seen: true } }, { merge: true }).catch(e => reportSaveError(e));
+  }
+
+  /** From the welcome message to the About page's contact form. */
+  function contactFromWelcome() {
+    closeWelcome();
+    openAboutContact();
+    onNavigate?.('whoarewe');
+  }
+
+  /**
+   * Pays the developer's gift, once per account: a transaction reads
+   * `relaunch.gift` first, so two taps or two devices never pay it twice.
+   */
+  async function claimGift() {
+    if (gift !== 'idle') return false;
+    setGift('busy');
+    try {
+      await runTransaction(db, async tx => {
+        const ref = reserveRef();
+        const snap = await tx.get(ref);
+        const d = snap.exists() ? snap.data() : {};
+        if (d.relaunch?.gift === true) return;
+        tx.set(ref, { coins: (d.coins || 0) + RELAUNCH_GIFT, relaunch: { v: 1, gift: true } }, { merge: true });
+      });
+      setGift('taken');
+      return true;
+    } catch (e) {
+      reportSaveError(e);
+      setGift('idle');
+      return false;
+    }
+  }
+
   /** The one-time refund note was read. */
   function dismissRefund() {
     setReserve(r => ({ ...r, retiredRefund: r.retiredRefund ? { ...r.retiredRefund, seen: true } : null }));
@@ -400,6 +454,8 @@ export default function PageReserve({ user, prefs }) {
     : autoReplay ? { pct: 1, segments: SEGMENTS, ripe: true }
     : { pct: state.pct, segments: state.segments, ripe: state.ripe };
   const tints = contributions(garden.by, subjects).map(c => c.color).filter(Boolean);
+  const giftOpen = reserve.relaunch?.gift !== true && gift !== 'taken';
+  const welcomeOpen = tab === 'home' && !reserve.relaunch?.seen && !welcomeShut;
 
   return (
     <MotionConfig reducedMotion="user">
@@ -474,10 +530,14 @@ export default function PageReserve({ user, prefs }) {
               <ShopTab coins={reserve.coins || 0} purchasedCounts={reserve.purchasedCounts}
                 house={reserve.house} onBuy={buy}
                 harvester={{ owned: hasHarvester(reserve.purchasedCounts), price: rules.harvesterPrice,
-                  minutes: rules.minutesPerBamboo, onBuy: buyHarvester }} />
+                  minutes: rules.minutesPerBamboo, onBuy: buyHarvester }}
+                gift={giftOpen ? { amount: RELAUNCH_GIFT, busy: gift === 'busy', onClaim: claimGift } : null} />
             </motion.div>
           )}
         </AnimatePresence>
+
+        <HouseWelcome open={welcomeOpen} gift={giftOpen ? RELAUNCH_GIFT : 0}
+          onClose={closeWelcome} onContact={contactFromWelcome} />
 
         <CoinFlight flight={flight}
           onLand={() => setPendingCoins(0)}

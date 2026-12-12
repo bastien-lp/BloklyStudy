@@ -109,7 +109,7 @@ const PAGE_MAP = {
   whoarewe:   ({ user, onTuto }) => <PageWhoarewe user={user} onTuto={onTuto} />,
   study:      ({ user, prefs, onTuto }) => <PageStudy user={user} prefs={prefs} onTuto={onTuto} />,
   profile:    ({ user }) => <PageProfile user={user} />,
-  reserve:    ({ user, prefs }) => <PageReserve user={user} prefs={prefs} />,
+  reserve:    ({ user, prefs, onNavigate }) => <PageReserve user={user} prefs={prefs} onNavigate={onNavigate} />,
   notebooks:  ({ user }) => <PageNotebooks user={user} />,
 };
 
