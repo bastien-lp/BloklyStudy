@@ -3,17 +3,22 @@
  *
  * The app already shipped four locales but had no way to change language from
  * the UI; the choice lived only in the persisted `lang` preference. This drops
- * the same control into the landing-page nav and the authenticated top bar.
+ * the same control into the landing-page nav and the account actions of the
+ * profile (it used to sit in the app's top bar).
  *
  * `variant` only swaps the palette: "app" reads the theme's CSS variables,
  * "landing" uses the marketing page's fixed dark glass.
+ * `align` is the edge of the button the menu lines up with: "right" (the
+ * default) or "left", for a button at the left of its row, so the menu never
+ * runs off the screen. `showName` writes the language's name ("Français")
+ * instead of its code ("FR"). `style` is merged into the button's style.
  */
 
 import { useEffect, useRef, useState } from 'react';
 import { Globe, Check } from 'lucide-react';
 import { LANGUAGES, useTranslation } from '../i18n';
 
-export default function LanguageSwitcher({ lang, onChange, variant = 'app' }) {
+export default function LanguageSwitcher({ lang, onChange, variant = 'app', align = 'right', showName = false, style }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const rootRef = useRef(null);
@@ -60,15 +65,16 @@ export default function LanguageSwitcher({ lang, onChange, variant = 'app' }) {
           fontSize: landing ? '.82rem' : '.7rem', fontWeight: 600,
           cursor: 'pointer', fontFamily: 'inherit', lineHeight: 1,
           transition: 'border-color .2s, color .2s',
+          ...style,
         }}>
         <Globe size={landing ? 15 : 13} strokeWidth={1.9} />
-        {current.code.toUpperCase()}
+        {showName ? current.label : current.code.toUpperCase()}
       </button>
 
       {open && (
         <ul role="listbox" aria-label={t('common.language')}
           style={{
-            position: 'absolute', top: 'calc(100% + 6px)', right: 0, zIndex: 300,
+            position: 'absolute', top: 'calc(100% + 6px)', ...(align === 'left' ? { left: 0 } : { right: 0 }), zIndex: 300,
             listStyle: 'none', margin: 0, padding: 4, minWidth: 152,
             borderRadius: 12, background: menuBg,
             border: `1px solid ${landing ? 'rgba(255,255,255,.14)' : 'var(--border-strong)'}`,

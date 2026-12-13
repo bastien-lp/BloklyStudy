@@ -21,10 +21,15 @@
  *                              transaction, so two sessions banked at once
  *                              can never credit the same coins twice
  *
+ * Once everything is saved, the app is told a session was banked
+ * (lib/referral signalFocusBanked): an invited friend's first minutes are what
+ * validate their referral. Nothing more is written here for it.
+ *
  * XP rule: 10 XP per FULL minute focused (a 59-second session earns nothing).
  */
 
 import { doc, getDoc, updateDoc, increment, runTransaction } from '../firebase/firestore';
+import { signalFocusBanked } from './referral';
 import { db } from '../firebase/config';
 import { levelFromXp } from '../data/levels';
 import { dayKey, daysBetween } from './dayKeys';
@@ -153,4 +158,7 @@ export async function bankFocusSession(uid, secs, xp, { subjId = '', mode = 'fre
   if (mins > 0 && groupId) {
     try { await addGroveMinutes(groupId, uid, mins, myPseudo); } catch { /* optional feature */ }
   }
+
+  // Everything is saved: tell the app (referral validation, invite reminder).
+  signalFocusBanked(mins);
 }

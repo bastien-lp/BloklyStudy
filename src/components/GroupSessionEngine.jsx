@@ -11,6 +11,9 @@
  *     pro-rata XP is computed from,
  *   - a heartbeat so the others see me as present and see my focus time,
  *   - the chime at every phase change,
+ *   - my ambient sound (focus/groupAmbience.js), played while the session
+ *     runs — work and break phases, not in the lobby, not paused, not over —
+ *     and on whatever tab I am, like the session itself,
  *   - banking the XP once, when the session ends.
  *
  * The countdown itself is never stored or received: it is derived from the
@@ -22,13 +25,29 @@ import { useEffect, useRef, useState } from 'react';
 import {
   getMembership, addFocusMs, setSnapshot, subscribeGroupFocus,
 } from '../focus/groupFocus';
+import { getGroupAmbience, subscribeGroupAmbience } from '../focus/groupAmbience';
 import { subscribeSession, subscribeParticipants, phaseAt, heartbeat } from '../lib/groupSession';
 import { startServerClock, serverNow } from '../lib/serverClock';
 import { bankMyGroupSession } from '../lib/groupSessionBank';
 import { playChime } from '../lib/chime';
+import { createAmbience } from '../lib/ambience';
 
 /** How often I publish my focus time to the others. */
 const HEARTBEAT_MS = 30000;
+
+/**
+ * Brings the ambient sound in line with what should be heard: the chosen
+ * sound while `play` is true, silence otherwise. Only acts on a change, so the
+ * one-second tick can call it freely. `holder` is { player, sound }.
+ */
+function syncAmbience(holder, play) {
+  const { sound, volume } = getGroupAmbience();
+  const want = play ? sound : 'none';
+  if (holder.sound === want) return;
+  holder.player?.stop();
+  holder.player = want !== 'none' ? createAmbience(want, volume) : null;
+  holder.sound = want;
+}
 
 export function GroupSessionEngine({ user }) {
   // Which group I am joined to drives the subscriptions, so it has to be state
@@ -42,13 +61,30 @@ export function GroupSessionEngine({ user }) {
   const lastBeatRef = useRef(0);
   const bankingRef = useRef(false);
   const sessionLoadedRef = useRef(false);
+  // The ambient sound being played, and whether the session wants one now.
+  const ambienceRef = useRef({ player: null, sound: 'none' });
+  const ambienceOnRef = useRef(false);
 
   useEffect(() => { startServerClock(); }, []);
+
+  // The ambient sound follows the picker at once: a new sound starts inside
+  // the tap that chose it (browsers only allow audio after a gesture), the
+  // volume ramps live. Leaving the app (sign-out) silences it.
+  useEffect(() => {
+    const holder = ambienceRef.current;
+    const off = subscribeGroupAmbience(({ volume }) => {
+      holder.player?.setVolume(volume);
+      syncAmbience(holder, ambienceOnRef.current);
+    });
+    return () => { off(); syncAmbience(holder, false); };
+  }, []);
 
   // Track membership changes (join / leave happen from the Groups page).
   useEffect(() => subscribeGroupFocus(m => {
     const changed = m?.sessionId !== membershipRef.current?.sessionId;
     membershipRef.current = m;
+    // Leaving the session: the sound stops with it, right away.
+    if (!m) { ambienceOnRef.current = false; syncAmbience(ambienceRef.current, false); }
     if (changed) {
       // A fresh session: reset the per-session tick bookkeeping.
       lastTickRef.current = serverNow();
@@ -77,6 +113,12 @@ export function GroupSessionEngine({ user }) {
 
   // The one-second heartbeat of the whole feature.
   useEffect(() => {
+    /** Whether my ambient sound should play now (see syncAmbience). */
+    const setAmbienceOn = on => {
+      ambienceOnRef.current = on;
+      syncAmbience(ambienceRef.current, on);
+    };
+
     const id = setInterval(() => {
       const now = serverNow();
       const delta = Math.max(0, now - lastTickRef.current);
@@ -84,6 +126,7 @@ export function GroupSessionEngine({ user }) {
 
       const m = membershipRef.current;
       const session = sessionRef.current;
+      if (!m || !user || !session) setAmbienceOn(false);
       if (!m || !user) return;
 
       if (!session) {
@@ -100,6 +143,10 @@ export function GroupSessionEngine({ user }) {
 
       const { phase, round } = phaseAt(session, now);
       const paused = !!session.pausedAt;
+
+      // Ambient sound: while the session runs, breaks included (as the solo
+      // timer plays it through its own breaks).
+      setAmbienceOn((phase === 'work' || phase === 'break') && !paused);
 
       // Accrue only real work time, and never more than the tick that elapsed —
       // a machine waking from sleep must not gift an hour of focus.

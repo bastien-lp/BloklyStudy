@@ -13,6 +13,7 @@ import { useAccountPrefs } from './lib/accountPrefs';
 import MaintenanceScreen from './components/MaintenanceScreen';
 import SystemBanner from './components/SystemBanner';
 import GuestBanner from './components/GuestBanner';
+import DomainMoveNotice from './components/DomainMoveNotice';
 import { isGuestSession, guestUser, endGuestSession } from './firebase/guest';
 
 // Split the two top-level surfaces into separate chunks: a logged-out visitor
@@ -98,6 +99,8 @@ export default function App() {
             {/* Announcement / "maintenance is on" notice, above everything. */}
             <SystemBanner message={config.systemMessage} maintenance={config.maintenance && admin} />
             {guest && <GuestBanner />}
+            {/* "Blokly has a new address" — accounts from before the move only. */}
+            {!guest && <DomainMoveNotice user={user} />}
             <Suspense fallback={<LoadingScreen />}>
               <AppPage user={user} prefs={prefs} setPrefs={setAccountPrefs} setUserXp={setUserXp}
                 devUnlocked={devUnlocked} setDevUnlocked={setDevUnlocked} features={config.features} />

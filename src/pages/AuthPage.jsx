@@ -4,7 +4,10 @@
  * language follows the persisted preference).
  *
  * An e-mail sign-up publishes the pseudo typed here as the name other
- * students see (lib/publicName), as soon as the account exists.
+ * students see (lib/publicName), as soon as the account exists, and sends the
+ * e-mail that confirms the address (in the interface's language). A failure
+ * to send never blocks the sign-up: it can be sent again from the app. A
+ * confirmed address is what validates an invitation (lib/referral).
  *
  * Props: { onBack, defaultTab }  // defaultTab: 'login' | 'signup'
  */
@@ -16,6 +19,7 @@ import {
   GoogleAuthProvider,
   signInWithPopup,
   sendPasswordResetEmail,
+  sendEmailVerification,
   updateProfile,
 } from 'firebase/auth';
 import { auth } from '../firebase/config';
@@ -35,7 +39,7 @@ const ERR_KEYS = {
 };
 
 export default function AuthPage({ onBack, defaultTab = 'login' }) {
-  const { t } = useTranslation();
+  const { t, lang } = useTranslation();
   const [tab, setTab] = useState(defaultTab);
   const [email, setEmail] = useState('');
   const [pass, setPass] = useState('');
@@ -66,6 +70,9 @@ export default function AuthPage({ onBack, defaultTab = 'login' }) {
       await updateProfile(cred.user, { displayName: pseudo.trim() });
       // The app may already have read the new account without its name: publish it now.
       await publishPublicName(cred.user.uid, pseudo.trim());
+      // The address confirmation, in the language the student is reading.
+      auth.languageCode = lang;
+      sendEmailVerification(cred.user).catch(() => { /* can be sent again from the app */ });
     } catch (e) { setErr(firebaseErr(e.code)); }
     setLoading(false);
   }

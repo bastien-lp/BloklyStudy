@@ -8,6 +8,16 @@
  * else goes through the generic <ActivePage user prefs onTuto onNavigate
  * onManageSubjects/> (the last one opens the subject dialog).
  *
+ * The account's settings (language, appearance editor, the About page, sign
+ * out) live in the profile view (components/AccountActions), not in the top
+ * bar: About left the tab bar but is still a page (`whoarewe`). The dock holds
+ * Planning, Groups, the study timer, Home (the Réserve) and Syntheses; the
+ * subject dialog opens from the Planning and Exams pages.
+ *
+ * Referral (components/ReferralHub, lib/referral): the hub is mounted under
+ * the tab bar; "Invite" sits in the top bar and in the profile's actions, and a
+ * level gained while the app is open is announced to the hub (signalLevelUp).
+ *
  * Props: { user, prefs, setPrefs, setUserXp, devUnlocked, setDevUnlocked }
  */
 
@@ -19,12 +29,12 @@ import { doc, getDoc, onSnapshot, collection, query, orderBy, limit, getDocs, up
 import { ref as dbRef, onValue } from '../firebase/database';
 import Aurora from '../components/Aurora';
 import { TutoModal } from '../components/TutoModal';
-import LanguageSwitcher from '../components/LanguageSwitcher';
+import AccountActions from '../components/AccountActions';
 import {
   CalendarDays, CheckSquare, TrendingUp, FileText,
   Layers, RefreshCw, CalendarClock, BarChart2, Users,
-  BookOpen, HandMetal, Power, Zap, Play,
-  LibraryBig, Palette, TreePine, Wrench, NotebookPen, ChevronRight, Settings, Pencil, Trash2,
+  BookOpen, Zap, Play, Home, Gift,
+  LibraryBig, TreePine, Wrench, NotebookPen, ChevronRight, Settings, Pencil, Trash2,
 } from 'lucide-react';
 import { useTranslation } from '../i18n';
 import { isDue } from '../data/repetition';
@@ -52,6 +62,9 @@ import FriendRequestAlert from '../components/FriendRequestAlert';
 import { GuestLocked } from '../components/GuestBanner';
 import { BloklyMark } from '../components/BloklyLogo';
 import { endGuestSession } from '../firebase/guest';
+import { PAGE_MAX_W } from '../components/ui/scale';
+import ReferralHub from '../components/ReferralHub';
+import { openInviteSheet, signalLevelUp } from '../lib/referral';
 
 // Each tab is a separate chunk, loaded the first time it is opened. This keeps
 // the initial authenticated bundle small — a user who never opens Stats or the
@@ -129,7 +142,7 @@ const TABS = [
   { id: 'reserve',    Icon: TreePine,      labelKey: 'app.tabReserve',    color: '#27AE60' },
   { id: 'groups',     Icon: Users,         labelKey: 'app.tabGroups',     color: '#27AE60' },
   { id: 'journal',    Icon: BookOpen,      labelKey: 'app.tabJournal',    color: '#E67E22' },
-  { id: 'whoarewe',   Icon: HandMetal,     labelKey: 'app.tabWhoarewe',   color: '#4A90D9' },
+  // About ('whoarewe') is not in the bar any more: it opens from the profile.
   // In development: administrators only (see visibleTabs). Drop `adminOnly` to release it.
   { id: 'notebooks',  Icon: NotebookPen,   labelKey: 'app.tabNotebooks',  color: '#E67E22', adminOnly: true },
 ];
@@ -138,7 +151,7 @@ const TABS = [
 const GUEST_LOCKED_TABS = new Set(['groups', 'profile']);
 
 /** Tabs a link or a notification may open (`?tab=…`), so nothing else can be injected. */
-const OPENABLE_TABS = new Set([...TABS.filter(tab => !tab.adminOnly).map(tab => tab.id), 'study', 'profile']);
+const OPENABLE_TABS = new Set([...TABS.filter(tab => !tab.adminOnly).map(tab => tab.id), 'study', 'profile', 'whoarewe']);
 
 /** Tab requested by the URL (e.g. a tapped notification), if valid. */
 function tabFromUrl() {
@@ -549,6 +562,7 @@ export default function AppPage({ user, prefs, setPrefs, setUserXp, devUnlocked,
   const [showThemeEditor, setShowThemeEditor] = useState(false);
   const [subjects, setSubjects] = useState([]);
   const badgeAuditRef = useRef(false); // retroactive badge catch-up runs once per session
+  const lastLevelRef = useRef(null);   // the level last seen, to notice a new one (referral reminder)
   const [devClicks, setDevClicks]       = useState(0);
   const [devCodeInput, setDevCodeInput] = useState('');
   const [showDevCode, setShowDevCode]   = useState(false);
@@ -726,7 +740,12 @@ export default function AppPage({ user, prefs, setPrefs, setUserXp, devUnlocked,
       if (snap.exists()) {
         const d = snap.data();
         if (d.xp    !== undefined) { setXp(d.xp); setUserXp(d.xp || 0); }
-        if (d.level !== undefined) setLevel(d.level);
+        if (d.level !== undefined) {
+          setLevel(d.level);
+          // A level gained while the app is open (not the first value read).
+          if (lastLevelRef.current != null && d.level > lastLevelRef.current) signalLevelUp(d.level);
+          lastLevelRef.current = d.level;
+        }
         setSubjects(d.subjects || []);
         if (d.profile?.pseudo) setPseudo(d.profile.pseudo);
         setMyPhoto(resolveOwnPhoto(d, user));
@@ -761,6 +780,8 @@ export default function AppPage({ user, prefs, setPrefs, setUserXp, devUnlocked,
   // Groups badge: unread messages (groups + DMs) and pending friend requests,
   // which are answered from the Groups page.
   const unreadBadge = unreadTotal + unreadPrivate + friendRequests.length;
+  // The profile, or the About page that opens from it: the avatar stays lit.
+  const profileOpen = activeTab === 'profile' || activeTab === 'whoarewe';
 
   // Play a sound when something new arrives: a message in a conversation that
   // is not muted, or a friend request. Muted ones still count as unread.
@@ -806,6 +827,24 @@ export default function AppPage({ user, prefs, setPrefs, setUserXp, devUnlocked,
       await updateDoc(doc(db, 'users', user.uid, 'data', 'main'), { subjects: subjects.map(s => s.id === id ? { ...s, ...changes } : s) });
     } catch (e) { reportSaveError(e, 'AppPage — edit subject'); }
   }
+
+  /** Sign out (unchanged since it left the top bar). A guest leaves, which drops the whole visit. */
+  async function logout() {
+    if (user.isGuest) return endGuestSession();
+    await clearPresence(user.uid);
+    signOut(auth);
+  }
+
+  // The account's settings, drawn in the profile view (components/AccountActions).
+  // About hides with its page when the page is closed from the console.
+  const accountActions = (
+    <AccountActions
+      lang={prefs?.lang} onLangChange={lang => setPrefs({ ...prefs, lang })}
+      onCustomize={() => setShowThemeEditor(true)}
+      onAbout={admin || isEnabled(features, 'whoarewe') ? () => setActiveTab('whoarewe') : null}
+      onInvite={user.isGuest ? null : openInviteSheet}
+      onLogout={logout} logoutLabel={user.isGuest ? t('guest.leave') : t('app.logout')} />
+  );
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', minHeight: '100vh', background: 'var(--bg-base)', fontFamily: 'var(--font-family)', transition: 'background .4s', overflowX: 'clip', position: 'relative' }}>
@@ -897,8 +936,18 @@ export default function AppPage({ user, prefs, setPrefs, setUserXp, devUnlocked,
               onOpenStudy={() => setActiveTab('study')} onOpenGroups={() => setActiveTab('groups')} />
           </AnimatePresence>
 
-          {/* Language */}
-          <LanguageSwitcher lang={prefs?.lang} onChange={lang => setPrefs({ ...prefs, lang })} />
+          {/* Invite a friend (lib/referral) — a real account only; the label hides on mobile. */}
+          {!user.isGuest && (
+            <motion.button type="button" onClick={openInviteSheet}
+              whileHover={{ scale: 1.04 }} whileTap={{ scale: .95 }}
+              aria-label={t('referral.invite')} title={t('referral.invite')}
+              style={{ display: 'flex', alignItems: 'center', gap: 4, padding: '4px 9px', borderRadius: 20,
+                border: 'none', cursor: 'pointer', background: 'var(--accent-subtle)', color: 'var(--accent)',
+                fontSize: '.65rem', fontWeight: 800, fontFamily: 'inherit', flexShrink: 0 }}>
+              <Gift size={13} strokeWidth={2.3} />
+              <span className="hide-mobile">{t('referral.inviteShort')}</span>
+            </motion.button>
+          )}
 
           {/* XP progress pill */}
           <div style={{ display: 'flex', alignItems: 'center', gap: 5, padding: '4px 8px', borderRadius: 20,
@@ -916,15 +965,16 @@ export default function AppPage({ user, prefs, setPrefs, setUserXp, devUnlocked,
             <span style={{ fontSize: '0.6rem', color: 'var(--text-secondary)', fontWeight: 600, background: 'var(--bg-card)', padding: '2px 5px', borderRadius: 6 }}>{t('app.levelShort', { count: level })}</span>
           </div>
 
-          {/* Avatar → profile */}
+          {/* Avatar → profile (where the language, appearance, About and sign-out now live).
+              It stays lit on the About page, which opens from the profile. */}
           <motion.div whileHover={{ scale: 1.05 }} whileTap={{ scale: .95 }}
             onClick={() => setActiveTab('profile')} title={t('app.myProfile')}
             style={{ width: 28, height: 28, borderRadius: '50%',
               background: 'linear-gradient(135deg,var(--accent),#9B59B6)',
               display: 'flex', alignItems: 'center', justifyContent: 'center',
               fontSize: '.75rem', fontWeight: 700, color: '#fff', cursor: 'pointer',
-              border: activeTab === 'profile' ? '2px solid var(--accent)' : '1px solid rgba(255,255,255,.15)',
-              boxShadow: activeTab === 'profile' ? '0 0 10px var(--accent-glow)' : 'none',
+              border: profileOpen ? '2px solid var(--accent)' : '1px solid rgba(255,255,255,.15)',
+              boxShadow: profileOpen ? '0 0 10px var(--accent-glow)' : 'none',
               flexShrink: 0, transition: 'border .2s, box-shadow .2s', position: 'relative' }}>
             {myPhoto ? (
               <img src={myPhoto} alt="" style={{ width: '100%', height: '100%', borderRadius: '50%', objectFit: 'cover' }} />
@@ -940,20 +990,6 @@ export default function AppPage({ user, prefs, setPrefs, setUserXp, devUnlocked,
               </span>
             )}
           </motion.div>
-
-          {/* Logout */}
-          <motion.button onClick={async () => {
-              if (user.isGuest) return endGuestSession(); // leaving drops the whole visit
-              await clearPresence(user.uid); signOut(auth);
-            }}
-            whileHover={{ scale: 1.05 }} whileTap={{ scale: .95 }} title={t('app.logout')}
-            style={{ background: 'transparent', border: '1px solid var(--border)', borderRadius: 8,
-              color: 'var(--text-muted)', fontSize: '0.72rem', cursor: 'pointer', padding: '4px 8px',
-              display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0, transition: 'border-color .2s, color .2s' }}
-            onMouseEnter={e => { e.currentTarget.style.borderColor = 'rgba(231,76,60,.4)'; e.currentTarget.style.color = '#E74C3C'; }}
-            onMouseLeave={e => { e.currentTarget.style.borderColor = 'var(--border)'; e.currentTarget.style.color = 'var(--text-muted)'; }}>
-            <Power size={14} strokeWidth={2} />
-          </motion.button>
         </div>
       </div>
 
@@ -1010,6 +1046,9 @@ export default function AppPage({ user, prefs, setPrefs, setUserXp, devUnlocked,
         </div>
       </div>
 
+      {/* Referral: an invited friend's steps, the reminders, the invite sheet. */}
+      {!user.isGuest && <ReferralHub user={user} pseudo={pseudo} />}
+
       {/* ── Page content ── */}
       <main style={{ flex: 1, padding: 'clamp(0.75rem, 3vw, 1.5rem)', overflowY: 'auto',
         /* Clear the floating dock: its height plus a breath of margin. */
@@ -1021,6 +1060,13 @@ export default function AppPage({ user, prefs, setPrefs, setUserXp, devUnlocked,
             <Suspense fallback={<PageFallback />}>
               {activeClosed && !admin
                 ? <ClosedPage admin={false} />
+                : user.isGuest && activeTab === 'profile'
+                // A guest has no profile, but keeps the settings that used to
+                // sit in the top bar (language, appearance, About, leave).
+                ? <div style={{ maxWidth: PAGE_MAX_W, margin: '0 auto' }}>
+                    {accountActions}
+                    <GuestLocked tab="profile" />
+                  </div>
                 : user.isGuest && GUEST_LOCKED_TABS.has(activeTab)
                 ? <GuestLocked tab={activeTab} />
                 : activeTab === 'groups'
@@ -1036,7 +1082,8 @@ export default function AppPage({ user, prefs, setPrefs, setUserXp, devUnlocked,
                       });
                     }} />
                 : activeTab === 'profile'
-                ? <PageProfile user={user} onOpenConv={(friend) => { setPendingConv(friend); setActiveTab('groups'); }} />
+                ? <PageProfile user={user} actions={accountActions}
+                    onOpenConv={(friend) => { setPendingConv(friend); setActiveTab('groups'); }} />
                 : activeTab === 'stats'
                 ? <PageStats user={user} onOpenConv={(friend) => { setPendingConv(friend); setActiveTab('groups'); }} />
                 : <>
@@ -1099,26 +1146,26 @@ export default function AppPage({ user, prefs, setPrefs, setUserXp, devUnlocked,
 
             <DockSeparator edge={edge} />
 
-            <motion.button onClick={() => setShowAddSubject(true)}
-              whileHover={{ scale: 1.2, ...dockLift(edge, 4) }} whileTap={{ scale: .95 }} title={t('app.newSubject')}
-              style={{ width: 40, height: 40, borderRadius: 12, border: 'none', cursor: 'pointer',
-                background: 'var(--bg-card)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)', transition: 'color .2s' }}
-              onMouseEnter={e => e.currentTarget.style.color = 'var(--accent)'}
-              onMouseLeave={e => e.currentTarget.style.color = 'var(--text-muted)'}>
-              <LibraryBig size={18} strokeWidth={1.8} />
-            </motion.button>
-
-            <DockSeparator edge={edge} />
-
-            {/* Themes */}
-            <motion.button onClick={() => setShowThemeEditor(true)}
-              whileHover={{ scale: 1.15, ...dockLift(edge, 4) }} whileTap={{ scale: .95 }} title={t('app.customizeTheme')}
-              style={{ width: 40, height: 40, borderRadius: 12, border: 'none', cursor: 'pointer',
-                background: 'var(--bg-card)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)', transition: 'color .2s' }}
-              onMouseEnter={e => e.currentTarget.style.color = 'var(--accent)'}
-              onMouseLeave={e => e.currentTarget.style.color = 'var(--text-muted)'}>
-              <Palette size={18} strokeWidth={1.8} />
-            </motion.button>
+            {/* Home (the Réserve) and Syntheses. They replaced "new subject"
+                (the dialog opens from Planning and Exams) and the theme editor
+                (now in the profile, with the other account settings). */}
+            {[
+              { Icon: Home,     label: t('app.tabReserve'),   tab: 'reserve' },
+              { Icon: FileText, label: t('app.tabSyntheses'), tab: 'syntheses' },
+            ].map(item => (
+              <motion.button key={item.tab}
+                onClick={() => setActiveTab(item.tab)}
+                whileHover={{ scale: 1.2, ...dockLift(edge, 4) }} whileTap={{ scale: .95 }}
+                title={item.label} aria-label={item.label}
+                style={{ width: 40, height: 40, borderRadius: 12, border: 'none', cursor: 'pointer',
+                  background: activeTab === item.tab ? 'var(--accent-subtle)' : 'var(--bg-card)',
+                  display: 'flex', alignItems: 'center', justifyContent: 'center',
+                  color: activeTab === item.tab ? 'var(--accent)' : 'var(--text-muted)',
+                  boxShadow: activeTab === item.tab ? '0 0 12px var(--accent-glow)' : 'none',
+                  transition: 'background .2s, box-shadow .2s, color .2s' }}>
+                <item.Icon size={18} strokeWidth={activeTab === item.tab ? 2.2 : 1.8} />
+              </motion.button>
+            ))}
           </>
         )}
       </DraggableDock>

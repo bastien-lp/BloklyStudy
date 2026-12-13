@@ -17,7 +17,11 @@
  * the reciprocal friends entry). These rely on Firestore security rules to be
  * permitted; the logic is intentionally left unchanged.
  *
- * Props: { user, onOpenConv }
+ * `actions` is a row drawn at the foot of the header card, whatever the tab:
+ * AppPage passes the account's settings there (language, appearance, About,
+ * sign out — components/AccountActions). This page only places it.
+ *
+ * Props: { user, onOpenConv, actions }
  */
 
 import { useState, useEffect, useRef } from 'react';
@@ -108,7 +112,7 @@ function Avatar({ name, size = 48, color = '#4A90D9', level, online = false, pho
   );
 }
 
-export default function PageProfile({ user, onOpenConv }) {
+export default function PageProfile({ user, onOpenConv, actions = null }) {
   const { t, formatDate, formatNumber } = useTranslation();
   const [tab, setTab]         = useState('profile');
   const [pseudo, setPseudo]   = useState('');
@@ -304,9 +308,10 @@ export default function PageProfile({ user, onOpenConv }) {
   return (
     <div style={{ maxWidth: PAGE_MAX_W, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 16 }}>
 
-      {/* ── Header ── */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 16, padding: '1.4rem',
-        background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 16 }}>
+      {/* ── Header (identity, then the account's settings underneath) ── */}
+      <div style={{ padding: '1.4rem', background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 16,
+        display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
         <div style={{ position: 'relative', flexShrink: 0 }}>
           {photoURL ? (
             <img src={photoURL} alt="avatar"
@@ -351,6 +356,10 @@ export default function PageProfile({ user, onOpenConv }) {
             ))}
           </div>
         </div>
+      </div>
+      {actions && (
+        <div style={{ borderTop: '1px solid var(--border)', paddingTop: 14 }}>{actions}</div>
+      )}
       </div>
 
       {/* ── Tabs ── */}

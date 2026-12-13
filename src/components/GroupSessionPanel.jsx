@@ -10,6 +10,8 @@
  *   - <SessionFocusView> : full screen, the solo timer's focus view
  *   - <SessionFullscreen>: full screen, the classic view (dial, participants,
  *                          host controls); the two switch into each other
+ * Once joined, the bar and the classic view also offer my ambient sound
+ * (GroupAmbienceControl), personal and played by GroupSessionEngine.
  *
  * The countdown is derived from the session's absolute timestamps against the
  * shared server clock, so the number on screen is the same for everyone — no
@@ -22,6 +24,7 @@ import { Play, Pause, SkipForward, Square, Maximize2, Minimize2, LogOut, Users, 
 import { Ring } from './Ring';
 import { Button } from './ui';
 import FocusFullscreen from './FocusFullscreen';
+import { AmbienceToggle, AmbiencePanel } from './GroupAmbienceControl';
 import { isFullscreen } from '../lib/fullscreen';
 import { useTranslation } from '../i18n';
 import { fmtLeft } from '../focus/useGroupSession';
@@ -246,6 +249,9 @@ export function GroupSessionBar({
   const color = phaseColor(phase, paused);
   const over = phase === 'done';
   const waiting = phase === 'lobby';
+  // My ambient sound's picker, unfolded under the bar (joined, session not over).
+  const [ambienceOpen, setAmbienceOpen] = useState(false);
+  const ambienceShown = joined && !over;
 
   // The countdown, floating above other windows and apps (picture in picture).
   // Only the host can pause it, as in the full-screen views. Offered (and, on
@@ -318,6 +324,8 @@ export function GroupSessionBar({
             {!joined && <Button size="sm" variant="primary" icon={Users} onClick={onJoin}>{t('groups.sessionJoin')}</Button>}
             {isHost && <Button size="sm" variant="primary" icon={Play} onClick={onStart}>{t('groups.sessionLaunch')}</Button>}
             {isHost && <Button size="sm" icon={Square} danger onClick={onClose}>{t('groups.sessionCancel')}</Button>}
+            {/* The sound can be picked while waiting; it starts with the session. */}
+            {ambienceShown && <AmbienceToggle open={ambienceOpen} onToggle={() => setAmbienceOpen(o => !o)} />}
             {joined && !isHost && (
               <Button size="sm" icon={LogOut} variant="ghost" onClick={onLeave}>{t('groups.sessionLeave')}</Button>
             )}
@@ -325,6 +333,7 @@ export function GroupSessionBar({
         ) : joined ? (
           <>
             <Button size="sm" icon={Maximize2} onClick={onFullscreen}>{t('groups.sessionFullscreen')}</Button>
+            <AmbienceToggle open={ambienceOpen} onToggle={() => setAmbienceOpen(o => !o)} />
             {pip.kind && (
               <Button size="sm" icon={PictureInPicture2} onClick={pip.toggle} aria-pressed={pip.open}
                 aria-label={pip.open ? t('groups.sessionPipClose') : t('groups.sessionPip')}
@@ -338,6 +347,9 @@ export function GroupSessionBar({
           <Button size="sm" variant="primary" icon={Users} onClick={onJoin}>{t('groups.sessionJoin')}</Button>
         )}
       </div>
+
+      {/* My ambient sound: a line of its own under the bar, when unfolded. */}
+      {ambienceShown && ambienceOpen && <AmbiencePanel style={{ flexBasis: '100%' }} />}
     </motion.div>
   );
 }
@@ -447,6 +459,7 @@ export function SessionFullscreen({
 }) {
   const { t } = useTranslation();
   const [size] = useState(computeFocusSize);
+  const [ambienceOpen, setAmbienceOpen] = useState(false);
   const exitRef = useRef(onExit);
   useEffect(() => { exitRef.current = onExit; });
   useEffect(() => {
@@ -510,9 +523,16 @@ export function SessionFullscreen({
         {isHost && !over && !waiting && (
           <HostControls paused={paused} onPause={onPause} onResume={onResume} onSkip={onSkip} onEnd={onEnd} size="md" />
         )}
+        {!over && <AmbienceToggle size="md" open={ambienceOpen} onToggle={() => setAmbienceOpen(o => !o)} />}
         {onSwitchView && <Button size="md" icon={Focus} onClick={onSwitchView}>{t('groups.sessionViewFocus')}</Button>}
         <Button size="md" icon={Minimize2} onClick={onExit}>{t('groups.sessionExitFullscreen')}</Button>
       </div>
+
+      {/* Laid over the top of the view, so the centred dial never moves. */}
+      {!over && ambienceOpen && (
+        <AmbiencePanel style={{ position: 'absolute', top: 16, left: 16, right: 16, marginInline: 'auto', maxWidth: 380,
+          padding: 14, borderRadius: 18, background: 'var(--bg-modal)', boxShadow: '0 16px 40px -14px rgba(0,0,0,.6)' }} />
+      )}
     </motion.div>
   );
 }
