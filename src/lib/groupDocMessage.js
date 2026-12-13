@@ -11,7 +11,7 @@
  *                                        doc: { id, name, kind, size, hasThumb } }
  */
 
-import { addDoc, collection, doc, updateDoc } from 'firebase/firestore';
+import { addDoc, collection, doc, updateDoc } from '../firebase/firestore';
 import { db } from '../firebase/config';
 
 /** The `doc` field of a chat message, from a document returned by the worker. */

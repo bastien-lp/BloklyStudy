@@ -32,7 +32,7 @@
 
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { doc, onSnapshot, updateDoc, getDoc, setDoc } from 'firebase/firestore';
+import { doc, onSnapshot, updateDoc, getDoc, setDoc } from '../firebase/firestore';
 import { db } from '../firebase/config';
 import MonthView from '../components/MonthView';
 import { GuidedTour, useGuidedTour, TourButton } from '../components/GuidedTour';

@@ -1,191 +1,416 @@
 /**
- * LandingPage — Public marketing page shown to logged-out visitors.
- * Toggles to <AuthPage/> when the visitor chooses to log in or sign up.
+ * LandingPage — the public home page (https://bloklystudy.app/, logged out).
+ * --------------------------------------------------------------------------
+ * Job: say clearly what Blokly Study is, show it, and let the visitor in —
+ * with an account, or straight away in guest mode (firebase/guest.js), after a
+ * dialog that warns that nothing is saved.
  *
- * Visual direction: "Refined Dark" — the same dark atmosphere as before, but
- * with real depth (layered aurora glows, a hairline grid, a vignette), tighter
- * typography, a sticky glass nav, and subtle hover/scroll interactions. All the
- * decorative styling lives in a scoped <style> block keyed on `.landing-root`
- * so the heavy inline-style file stays readable and :hover / keyframes work.
+ * Visual identity (CLAUDE.md §7): the Aube theme's palette (cream paper, warm
+ * brown ink, russet accent), the logo's green / yellow / red blocks as accents,
+ * the red panda and the Reserve's painted valley. A display serif (Fraunces)
+ * for headings and a clean sans (DM Sans) for text. Hierarchy comes from type
+ * and spacing; sections change rhythm (hero, moving strip of screenshots,
+ * two-column catalogue, steps, diagrams, split, accordion) instead of
+ * stacking boxes. All styling lives in components/landing/landing.css under
+ * `.lp`.
  *
- * Right below the hero sits <AppShowcase/>: real product shots of the planner,
- * focus timer, flashcards, stats, groups and Réserve. It replaces the former
- * CircularGallery, which showed unrelated stock photos.
+ * Sections, in order:
+ *   hero (illustration: public/landing/hero-panda-*.webp)
+ *   real screenshots scrolling right to left (ScreenshotMarquee)
+ *   every feature, in eight families with dropdowns (FeatureCatalog)
+ *   how it works · the methods (MethodArt) · the Reserve · reviews · FAQ
+ *   closing call · footer
  *
- * NOTE: the sub-components (StatsBar, TestimonialsSection, FreeForeverBanner)
- * keep their own French text for now and will be localized when those
- * components are refactored.
+ * Search engines and AI assistants: the page uses real headings and landmarks,
+ * closed dropdowns keep their text in the HTML, and the same content is served
+ * as static HTML in index.html (and public/llms.txt) for crawlers that do not
+ * run JavaScript — keep them in step when the copy changes.
+ *
+ * Toggles to <AuthPage/> for log in / sign up, or opens the form a guest asked
+ * for when leaving guest mode.
  */
 
-import { useState } from 'react';
-import { ArrowRight } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { motion } from 'motion/react';
+import {
+  ArrowRight, Monitor, WifiOff, Languages, Zap, Award, Palette, House, Star, Mail, Heart,
+  TriangleAlert, Plus,
+} from 'lucide-react';
 import AuthPage from './AuthPage';
-import LightRays from '../components/LightRays';
-import AppShowcase from '../components/AppShowcase';
-import { BlurFade, WordRotate } from '../components/AnimatedText';
 import LanguageSwitcher from '../components/LanguageSwitcher';
-import { StatsBar, TestimonialsSection, FreeForeverBanner } from '../components/SocialProof';
+import BloklyLogo, { BloklyMark } from '../components/BloklyLogo';
+import ScreenshotMarquee from '../components/landing/ScreenshotMarquee';
+import FeatureCatalog from '../components/landing/FeatureCatalog';
+import { FEATURE_COUNT } from '../components/landing/landingContent';
+import { SpacedRepetitionArt, ActiveRecallArt, PomodoroArt } from '../components/landing/MethodArt';
+import { useCommunityStats, usePublicReviews } from '../components/landing/useLandingData';
+import { startGuestSession, takeAuthIntent } from '../firebase/guest';
+import { notify } from '../lib/notify';
+import { asset } from '../lib/assets';
 import { useTranslation } from '../i18n';
+import '../components/landing/landing.css';
 
-export default function LandingPage({ lang, onLangChange }) {
-  const { t } = useTranslation();
-  const [showAuth, setShowAuth] = useState(false);
-  const [authTab, setAuthTab] = useState('login');
+const FONTS_HREF = 'https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400..700&family=Fraunces:opsz,wght@9..144,500..700&display=swap';
+const CONTACT_EMAIL = 'bloklystudy@gmail.com';
+const SUPPORT_URL = 'https://ko-fi.com/bloklystudy';
 
-  function openAuth(tab) {
-    setAuthTab(tab);
-    setShowAuth(true);
-  }
+const METHODS = [
+  { id: 'Spaced', Art: SpacedRepetitionArt },
+  { id: 'Recall', Art: ActiveRecallArt },
+  { id: 'Pomodoro', Art: PomodoroArt },
+];
 
-  if (showAuth) return <AuthPage onBack={() => setShowAuth(false)} defaultTab={authTab} />;
+const RESERVE_POINTS = [
+  { n: 1, Icon: Zap }, { n: 2, Icon: Award }, { n: 3, Icon: Palette }, { n: 4, Icon: House },
+];
 
-  const rotateWords = t('landing.rotateWords').split(',');
-  // Richer three-stop gradient — same blue→violet family, more refined.
-  const gradientText = {
-    background: 'linear-gradient(100deg,#5aa2ec,#6366f1,#a06bd6)',
-    WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent', backgroundClip: 'text',
-  };
+const FAQ_COUNT = 8;
 
+/** Fade-and-rise as a section scrolls into view (once; MotionConfig honours reduced motion). */
+const reveal = {
+  initial: { opacity: 0, y: 18 },
+  whileInView: { opacity: 1, y: 0 },
+  viewport: { once: true, amount: 0.2 },
+  transition: { duration: 0.6, ease: [0.22, 0.7, 0.3, 1] },
+};
+
+/** Loads the landing page's two typefaces once. */
+function useLandingFonts() {
+  useEffect(() => {
+    if (document.querySelector(`link[href="${FONTS_HREF}"]`)) return;
+    const link = document.createElement('link');
+    link.rel = 'stylesheet';
+    link.href = FONTS_HREF;
+    document.head.appendChild(link);
+  }, []);
+}
+
+/** The logo in a line: the three blocks and the spaced wordmark, as in the app's header. */
+function Brand() {
   return (
-    <div className="landing-root" style={{ minHeight: '100vh', background: '#08080f', display: 'flex', flexDirection: 'column', fontFamily: "'Inter',system-ui,sans-serif", position: 'relative', overflowX: 'hidden' }}>
-      <style>{LANDING_CSS}</style>
+    <a href="#top" className="lp-brand" aria-label="Blokly Study">
+      <BloklyMark height={22} />
+      <span className="lp-brand-name" aria-hidden="true">BLOKLY</span>
+    </a>
+  );
+}
 
-      {/* Layered depth: drifting aurora glows + hairline grid + edge vignette */}
-      <div className="landing-bg" aria-hidden="true">
-        <div className="aurora aurora-a" />
-        <div className="aurora aurora-b" />
-        <div className="aurora aurora-c" />
-        <div className="grid-overlay" />
-        <div className="vignette" />
-      </div>
-      <LightRays />
-
-      {/* Nav — sticky glass */}
-      <nav className="landing-nav">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          <div className="brand-mark">
-            <span style={{ background: '#E74C3C' }} />
-            <span style={{ background: '#F1C40F', marginLeft: 4 }} />
-            <span style={{ background: '#27AE60', marginLeft: 8 }} />
-          </div>
-          <div>
-            <div style={{ fontSize: '1.35rem', fontWeight: 800, color: '#fff', letterSpacing: '-.02em' }}>Blokly</div>
-            <div style={{ fontSize: '.56rem', color: 'rgba(255,255,255,.42)', letterSpacing: '.32em', textTransform: 'uppercase' }}>Study</div>
-          </div>
-        </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <LanguageSwitcher lang={lang} onChange={onLangChange} variant="landing" />
-          <button onClick={() => openAuth('login')} className="btn-ghost">{t('landing.login')}</button>
-          <button onClick={() => openAuth('signup')} className="btn-primary btn-primary--sm">{t('landing.startFree')}</button>
-        </div>
-      </nav>
-
-      {/* Hero */}
-      <section style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', textAlign: 'center', padding: '5rem 1.5rem 3.5rem', position: 'relative', zIndex: 1 }}>
-        <BlurFade delay={0.1}>
-          <div className="hero-badge">
-            <span className="badge-dot" />
-            {t('landing.badge')}
-          </div>
-        </BlurFade>
-        <BlurFade delay={0.2}>
-          <h1 style={{ fontSize: 'clamp(2.1rem,5.4vw,3.9rem)', fontWeight: 800, color: '#fff', lineHeight: 1.1, margin: '0 0 1.1rem', letterSpacing: '-.025em', maxWidth: 820 }}>
-            {t('landing.heroPrefix')}<WordRotate words={rotateWords} style={gradientText} /><br />
-            {t('landing.heroMid')}<span style={gradientText}>{t('landing.heroHighlight')}</span>
-          </h1>
-        </BlurFade>
-        <BlurFade delay={0.3}>
-          <p style={{ fontSize: 'clamp(1rem,2.2vw,1.12rem)', color: 'rgba(255,255,255,.6)', maxWidth: 580, lineHeight: 1.7, margin: '0 0 2.4rem' }}>
-            {t('landing.subtitle')}
-          </p>
-        </BlurFade>
-        <BlurFade delay={0.4}>
-          <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', justifyContent: 'center', marginBottom: '1.1rem' }}>
-            <button onClick={() => openAuth('signup')} className="btn-primary">
-              {t('landing.createAccount')}
-              <ArrowRight size={18} strokeWidth={2.4} className="btn-arrow" />
-            </button>
-            <button onClick={() => openAuth('login')} className="btn-glass">{t('landing.loginAlt')}</button>
-          </div>
-        </BlurFade>
-        <BlurFade delay={0.5}>
-          <p style={{ fontSize: '.75rem', color: 'rgba(255,255,255,.32)', letterSpacing: '.01em' }}>{t('landing.tagline')}</p>
-        </BlurFade>
-        <BlurFade delay={0.6}>
-          <StatsBar />
-        </BlurFade>
-      </section>
-
-      {/* Product shots — the app itself, screen by screen */}
-      <AppShowcase />
-
-      <TestimonialsSection />
-      <FreeForeverBanner />
-
-      {/* Footer */}
-      <footer style={{ textAlign: 'center', padding: '2rem', color: 'rgba(255,255,255,.28)', fontSize: '.75rem', borderTop: '1px solid rgba(255,255,255,.06)', position: 'relative', zIndex: 1 }}>
-        {t('landing.footer')}
-      </footer>
+/** The two ways in, used by the hero and the closing band. */
+function CallsToAction({ onSignup, onGuest, dark = false }) {
+  const { t } = useTranslation();
+  return (
+    <div className="lp-ctas">
+      <button type="button" className="lp-btn lp-btn--primary" onClick={onSignup}>
+        {t('landing.ctaSignup')}
+        <ArrowRight size={18} strokeWidth={2.4} className="lp-btn-arrow" aria-hidden="true" />
+      </button>
+      <button type="button" className={`lp-btn ${dark ? 'lp-btn--outline-light' : 'lp-btn--outline'}`} onClick={onGuest}>
+        {t('landing.ctaGuest')}
+      </button>
     </div>
   );
 }
 
-// Scoped landing styles: depth layers, sticky glass nav, buttons with real
-// hover feedback, and the slow aurora drift. Everything is namespaced under
-// `.landing-root` so it never leaks into the authenticated app.
-const LANDING_CSS = `
-.landing-root { --ink: #08080f; }
+/** "Try without an account": says plainly that nothing will be saved before opening the app. */
+function GuestDialog({ open, onCancel, onConfirm }) {
+  const { t } = useTranslation();
+  const ref = useRef(null);
 
-.landing-bg { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
-.landing-bg .aurora { position: absolute; border-radius: 50%; filter: blur(90px); opacity: .5; will-change: transform; }
-.aurora-a { width: 620px; height: 620px; top: -180px; left: -120px; background: radial-gradient(circle, rgba(74,144,217,.55), transparent 70%); animation: drift-a 22s ease-in-out infinite; }
-.aurora-b { width: 560px; height: 560px; top: 4%; right: -160px; background: radial-gradient(circle, rgba(155,89,182,.5), transparent 70%); animation: drift-b 26s ease-in-out infinite; }
-.aurora-c { width: 720px; height: 720px; bottom: -280px; left: 30%; background: radial-gradient(circle, rgba(99,102,241,.4), transparent 70%); animation: drift-c 30s ease-in-out infinite; }
-.grid-overlay { position: absolute; inset: 0;
-  background-image: linear-gradient(rgba(255,255,255,.028) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.028) 1px, transparent 1px);
-  background-size: 54px 54px; mask-image: radial-gradient(ellipse 80% 60% at 50% 0%, #000 40%, transparent 100%); }
-.vignette { position: absolute; inset: 0; background: radial-gradient(ellipse 120% 90% at 50% -10%, transparent 45%, rgba(4,4,10,.55) 100%); }
+  useEffect(() => {
+    const dialog = ref.current;
+    if (!dialog) return;
+    if (open && !dialog.open) dialog.showModal();
+    if (!open && dialog.open) dialog.close();
+  }, [open]);
 
-@keyframes drift-a { 0%,100% { transform: translate(0,0) scale(1); } 50% { transform: translate(60px,50px) scale(1.08); } }
-@keyframes drift-b { 0%,100% { transform: translate(0,0) scale(1); } 50% { transform: translate(-50px,40px) scale(1.1); } }
-@keyframes drift-c { 0%,100% { transform: translate(0,0) scale(1); } 50% { transform: translate(40px,-40px) scale(1.06); } }
-
-.landing-nav { display: flex; align-items: center; justify-content: space-between;
-  padding: 1rem 2rem; position: sticky; top: 0; z-index: 20;
-  background: rgba(8,8,15,.6); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
-  border-bottom: 1px solid rgba(255,255,255,.07); }
-
-.brand-mark { display: flex; flex-direction: column; gap: 3px; }
-.brand-mark span { display: block; width: 26px; height: 6px; border-radius: 3px; transition: transform .3s ease; }
-.landing-nav:hover .brand-mark span:nth-child(1) { transform: translateX(2px); }
-.landing-nav:hover .brand-mark span:nth-child(3) { transform: translateX(-4px); }
-
-.btn-ghost { padding: 8px 18px; border: 1px solid rgba(255,255,255,.16); border-radius: 9px;
-  background: transparent; color: rgba(255,255,255,.82); font-size: .85rem; font-weight: 500; cursor: pointer;
-  transition: border-color .2s, background .2s, color .2s; }
-.btn-ghost:hover { border-color: rgba(255,255,255,.32); background: rgba(255,255,255,.05); color: #fff; }
-
-.btn-primary { display: inline-flex; align-items: center; gap: 9px; padding: 13px 30px; border: none; border-radius: 11px;
-  background: linear-gradient(135deg,#4A90D9,#6366f1); color: #fff; font-size: 1rem; font-weight: 700; cursor: pointer;
-  box-shadow: 0 6px 24px rgba(74,144,217,.38); transition: transform .22s cubic-bezier(.2,.7,.3,1), box-shadow .22s; }
-.btn-primary:hover { transform: translateY(-2px); box-shadow: 0 12px 34px rgba(99,102,241,.5); }
-.btn-primary .btn-arrow { transition: transform .22s; }
-.btn-primary:hover .btn-arrow { transform: translateX(4px); }
-.btn-primary--sm { padding: 8px 18px; font-size: .85rem; font-weight: 600; border-radius: 9px; box-shadow: 0 4px 16px rgba(74,144,217,.32); }
-
-.btn-glass { padding: 13px 26px; border: 1px solid rgba(255,255,255,.16); border-radius: 11px;
-  background: rgba(255,255,255,.05); color: rgba(255,255,255,.88); font-size: 1rem; font-weight: 500; cursor: pointer;
-  backdrop-filter: blur(8px); transition: border-color .2s, background .2s; }
-.btn-glass:hover { border-color: rgba(255,255,255,.34); background: rgba(255,255,255,.09); }
-
-.hero-badge { display: inline-flex; align-items: center; gap: 8px; margin-bottom: 1.6rem;
-  background: rgba(74,144,217,.12); border: 1px solid rgba(74,144,217,.28); border-radius: 999px;
-  padding: 6px 15px; font-size: .74rem; color: #9ec5f5; font-weight: 600; backdrop-filter: blur(6px); }
-.badge-dot { width: 7px; height: 7px; border-radius: 50%; background: #5aa2ec; box-shadow: 0 0 0 0 rgba(90,162,236,.7); animation: badge-pulse 2.4s ease-out infinite; }
-@keyframes badge-pulse { 0% { box-shadow: 0 0 0 0 rgba(90,162,236,.55); } 70% { box-shadow: 0 0 0 7px rgba(90,162,236,0); } 100% { box-shadow: 0 0 0 0 rgba(90,162,236,0); } }
-
-@media (prefers-reduced-motion: reduce) {
-  .landing-bg .aurora, .badge-dot { animation: none; }
-  .btn-primary, .btn-glass, .btn-ghost, .btn-arrow { transition: none; }
+  return (
+    <dialog ref={ref} className="lp-dialog" aria-labelledby="lp-guest-title" onClose={onCancel}
+      onClick={e => { if (e.target === e.currentTarget) onCancel(); }}>
+      <div className="lp-dialog-body">
+        <h2 id="lp-guest-title">{t('landing.guestDialogTitle')}</h2>
+        <p>{t('landing.guestDialogText')}</p>
+        <p className="lp-dialog-warn">
+          <TriangleAlert size={18} strokeWidth={2.2} aria-hidden="true" />
+          <span>{t('landing.guestDialogWarn')}</span>
+        </p>
+        <p className="lp-muted">{t('landing.guestDialogLimits')}</p>
+        <div className="lp-dialog-actions">
+          <button type="button" className="lp-btn lp-btn--ghost" onClick={onCancel}>{t('landing.guestDialogCancel')}</button>
+          <button type="button" className="lp-btn lp-btn--primary" onClick={onConfirm} autoFocus>
+            {t('landing.guestDialogConfirm')}
+          </button>
+        </div>
+      </div>
+    </dialog>
+  );
 }
-`;
+
+function Stars({ rating }) {
+  return (
+    <span className="lp-stars" aria-hidden="true">
+      {[1, 2, 3, 4, 5].map(s => (
+        <Star key={s} size={15} strokeWidth={1.8} fill={rating >= s ? 'currentColor' : 'none'} />
+      ))}
+    </span>
+  );
+}
+
+export default function LandingPage({ lang, onLangChange }) {
+  const { t, formatNumber } = useTranslation();
+  useLandingFonts();
+  // A guest leaving guest mode asked for one of the forms (see firebase/guest.js).
+  const [authTab, setAuthTab] = useState(() => takeAuthIntent());
+  const [guestOpen, setGuestOpen] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
+  const { students, online } = useCommunityStats();
+  const reviews = usePublicReviews();
+
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 8);
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
+  if (authTab) return <AuthPage onBack={() => setAuthTab(null)} defaultTab={authTab} />;
+
+  const openSignup = () => setAuthTab('signup');
+  const openGuest = () => setGuestOpen(true);
+  function enterGuestMode() {
+    if (!startGuestSession({ name: t('guest.name'), lang })) {
+      setGuestOpen(false);
+      notify('landing.guestUnavailable', 'error');
+    }
+  }
+
+  const average = reviews.length ? reviews.reduce((sum, r) => sum + (Number(r.rating) || 0), 0) / reviews.length : 0;
+  const year = new Date().getFullYear();
+
+  return (
+    <div className="lp" id="top">
+      <a className="lp-skip" href="#main">{t('landing.skipToContent')}</a>
+
+      {/* ── Navigation ── */}
+      <header className={`lp-nav${scrolled ? ' lp-nav--scrolled' : ''}`}>
+        <div className="lp-container lp-nav-row">
+          <Brand />
+          <nav className="lp-nav-links" aria-label={t('landing.footerProduct')}>
+            <a href="#features">{t('landing.navFeatures')}</a>
+            <a href="#method">{t('landing.navMethod')}</a>
+            <a href="#faq">{t('landing.navFaq')}</a>
+          </nav>
+          <div className="lp-nav-actions">
+            <LanguageSwitcher lang={lang} onChange={onLangChange} />
+            <button type="button" className="lp-btn lp-btn--ghost lp-btn--sm" onClick={() => setAuthTab('login')}>
+              {t('landing.login')}
+            </button>
+            <button type="button" className="lp-btn lp-btn--primary lp-btn--sm lp-hide-sm" onClick={openSignup}>
+              {t('landing.signup')}
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main id="main">
+        {/* ── Hero ── */}
+        <section className="lp-hero lp-container" aria-labelledby="lp-hero-title">
+          <motion.div className="lp-hero-text" {...reveal}>
+            <h1 id="lp-hero-title">
+              <span className="lp-kicker">{t('landing.heroKicker')}</span>
+              {t('landing.heroTitle')}
+            </h1>
+            <p className="lp-lead">{t('landing.heroLead')}</p>
+            <CallsToAction onSignup={openSignup} onGuest={openGuest} />
+            <p className="lp-hint">{t('landing.guestHint')}</p>
+            <ul className="lp-points">
+              <li><Monitor size={16} aria-hidden="true" />{t('landing.heroPoint1')}</li>
+              <li><WifiOff size={16} aria-hidden="true" />{t('landing.heroPoint2')}</li>
+              <li><Languages size={16} aria-hidden="true" />{t('landing.heroPoint3')}</li>
+            </ul>
+            {(students > 0 || online > 0) && (
+              <p className="lp-stats">
+                {students > 0 && <span>{t('landing.statsStudents', { count: students })}</span>}
+                {online > 0 && <span><i className="lp-live" aria-hidden="true" />{t('landing.statsOnline', { count: online })}</span>}
+              </p>
+            )}
+          </motion.div>
+          <motion.div className="lp-hero-visual" {...reveal} transition={{ ...reveal.transition, delay: 0.12 }}>
+            <img
+              className="lp-hero-art"
+              src={asset('landing/hero-panda-1120.webp')}
+              srcSet={`${asset('landing/hero-panda-560.webp')} 560w, ${asset('landing/hero-panda-1120.webp')} 1120w`}
+              sizes="(max-width: 960px) min(440px, 90vw), 540px"
+              width="1120" height="1013" alt={t('landing.heroArt')}
+              fetchPriority="high" decoding="async"
+            />
+          </motion.div>
+        </section>
+
+        {/* ── The app itself: real screenshots, moving right to left ── */}
+        <section className="lp-band lp-band--dark lp-shots" aria-labelledby="lp-shots-title">
+          <motion.header className="lp-container lp-center-head" {...reveal}>
+            <p className="lp-eyebrow">{t('landing.shotsEyebrow')}</p>
+            <h2 id="lp-shots-title">{t('landing.shotsTitle')}</h2>
+            <p className="lp-lead">{t('landing.shotsLead')}</p>
+          </motion.header>
+          <ScreenshotMarquee />
+        </section>
+
+        {/* ── Every feature, family by family ── */}
+        <section id="features" className="lp-section lp-container" aria-labelledby="lp-features-title">
+          <motion.header className="lp-catalog-head" {...reveal}>
+            <p className="lp-eyebrow">{t('landing.featuresEyebrow')}</p>
+            <h2 id="lp-features-title">{t('landing.featuresTitle')}</h2>
+            <p className="lp-lead">{t('landing.featuresLead')}</p>
+            <p className="lp-catalog-hint">
+              <Plus size={16} strokeWidth={2.2} aria-hidden="true" />
+              {t('landing.catalogHint', { count: FEATURE_COUNT })}
+            </p>
+          </motion.header>
+          <FeatureCatalog />
+        </section>
+
+        {/* ── How it works ── */}
+        <section id="method" className="lp-section lp-band lp-band--tint" aria-labelledby="lp-how-title">
+          <div className="lp-container">
+            <motion.header className="lp-center-head" {...reveal}>
+              <p className="lp-eyebrow">{t('landing.howEyebrow')}</p>
+              <h2 id="lp-how-title">{t('landing.howTitle')}</h2>
+            </motion.header>
+            <ol className="lp-steps">
+              {[1, 2, 3].map(n => (
+                <motion.li key={n} className="lp-step" {...reveal} transition={{ ...reveal.transition, delay: n * 0.08 }}>
+                  <span className="lp-step-num" aria-hidden="true">{n}</span>
+                  <h3>{t(`landing.step${n}Title`)}</h3>
+                  <p>{t(`landing.step${n}Text`)}</p>
+                </motion.li>
+              ))}
+            </ol>
+          </div>
+        </section>
+
+        {/* ── The methods behind it ── */}
+        <section className="lp-section lp-container" aria-labelledby="lp-science-title">
+          <motion.header className="lp-center-head" {...reveal}>
+            <p className="lp-eyebrow">{t('landing.scienceEyebrow')}</p>
+            <h2 id="lp-science-title">{t('landing.scienceTitle')}</h2>
+          </motion.header>
+          <div className="lp-methods">
+            {METHODS.map(({ id, Art }, i) => (
+              <motion.article key={id} className="lp-method" {...reveal} transition={{ ...reveal.transition, delay: i * 0.08 }}>
+                <Art />
+                <h3>{t(`landing.science${id}Title`)}</h3>
+                <p>{t(`landing.science${id}Text`)}</p>
+              </motion.article>
+            ))}
+          </div>
+        </section>
+
+        {/* ── Motivation: XP, badges, the Reserve ── */}
+        <section className="lp-section lp-band lp-band--sage" aria-labelledby="lp-reserve-title">
+          <div className="lp-container lp-reserve">
+            <motion.div className="lp-reserve-visual" {...reveal}>
+              <img className="lp-reserve-valley" src={asset('landing/reserve-valley.webp')} alt=""
+                width="1000" height="315" loading="lazy" decoding="async" />
+              <img className="lp-reserve-panda" src={asset('reserve/pets/pandaRoux.png')} alt={t('landing.reserveArt')}
+                width="183" height="224" loading="lazy" decoding="async" />
+            </motion.div>
+            <motion.div {...reveal}>
+              <p className="lp-eyebrow">{t('landing.reserveEyebrow')}</p>
+              <h2 id="lp-reserve-title">{t('landing.reserveTitle')}</h2>
+              <p className="lp-lead">{t('landing.reserveText')}</p>
+              <ul className="lp-reserve-points">
+                {RESERVE_POINTS.map(({ n, Icon }) => (
+                  <li key={n}><span aria-hidden="true"><Icon size={18} strokeWidth={2} /></span>{t(`landing.reservePoint${n}`)}</li>
+                ))}
+              </ul>
+            </motion.div>
+          </div>
+        </section>
+
+        {/* ── Real reviews (published with consent), only when there are some ── */}
+        {reviews.length > 0 && (
+          <section className="lp-section lp-container" aria-labelledby="lp-reviews-title">
+            <motion.header className="lp-center-head" {...reveal}>
+              <h2 id="lp-reviews-title">{t('landing.reviewsTitle')}</h2>
+              <p className="lp-muted lp-reviews-meta">
+                <Stars rating={average} />
+                <span>{t('landing.reviewsRating', { rating: formatNumber(Math.round(average * 10) / 10) })}</span>
+                <span aria-hidden="true">·</span>
+                <span>{t('landing.reviewsCount', { count: reviews.length })}</span>
+              </p>
+            </motion.header>
+            <div className="lp-reviews">
+              {reviews.map(r => (
+                <motion.figure key={r.id} className="lp-review" {...reveal}>
+                  <blockquote>{r.comment}</blockquote>
+                  <figcaption>
+                    <Stars rating={Number(r.rating) || 0} />
+                    <span className="lp-review-name">{r.name}</span>
+                    {r.school && <span className="lp-muted">{r.school}</span>}
+                  </figcaption>
+                </motion.figure>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* ── FAQ ── */}
+        <section id="faq" className="lp-section lp-container lp-split" aria-labelledby="lp-faq-title">
+          <motion.header className="lp-split-head" {...reveal}>
+            <p className="lp-eyebrow">{t('landing.faqEyebrow')}</p>
+            <h2 id="lp-faq-title">{t('landing.faqTitle')}</h2>
+          </motion.header>
+          <div className="lp-faq">
+            {Array.from({ length: FAQ_COUNT }, (_, i) => i + 1).map(n => (
+              <details key={n} className="lp-faq-item" name="lp-faq">
+                <summary>
+                  <h3>{t(`landing.faq${n}Q`)}</h3>
+                  <Plus size={20} strokeWidth={2} aria-hidden="true" className="lp-faq-icon" />
+                </summary>
+                <p>{t(`landing.faq${n}A`)}</p>
+              </details>
+            ))}
+          </div>
+        </section>
+
+        {/* ── Closing call ── */}
+        <section className="lp-band lp-band--dark lp-final" aria-labelledby="lp-final-title">
+          <motion.div className="lp-container lp-final-inner" {...reveal}>
+            <BloklyLogo stacked height={58} color="#F6EFE4" />
+            <h2 id="lp-final-title">{t('landing.finalTitle')}</h2>
+            <p>{t('landing.finalText')}</p>
+            <CallsToAction onSignup={openSignup} onGuest={openGuest} dark />
+          </motion.div>
+        </section>
+      </main>
+
+      {/* ── Footer ── */}
+      <footer className="lp-footer">
+        <div className="lp-container lp-footer-grid">
+          <div className="lp-footer-brand">
+            <Brand />
+            <p className="lp-muted">{t('landing.footerTagline')}</p>
+          </div>
+          <nav aria-label={t('landing.footerProduct')}>
+            <h2>{t('landing.footerProduct')}</h2>
+            <a href="#features">{t('landing.navFeatures')}</a>
+            <a href="#method">{t('landing.navMethod')}</a>
+            <a href="#faq">{t('landing.navFaq')}</a>
+          </nav>
+          <nav aria-label={t('landing.footerHelp')}>
+            <h2>{t('landing.footerHelp')}</h2>
+            <a href={`mailto:${CONTACT_EMAIL}`}><Mail size={15} aria-hidden="true" />{t('landing.footerContact')}</a>
+            <a href={SUPPORT_URL} target="_blank" rel="noopener noreferrer"><Heart size={15} aria-hidden="true" />{t('landing.footerSupport')}</a>
+          </nav>
+          <div className="lp-footer-lang">
+            <LanguageSwitcher lang={lang} onChange={onLangChange} />
+          </div>
+        </div>
+        <p className="lp-container lp-copyright">{t('landing.footerCopyright', { year })}</p>
+      </footer>
+
+      <GuestDialog open={guestOpen} onCancel={() => setGuestOpen(false)} onConfirm={enterGuestMode} />
+    </div>
+  );
+}

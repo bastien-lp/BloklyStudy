@@ -5,7 +5,7 @@ import {
   Trophy, Library, ChevronUp,
 } from 'lucide-react';
 import BadgeIcon from './BadgeIcon';
-import { doc, getDoc, deleteDoc, onSnapshot } from 'firebase/firestore';
+import { doc, getDoc, deleteDoc, onSnapshot } from '../firebase/firestore';
 import { db } from '../firebase/config';
 import { sendFriendRequest } from '../lib/friends';
 import { BADGES } from '../data/badges';

@@ -18,7 +18,7 @@
 
 import { useState, useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { doc, getDoc, onSnapshot, collection, getDocs, getCountFromServer, query, orderBy, limit, where } from 'firebase/firestore';
+import { doc, getDoc, onSnapshot, collection, getDocs, getCountFromServer, query, orderBy, limit, where } from '../firebase/firestore';
 import { db } from '../firebase/config';
 import UserProfileModal from '../components/UserProfileModal';
 import { BADGES } from '../data/badges';

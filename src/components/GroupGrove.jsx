@@ -19,7 +19,7 @@
 
 import { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
-import { doc, getDoc } from 'firebase/firestore';
+import { doc, getDoc } from '../firebase/firestore';
 import { Trees, X, Users, CloudOff, Sparkles } from 'lucide-react';
 import { db } from '../firebase/config';
 import { useTranslation } from '../i18n';

@@ -24,7 +24,7 @@ import { db } from '../firebase/config';
 import {
   collection, addDoc, onSnapshot, query, orderBy,
   doc, updateDoc, serverTimestamp,
-} from 'firebase/firestore';
+} from '../firebase/firestore';
 import {
   Lightbulb, Bug, Star, CalendarDays, ListChecks, TrendingUp, NotebookPen, Layers, Repeat, CalendarClock,
   ChartColumn, Users, NotebookText, Timer, GraduationCap, Wrench, Mail, RotateCcw, Check, CircleCheck,
@@ -32,7 +32,7 @@ import {
 } from 'lucide-react';
 import { useTranslation } from '../i18n';
 import { GuidedTour, useGuidedTour, TourButton } from '../components/GuidedTour';
-import { reportSaveError } from '../lib/notify';
+import { reportSaveError, notify } from '../lib/notify';
 import { PAGE_MAX_W } from '../components/ui/scale';
 import { takeAboutContact } from '../lib/aboutIntent';
 
@@ -215,6 +215,7 @@ export default function PageWhoarewe({ user }) {
 
   async function handleSendReview() {
     if (!reviewComment.trim() || rating === 0) return;
+    if (user?.isGuest) return notify('guest.needAccount', 'info'); // would never leave the tab
     try {
       await addDoc(collection(db, 'reviews'), {
         name: reviewName.trim() || 'Anonyme',
@@ -233,6 +234,7 @@ export default function PageWhoarewe({ user }) {
 
   async function handleSend() {
     if (!name.trim() || !msg.trim() || sending) return;
+    if (user?.isGuest) return notify('guest.needAccount', 'info'); // would never leave the tab
     setSending(true);
     try {
       await addDoc(collection(db, 'contactMessages'), {

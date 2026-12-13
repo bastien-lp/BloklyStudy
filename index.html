@@ -2,15 +2,253 @@
 <html translate="no" lang="fr">
   <head>
     <meta charset="UTF-8" />
-    <!-- The tab icon: the small one is what a browser tab actually shows, the
-         big one is for bookmarks and the Android task switcher. -->
+    <!-- Icons: the logo's three blocks. Browser tabs pick the SVG or the small
+         PNGs; Google Search shows a favicon next to results and needs a square
+         icon whose size is a multiple of 48 px (/favicon.ico, favicon-48,
+         icon-192), linked from the home page. -->
+    <link rel="icon" href="/favicon.ico" sizes="48x48" />
+    <link rel="icon" type="image/svg+xml" href="/icons/icon.svg" />
+    <link rel="icon" type="image/png" sizes="48x48" href="/icons/favicon-48.png" />
     <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png" />
     <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Blokly Study</title>
+    <title>Blokly Study · App de révision : planning, Pomodoro et flashcards</title>
+    <meta name="description" content="Planning de révisions, minuteur Pomodoro, flashcards à répétition espacée et groupes d'étude réunis dans une seule app web pour étudiants. Essaie-la sans compte." />
+    <link rel="canonical" href="https://bloklystudy.app/" />
+    <meta name="robots" content="index, follow, max-image-preview:large" />
+    <!-- Link previews (social networks, messaging apps). -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Blokly Study" />
+    <meta property="og:url" content="https://bloklystudy.app/" />
+    <meta property="og:title" content="Blokly Study · Révise sereinement, un bloc à la fois." />
+    <meta property="og:description" content="Planning de révisions, minuteur Pomodoro, flashcards à répétition espacée et groupes d'étude réunis dans une seule app web pour étudiants. Essaie-la sans compte." />
+    <meta property="og:image" content="https://bloklystudy.app/icons/maskable-512.png" />
+    <meta property="og:image:width" content="512" />
+    <meta property="og:image:height" content="512" />
+    <meta property="og:image:alt" content="Blokly Study" />
+    <meta property="og:locale" content="fr_FR" />
+    <meta property="og:locale:alternate" content="en_US" />
+    <meta property="og:locale:alternate" content="es_ES" />
+    <meta property="og:locale:alternate" content="de_DE" />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="Blokly Study · Révise sereinement, un bloc à la fois." />
+    <meta name="twitter:description" content="Planning de révisions, minuteur Pomodoro, flashcards à répétition espacée et groupes d'étude réunis dans une seule app web pour étudiants. Essaie-la sans compte." />
+    <meta name="twitter:image" content="https://bloklystudy.app/icons/maskable-512.png" />
+    <!-- Structured data: what the site is, for search engines and AI assistants. -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "Organization",
+            "@id": "https://bloklystudy.app/#organization",
+            "name": "Blokly Study",
+            "url": "https://bloklystudy.app/",
+            "logo": {
+              "@type": "ImageObject",
+              "url": "https://bloklystudy.app/icons/icon-512.png",
+              "width": 512,
+              "height": 512
+            },
+            "email": "bloklystudy@gmail.com",
+            "founder": {
+              "@type": "Person",
+              "name": "Bastien Leprince"
+            }
+          },
+          {
+            "@type": "WebSite",
+            "@id": "https://bloklystudy.app/#website",
+            "url": "https://bloklystudy.app/",
+            "name": "Blokly Study",
+            "inLanguage": [
+              "fr",
+              "en",
+              "es",
+              "de"
+            ],
+            "publisher": {
+              "@id": "https://bloklystudy.app/#organization"
+            }
+          },
+          {
+            "@type": "WebApplication",
+            "@id": "https://bloklystudy.app/#app",
+            "name": "Blokly Study",
+            "url": "https://bloklystudy.app/",
+            "description": "Blokly Study réunit ton planning de révisions, un minuteur Pomodoro, des flashcards à répétition espacée et des groupes d'étude dans une seule app web. Tu sais quoi réviser, quand, et tu vois enfin tes progrès.",
+            "applicationCategory": "EducationalApplication",
+            "applicationSubCategory": "Study planner",
+            "operatingSystem": "Web (Windows, macOS, Linux, Android, iOS)",
+            "browserRequirements": "Requires JavaScript. Installable as a Progressive Web App.",
+            "inLanguage": [
+              "fr",
+              "en",
+              "es",
+              "de"
+            ],
+            "image": "https://bloklystudy.app/icons/icon-512.png",
+            "screenshot": [
+              "https://bloklystudy.app/landing/shots/planning.webp",
+              "https://bloklystudy.app/landing/shots/study.webp",
+              "https://bloklystudy.app/landing/shots/flashcards.webp",
+              "https://bloklystudy.app/landing/shots/repetition.webp",
+              "https://bloklystudy.app/landing/shots/exams.webp",
+              "https://bloklystudy.app/landing/shots/syntheses.webp",
+              "https://bloklystudy.app/landing/shots/stats.webp",
+              "https://bloklystudy.app/landing/shots/progress.webp",
+              "https://bloklystudy.app/landing/shots/reserve.webp",
+              "https://bloklystudy.app/landing/shots/journal.webp",
+              "https://bloklystudy.app/landing/shots/todo.webp"
+            ],
+            "featureList": [
+              "Planning semaine et mois",
+              "Plan de révision automatique",
+              "Ton horaire de cours importé",
+              "Semaines types, annuler, imprimer",
+              "Liste de tâches",
+              "Examens et compte à rebours",
+              "Notes et moyenne",
+              "Minuteur libre ou Pomodoro",
+              "Ambiances sonores",
+              "Plein écran et fenêtre flottante",
+              "Le chrono te suit",
+              "Flashcards par chapitre",
+              "Cartes générées par l’IA",
+              "Flashcards depuis un PDF",
+              "QCM avec pièges crédibles",
+              "Révisions espacées",
+              "Compteur de révisions",
+              "Paquets de la communauté",
+              "Synthèses chapitre par chapitre",
+              "Confiance en étoiles",
+              "Documents, surlignage et notes",
+              "Bibliothèque de synthèses",
+              "Progression",
+              "Statistiques",
+              "Préparation aux examens",
+              "Journal de séance",
+              "Groupes d’étude",
+              "Partage dans le groupe",
+              "Quiz en direct",
+              "Sessions de focus partagées",
+              "Amis et messages privés",
+              "Classement et profils",
+              "XP, niveaux et badges",
+              "Quêtes du jour et séries",
+              "Bambou et pièces",
+              "Ta maison",
+              "Meubles, jardin et horizons",
+              "Animaux de compagnie",
+              "Visites",
+              "Espèces du jardin",
+              "27 thèmes",
+              "Polices et réglages fins",
+              "Quatre langues",
+              "Rappels et notifications",
+              "Installable et hors connexion",
+              "Profil et confidentialité",
+              "Visite guidée"
+            ],
+            "audience": {
+              "@type": "EducationalAudience",
+              "educationalRole": "student"
+            },
+            "author": {
+              "@type": "Person",
+              "name": "Bastien Leprince"
+            },
+            "publisher": {
+              "@id": "https://bloklystudy.app/#organization"
+            },
+            "isPartOf": {
+              "@id": "https://bloklystudy.app/#website"
+            }
+          },
+          {
+            "@type": "FAQPage",
+            "@id": "https://bloklystudy.app/#faq",
+            "inLanguage": "fr",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "Qu'est-ce que Blokly Study ?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Une app web de révision pour les élèves et les étudiants. Elle réunit un planning de révisions, un minuteur Pomodoro, des flashcards à répétition espacée, le suivi des examens et des groupes d'étude, au même endroit."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Puis-je essayer sans créer de compte ?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Oui. Le mode découverte ouvre l'app complète sans inscription. Rien n'y est enregistré : tout disparaît quand tu fermes ou recharges la page. Les groupes, le partage et les fonctions en ligne demandent un compte."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Mes révisions sont-elles sauvegardées ?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Avec un compte, oui : tout est synchronisé dans le cloud et tu retrouves ton planning sur chaque appareil. L'app fonctionne aussi hors connexion et se synchronise au retour du réseau."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "L'app fonctionne-t-elle sur téléphone ?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Oui. Blokly Study s'utilise dans le navigateur, sur ordinateur, tablette et téléphone, et s'installe sur l'écran d'accueil comme une application."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Comment fonctionne la répétition espacée dans Blokly ?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Quand tu termines un chapitre, Blokly programme des rappels à J+1, J+7 puis J+30. Le jour venu, le chapitre apparaît dans tes révisions du jour, au moment où tu commencerais à l'oublier."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Puis-je réviser avec des amis ?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Oui. Crée un groupe d'étude pour discuter, partager des paquets de flashcards, lancer des quiz en direct et des sessions de concentration communes."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Dans quelles langues l'app existe-t-elle ?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "En français, en anglais, en espagnol et en allemand. Tu changes de langue à tout moment, depuis la page d'accueil ou dans l'app."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Qui a créé Blokly Study ?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Bastien, un étudiant qui voulait un outil de révision clair et motivant. L'app évolue avec les suggestions de ceux qui l'utilisent."
+                }
+              }
+            ]
+          }
+        ]
+      }
+    </script>
+    <!-- The landing page's fonts (Fraunces, DM Sans) come from Google Fonts. -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <!-- With JavaScript, the static copy below is hidden at once: React replaces it. -->
+    <script>document.documentElement.classList.add('js')</script>
+    <style>.js .static-copy { display: none; }</style>
     <!-- Installable app (PWA): manifest, colours, home-screen icons. -->
     <link rel="manifest" href="/manifest.webmanifest" />
-    <meta name="theme-color" content="#1A1A2E" />
+    <!-- The Aube theme's background; applyTheme (src/themes/themes.js) updates it to the active theme. -->
+    <meta name="theme-color" content="#FAF8F3" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
@@ -18,7 +256,289 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <!--
+        Static copy of the landing page, for crawlers and AI assistants that do
+        not run JavaScript. React replaces it on load. Generated from the
+        `landing` keys of src/i18n/index.js (fr + en): keep it in step when the
+        landing copy changes.
+      -->
+      <div class="static-copy">
+        <article lang="fr">
+          <h1>Blokly Study · L'app de révision pour étudiants</h1>
+          <p><strong>Révise sereinement, un bloc à la fois.</strong></p>
+          <p>Blokly Study réunit ton planning de révisions, un minuteur Pomodoro, des flashcards à répétition espacée et des groupes d'étude dans une seule app web. Tu sais quoi réviser, quand, et tu vois enfin tes progrès.</p>
+          <p><a href="https://bloklystudy.app/">Créer mon compte</a> · <a href="https://bloklystudy.app/">Essayer sans compte</a> (Mode découverte : l'app complète, rien n'est enregistré.)</p>
+          <h2>Toutes les fonctions, au même endroit</h2>
+          <p>Plus besoin de jongler entre un agenda, un minuteur, une appli de flashcards et des post-it : organise, concentre-toi, mémorise et mesure tes progrès dans un seul outil.</p>
+          <p>47 fonctions, en huit familles. Ouvre-en une pour savoir ce qu’elle fait.</p>
+          <h3>Organiser</h3>
+          <p>Un plan clair, de ta semaine jusqu’au jour de l’examen.</p>
+          <ul>
+            <li><strong>Planning semaine et mois</strong> : Glisse tes matières sur une grille horaire pour créer des blocs de révision, puis double-clique sur un bloc pour le marquer fait. Une jauge colore chaque journée selon sa charge, et les jours d’examen sont signalés.</li>
+            <li><strong>Plan de révision automatique</strong> : Indique tes plages libres : Blokly répartit les chapitres restants jusqu’à tes examens, sans toucher à ce qui est déjà prévu. Les chapitres où tu te sens faible reçoivent une séance de plus, et rien n’est ajouté avant ta validation.</li>
+            <li><strong>Ton horaire de cours importé</strong> : Ajoute le lien .ics de ton école, de Google Agenda, d’Outlook ou d’Apple : tes cours s’affichent dans la grille et tu places tes révisions autour.</li>
+            <li><strong>Semaines types, annuler, imprimer</strong> : Enregistre une semaine type et réapplique-la en un clic, annule ou rétablis chaque action, et imprime ton planning ou enregistre-le en PDF.</li>
+            <li><strong>Liste de tâches</strong> : Chaque tâche peut avoir une matière, une priorité, une échéance, une répétition et des sous-tâches. Filtre ce qui est en cours, en retard ou terminé.</li>
+            <li><strong>Examens et compte à rebours</strong> : Chaque examen a son compte à rebours, coloré selon l’urgence, avec la part des révisions déjà faites pour la matière.</li>
+            <li><strong>Notes et moyenne</strong> : Encode tes épreuves avec leur pondération et leur barème : Blokly calcule ta moyenne pondérée et, en mode simulation, la note qu’il te faut pour réussir.</li>
+          </ul>
+          <h3>Se concentrer</h3>
+          <p>Des séances sans distraction, qui comptent.</p>
+          <ul>
+            <li><strong>Minuteur libre ou Pomodoro</strong> : Durée libre, Pomodoro 25/5 ou 50/10 : choisis la matière et le chrono démarre. Le bloc prévu dans ton planning est proposé en premier, et chaque séance terminée rapporte de l’XP.</li>
+            <li><strong>Ambiances sonores</strong> : Pluie, océan, feu de bois, forêt ou ondes alpha, générés en direct dans ton navigateur, avec leur propre volume.</li>
+            <li><strong>Plein écran et fenêtre flottante</strong> : Le mode focus immersif masque tout le reste ; la fenêtre flottante garde le minuteur visible par-dessus tes autres fenêtres. Une notification te prévient quand le temps est écoulé.</li>
+            <li><strong>Le chrono te suit</strong> : Pendant une séance, le minuteur reste affiché en haut de l’écran, quel que soit l’onglet ouvert, et l’historique garde tes sessions récentes.</li>
+          </ul>
+          <h3>Mémoriser</h3>
+          <p>Des outils pour retenir, pas seulement relire.</p>
+          <ul>
+            <li><strong>Flashcards par chapitre</strong> : Un paquet par chapitre, une révision guidée où tu indiques si tu maîtrises chaque carte, et une jauge de maîtrise par paquet.</li>
+            <li><strong>Cartes générées par l’IA</strong> : Colle un extrait de ton cours : l’IA propose des questions-réponses que tu relis avant de les garder. Tu peux aussi importer, sans limite, des cartes écrites avec ta propre IA.</li>
+            <li><strong>Flashcards depuis un PDF</strong> : Choisis les pages d’un PDF de cours et transforme leur texte en cartes, rangées directement dans le bon chapitre.</li>
+            <li><strong>QCM avec pièges crédibles</strong> : Des questions à choix multiples dont les mauvaises réponses ressemblent à la bonne (même nature, même thème) : impossible de deviner par élimination.</li>
+            <li><strong>Révisions espacées</strong> : Marque un chapitre comme étudié : Blokly le reprogramme à J+1, J+7 puis J+30, à un rythme que tu peux resserrer ou espacer. Les révisions du jour t’attendent dans leur propre onglet.</li>
+            <li><strong>Compteur de révisions</strong> : Compte à la main tes passages sur chaque matière et chaque chapitre, pour savoir ce que tu as vraiment revu.</li>
+            <li><strong>Paquets de la communauté</strong> : Parcours les paquets de flashcards publiés par d’autres étudiants, ajoute ceux qui t’aident et publie les tiens.</li>
+          </ul>
+          <h3>Synthèses et documents</h3>
+          <p>Tes résumés, tes cours et tes notes, rangés par chapitre.</p>
+          <ul>
+            <li><strong>Synthèses chapitre par chapitre</strong> : Coche les chapitres dont la synthèse est rédigée et ajoute un résumé ou des notes à chacun : la progression de la matière se met à jour toute seule.</li>
+            <li><strong>Confiance en étoiles</strong> : Note ta maîtrise de chaque chapitre de 1 à 5 étoiles, puis isole les points faibles à retravailler. Le plan automatique en tient compte.</li>
+            <li><strong>Documents, surlignage et notes</strong> : Dépose PDF, images, fichiers Office ou texte dans chaque chapitre. Dans le lecteur PDF, surligne des passages et ajoute des notes privées, liées au chapitre.</li>
+            <li><strong>Bibliothèque de synthèses</strong> : Publie une synthèse pour aider des étudiants d’autres écoles, cherche par matière, chapitre ou établissement, et garde tes favoris. Les documents signalés sont vérifiés.</li>
+          </ul>
+          <h3>Suivre ses progrès</h3>
+          <p>Voir où tu en es vraiment.</p>
+          <ul>
+            <li><strong>Progression</strong> : Ton avancement global, ta semaine en un coup d’œil, la répartition entre matières et tous les blocs encore à faire, que tu coches sur place.</li>
+            <li><strong>Statistiques</strong> : Heures de concentration, séries de jours, carte de ton activité et récapitulatif de la semaine comparé à la précédente.</li>
+            <li><strong>Préparation aux examens</strong> : Une estimation de ta préparation par matière, calculée depuis tes chapitres terminés, ta confiance et tes révisions.</li>
+            <li><strong>Journal de séance</strong> : Après une séance, note la matière, ton humeur et quelques lignes. Chaque jour prend la couleur de ton humeur, et d’anciennes notes reviennent te montrer le chemin parcouru.</li>
+          </ul>
+          <h3>Réviser ensemble</h3>
+          <p>Un groupe motivé vaut mieux que dix onglets ouverts.</p>
+          <ul>
+            <li><strong>Groupes d’étude</strong> : Crée un groupe ou rejoins-le avec son code. Discussion en direct, sondages, mentions et activité du groupe, avec la possibilité de mettre une conversation en sourdine.</li>
+            <li><strong>Partage dans le groupe</strong> : Partage des paquets de flashcards et des documents avec ton groupe : chacun les importe ou les ouvre en un geste.</li>
+            <li><strong>Quiz en direct</strong> : Lance un quiz à partir de flashcards ou de QCM : tout le groupe répond en même temps, et plus on répond vite, plus on marque de points.</li>
+            <li><strong>Sessions de focus partagées</strong> : Lancez le minuteur ensemble. Chaque minute partagée fait aussi pousser la bambouseraie du groupe, qui récompense tout le monde quand l’objectif de la semaine est atteint.</li>
+            <li><strong>Amis et messages privés</strong> : Ajoute des amis, échange des messages privés et vois quand ils sont en ligne, si chacun l’accepte.</li>
+            <li><strong>Classement et profils</strong> : Compare ton XP sur la journée, la semaine ou depuis le début, et ouvre le profil d’un étudiant pour voir ses badges.</li>
+          </ul>
+          <h3>La Réserve</h3>
+          <p>Ta motivation, qui grandit avec ton travail.</p>
+          <ul>
+            <li><strong>XP, niveaux et badges</strong> : Chaque bloc fait et chaque séance terminée rapportent de l’XP. Monte de niveau et débloque une centaine de badges, dont certains donnent de l’XP en bonus.</li>
+            <li><strong>Quêtes du jour et séries</strong> : De petits objectifs qui changent chaque jour (minutes de focus, révisions, journal, blocs prévus) et une série de jours qui s’allonge tant que tu révises.</li>
+            <li><strong>Bambou et pièces</strong> : Chaque minute de chronomètre fait pousser ton bambou. Coupe-le quand tu veux pour gagner des pièces, ou confie la récolte au panda roux, qui passe le couper pour toi.</li>
+            <li><strong>Ta maison</strong> : Agrandis-la pièce par pièce : ajoute des étages et une terrasse, choisis ton toit et ta façade.</li>
+            <li><strong>Meubles, jardin et horizons</strong> : Achète meubles et objets en boutique, place-les, tourne-les et agrandis-les. Dehors, choisis ton sol, ta clôture et un horizon peint, de jour comme de nuit.</li>
+            <li><strong>Animaux de compagnie</strong> : Adopte un panda roux, un shiba ou un chat, qui se promène de pièce en pièce.</li>
+            <li><strong>Visites</strong> : Visite la maison de tes amis, et choisis qui peut voir la tienne.</li>
+            <li><strong>Espèces du jardin</strong> : Bambou, cerisier, érable, tournesol ou pin : de nouvelles espèces se débloquent en montant de niveau.</li>
+          </ul>
+          <h3>À ton image</h3>
+          <p>Une app qui te ressemble, sur tous tes appareils.</p>
+          <ul>
+            <li><strong>27 thèmes</strong> : Clairs ou sombres, sobres ou fluo : de nouveaux thèmes se débloquent en progressant. Aube, clair et chaleureux, est celui de départ.</li>
+            <li><strong>Polices et réglages fins</strong> : 20 polices, l’arrondi des coins, la densité, la vitesse des animations, le style du cercle du chrono et la couleur des onglets : tout se règle avec un aperçu en direct.</li>
+            <li><strong>Quatre langues</strong> : Français, anglais, espagnol et allemand, modifiables à tout moment.</li>
+            <li><strong>Rappels et notifications</strong> : Rappel du jour avec tes blocs et tes révisions, alerte avant chaque examen, rappel du soir pour ta série, bilan de la semaine, messages de groupe et fin du minuteur : choisis ce que tu reçois, sur tous tes appareils.</li>
+            <li><strong>Installable et hors connexion</strong> : Installe Blokly sur ton écran d’accueil comme une vraie app. Sans réseau, elle reste utilisable, et un petit jeu t’attend : le panda roux saute par-dessus les pousses de bambou.</li>
+            <li><strong>Profil et confidentialité</strong> : Photo, pseudo et établissement ; décide si ton profil, tes statistiques, tes badges, ta place au classement et ta présence en ligne sont visibles.</li>
+            <li><strong>Visite guidée</strong> : Chaque page a sa visite guidée et son tutoriel, pour prendre l’app en main en quelques minutes.</li>
+          </ul>
+          <h2>L’app telle qu’elle est</h2>
+          <p>Des captures réelles de Blokly Study, dans le thème Aube.</p>
+          <ul>
+            <li><img src="/landing/shots/planning.webp" alt="Le planning de la semaine" width="1440" height="900" loading="lazy" /> Le planning de la semaine</li>
+            <li><img src="/landing/shots/study.webp" alt="Le minuteur de concentration" width="1440" height="900" loading="lazy" /> Le minuteur de concentration</li>
+            <li><img src="/landing/shots/flashcards.webp" alt="Les flashcards" width="1440" height="900" loading="lazy" /> Les flashcards</li>
+            <li><img src="/landing/shots/repetition.webp" alt="Les révisions espacées" width="1440" height="900" loading="lazy" /> Les révisions espacées</li>
+            <li><img src="/landing/shots/exams.webp" alt="Examens et moyenne" width="1440" height="900" loading="lazy" /> Examens et moyenne</li>
+            <li><img src="/landing/shots/syntheses.webp" alt="Synthèses et confiance" width="1440" height="900" loading="lazy" /> Synthèses et confiance</li>
+            <li><img src="/landing/shots/stats.webp" alt="Statistiques et badges" width="1440" height="900" loading="lazy" /> Statistiques et badges</li>
+            <li><img src="/landing/shots/progress.webp" alt="La progression" width="1440" height="900" loading="lazy" /> La progression</li>
+            <li><img src="/landing/shots/reserve.webp" alt="La Réserve et ta maison" width="1440" height="900" loading="lazy" /> La Réserve et ta maison</li>
+            <li><img src="/landing/shots/journal.webp" alt="Le journal de séance" width="1440" height="900" loading="lazy" /> Le journal de séance</li>
+            <li><img src="/landing/shots/todo.webp" alt="La liste de tâches" width="1440" height="900" loading="lazy" /> La liste de tâches</li>
+          </ul>
+          <h2>Trois étapes, et tu révises</h2>
+          <ol>
+            <li><strong>Ajoute tes matières et tes examens</strong> : Tes cours, leurs chapitres et les dates d'examen : la base sur laquelle tout le reste s'organise.</li>
+            <li><strong>Planifie tes blocs</strong> : Pose tes séances sur la semaine, ou laisse le planificateur répartir les chapitres jusqu'au jour J.</li>
+            <li><strong>Concentre-toi et progresse</strong> : Lance le minuteur, révise tes flashcards au bon moment et regarde ta progression avancer.</li>
+          </ol>
+          <h2>Pensé autour de la façon dont on retient vraiment</h2>
+          <ul>
+            <li><strong>La répétition espacée</strong> : Revoir une notion à intervalles croissants (le lendemain, une semaine, un mois) la fait passer en mémoire à long terme, bien mieux qu'une relecture la veille.</li>
+            <li><strong>Le rappel actif</strong> : Se tester avec des flashcards et des QCM oblige à aller chercher l'information. C'est cet effort qui la consolide.</li>
+            <li><strong>La technique Pomodoro</strong> : Des blocs de travail courts suivis d'une pause gardent l'attention intacte et rendent les longues journées de révision tenables.</li>
+          </ul>
+          <h2>Chaque heure de révision fait pousser ta bambouseraie</h2>
+          <p>Gagne de l'XP, monte de niveau et débloque des badges. Ton temps de concentration devient du bambou, que tu échanges pour aménager ta maison et adopter un panda roux.</p>
+          <h2>Questions fréquentes</h2>
+          <dl>
+            <dt>Qu'est-ce que Blokly Study ?</dt>
+            <dd>Une app web de révision pour les élèves et les étudiants. Elle réunit un planning de révisions, un minuteur Pomodoro, des flashcards à répétition espacée, le suivi des examens et des groupes d'étude, au même endroit.</dd>
+            <dt>Puis-je essayer sans créer de compte ?</dt>
+            <dd>Oui. Le mode découverte ouvre l'app complète sans inscription. Rien n'y est enregistré : tout disparaît quand tu fermes ou recharges la page. Les groupes, le partage et les fonctions en ligne demandent un compte.</dd>
+            <dt>Mes révisions sont-elles sauvegardées ?</dt>
+            <dd>Avec un compte, oui : tout est synchronisé dans le cloud et tu retrouves ton planning sur chaque appareil. L'app fonctionne aussi hors connexion et se synchronise au retour du réseau.</dd>
+            <dt>L'app fonctionne-t-elle sur téléphone ?</dt>
+            <dd>Oui. Blokly Study s'utilise dans le navigateur, sur ordinateur, tablette et téléphone, et s'installe sur l'écran d'accueil comme une application.</dd>
+            <dt>Comment fonctionne la répétition espacée dans Blokly ?</dt>
+            <dd>Quand tu termines un chapitre, Blokly programme des rappels à J+1, J+7 puis J+30. Le jour venu, le chapitre apparaît dans tes révisions du jour, au moment où tu commencerais à l'oublier.</dd>
+            <dt>Puis-je réviser avec des amis ?</dt>
+            <dd>Oui. Crée un groupe d'étude pour discuter, partager des paquets de flashcards, lancer des quiz en direct et des sessions de concentration communes.</dd>
+            <dt>Dans quelles langues l'app existe-t-elle ?</dt>
+            <dd>En français, en anglais, en espagnol et en allemand. Tu changes de langue à tout moment, depuis la page d'accueil ou dans l'app.</dd>
+            <dt>Qui a créé Blokly Study ?</dt>
+            <dd>Bastien, un étudiant qui voulait un outil de révision clair et motivant. L'app évolue avec les suggestions de ceux qui l'utilisent.</dd>
+          </dl>
+        </article>
+        <article lang="en">
+          <h2>Blokly Study · The study app for students</h2>
+          <p><strong>Study calmly, one block at a time.</strong></p>
+          <p>Blokly Study brings your revision planner, a Pomodoro timer, spaced-repetition flashcards and study groups together in one web app. You know what to study, when, and you finally see your progress.</p>
+          <p><a href="https://bloklystudy.app/">Create my account</a> · <a href="https://bloklystudy.app/">Try without an account</a> (Guest mode: the full app, nothing is saved.)</p>
+          <h3>Every feature, in one place</h3>
+          <p>No more juggling a calendar, a timer, a flashcard app and sticky notes: plan, focus, memorize and measure your progress with a single tool.</p>
+          <p>47 features in eight families. Open one to see what it does.</p>
+          <h4>Organise</h4>
+          <p>A clear plan, from this week to exam day.</p>
+          <ul>
+            <li><strong>Weekly and monthly planner</strong> : Drag your subjects onto a time grid to create study blocks, then double-click a block to mark it done. A gauge colours each day by its load, and exam days are flagged.</li>
+            <li><strong>Automatic study plan</strong> : Set your free slots: Blokly spreads the remaining chapters out until your exams, without touching what is already planned. Chapters you feel weak on get an extra session, and nothing is added until you approve it.</li>
+            <li><strong>Your class timetable, imported</strong> : Add the .ics link from your school, Google Calendar, Outlook or Apple: your classes appear in the grid and you plan your study around them.</li>
+            <li><strong>Template weeks, undo, print</strong> : Save a template week and apply it again in one click, undo or redo any action, and print your planner or save it as a PDF.</li>
+            <li><strong>To-do list</strong> : Each task can have a subject, a priority, a due date, a repeat and subtasks. Filter what is in progress, overdue or done.</li>
+            <li><strong>Exams and countdowns</strong> : Each exam has its own countdown, coloured by urgency, with how much of the subject you have already reviewed.</li>
+            <li><strong>Grades and average</strong> : Enter your tests with their weight and scale: Blokly works out your weighted average and, in simulation mode, the grade you need to pass.</li>
+          </ul>
+          <h4>Focus</h4>
+          <p>Distraction-free sessions that count.</p>
+          <ul>
+            <li><strong>Free or Pomodoro timer</strong> : Free length, Pomodoro 25/5 or 50/10: pick the subject and the timer starts. The block planned in your schedule is offered first, and every finished session earns XP.</li>
+            <li><strong>Ambient sounds</strong> : Rain, ocean, fireplace, forest or alpha waves, generated live in your browser, each with its own volume.</li>
+            <li><strong>Full screen and floating window</strong> : Immersive focus mode hides everything else; the floating window keeps the timer on top of your other windows. A notification tells you when time is up.</li>
+            <li><strong>The timer follows you</strong> : During a session the timer stays at the top of the screen whatever tab is open, and the history keeps your recent sessions.</li>
+          </ul>
+          <h4>Memorise</h4>
+          <p>Tools to remember, not just reread.</p>
+          <ul>
+            <li><strong>Flashcards by chapter</strong> : One deck per chapter, a guided review where you say whether you know each card, and a mastery gauge for every deck.</li>
+            <li><strong>AI-generated cards</strong> : Paste an extract of your course: the AI suggests question-and-answer cards that you check before keeping them. You can also import, without limits, cards written with your own AI.</li>
+            <li><strong>Flashcards from a PDF</strong> : Pick pages from a course PDF and turn their text into cards, filed straight into the right chapter.</li>
+            <li><strong>Quizzes with believable traps</strong> : Multiple-choice questions whose wrong answers look like the right one (same kind, same topic): no guessing by elimination.</li>
+            <li><strong>Spaced repetition</strong> : Mark a chapter as studied: Blokly brings it back after 1, 7 and 30 days, at a pace you can tighten or loosen. Today’s reviews wait for you in their own tab.</li>
+            <li><strong>Review counter</strong> : Count by hand how many times you went over each subject and chapter, so you know what you really reviewed.</li>
+            <li><strong>Community decks</strong> : Browse the flashcard decks other students have published, add the ones that help you and publish your own.</li>
+          </ul>
+          <h4>Summaries and documents</h4>
+          <p>Your summaries, course files and notes, filed by chapter.</p>
+          <ul>
+            <li><strong>Chapter-by-chapter summaries</strong> : Tick the chapters whose summary is written and add a summary or notes to each: the subject’s progress updates by itself.</li>
+            <li><strong>Confidence stars</strong> : Rate how well you know each chapter from 1 to 5 stars, then single out the weak spots to work on. The automatic plan takes it into account.</li>
+            <li><strong>Documents, highlights and notes</strong> : Drop PDFs, images, Office files or text into each chapter. In the PDF reader, highlight passages and add private notes linked to the chapter.</li>
+            <li><strong>Summary library</strong> : Publish a summary to help students from other schools, search by subject, chapter or school, and keep your favourites. Reported documents are checked.</li>
+          </ul>
+          <h4>Track your progress</h4>
+          <p>See where you really stand.</p>
+          <ul>
+            <li><strong>Progress</strong> : Your overall progress, your week at a glance, how your work splits between subjects and every block still to do, which you can tick off right there.</li>
+            <li><strong>Statistics</strong> : Focus hours, day streaks, a map of your activity and a weekly recap compared with the week before.</li>
+            <li><strong>Exam readiness</strong> : An estimate of how ready you are for each subject, based on finished chapters, your confidence and your reviews.</li>
+            <li><strong>Study journal</strong> : After a session, note the subject, your mood and a few lines. Each day takes the colour of your mood, and older notes come back to show how far you have come.</li>
+          </ul>
+          <h4>Study together</h4>
+          <p>A motivated group beats ten open tabs.</p>
+          <ul>
+            <li><strong>Study groups</strong> : Create a group or join one with its code. Live chat, polls, mentions and group activity, with the option to mute a conversation.</li>
+            <li><strong>Sharing in the group</strong> : Share flashcard decks and documents with your group: everyone imports or opens them in one move.</li>
+            <li><strong>Live quizzes</strong> : Start a quiz from flashcards or multiple-choice questions: the whole group answers at once, and the faster you answer, the more points you score.</li>
+            <li><strong>Shared focus sessions</strong> : Start the timer together. Every shared minute also grows the group’s bamboo grove, which rewards everyone when the weekly goal is reached.</li>
+            <li><strong>Friends and private messages</strong> : Add friends, send private messages and see when they are online, if everyone agrees.</li>
+            <li><strong>Leaderboard and profiles</strong> : Compare your XP over the day, the week or all time, and open a student’s profile to see their badges.</li>
+          </ul>
+          <h4>The Reserve</h4>
+          <p>Motivation that grows with your work.</p>
+          <ul>
+            <li><strong>XP, levels and badges</strong> : Every block done and every finished session earns XP. Level up and unlock about a hundred badges, some of which give bonus XP.</li>
+            <li><strong>Daily quests and streaks</strong> : Small goals that change every day (focus minutes, reviews, journal, planned blocks) and a day streak that grows as long as you keep studying.</li>
+            <li><strong>Bamboo and coins</strong> : Every minute on the timer grows your bamboo. Cut it whenever you like to earn coins, or let the red panda come and harvest it for you.</li>
+            <li><strong>Your house</strong> : Grow it room by room: add floors and a terrace, choose your roof and your front.</li>
+            <li><strong>Furniture, garden and skylines</strong> : Buy furniture and objects in the shop, then place, turn and resize them. Outside, choose your ground, your fence and a painted skyline, by day or by night.</li>
+            <li><strong>Pets</strong> : Adopt a red panda, a shiba or a cat that wanders from room to room.</li>
+            <li><strong>Visits</strong> : Visit your friends’ houses, and choose who can see yours.</li>
+            <li><strong>Garden species</strong> : Bamboo, cherry tree, maple, sunflower or pine: new species unlock as you level up.</li>
+          </ul>
+          <h4>Make it yours</h4>
+          <p>An app that feels like you, on every device.</p>
+          <ul>
+            <li><strong>27 themes</strong> : Light or dark, calm or neon: new themes unlock as you progress. Aube, light and warm, is the one you start with.</li>
+            <li><strong>Fonts and fine-tuning</strong> : 20 fonts, corner roundness, density, animation speed, the style of the timer ring and the tab colours: everything is set with a live preview.</li>
+            <li><strong>Four languages</strong> : French, English, Spanish and German, switchable at any time.</li>
+            <li><strong>Reminders and notifications</strong> : A daily reminder with your blocks and reviews, an alert before each exam, an evening nudge for your streak, a weekly recap, group messages and the end of the timer: choose what you get, on all your devices.</li>
+            <li><strong>Installable and offline</strong> : Install Blokly on your home screen like a real app. Without a connection it keeps working, and a little game is waiting: the red panda jumps over bamboo shoots.</li>
+            <li><strong>Profile and privacy</strong> : Photo, username and school; decide whether your profile, statistics, badges, leaderboard rank and online status are visible.</li>
+            <li><strong>Guided tour</strong> : Every page has its own guided tour and tutorial, so you can find your way around in a few minutes.</li>
+          </ul>
+          <h3>The app as it really is</h3>
+          <p>Real screenshots of Blokly Study, in the Aube theme.</p>
+          <ul>
+            <li><img src="/landing/shots/planning.webp" alt="The weekly planner" width="1440" height="900" loading="lazy" /> The weekly planner</li>
+            <li><img src="/landing/shots/study.webp" alt="The focus timer" width="1440" height="900" loading="lazy" /> The focus timer</li>
+            <li><img src="/landing/shots/flashcards.webp" alt="Flashcards" width="1440" height="900" loading="lazy" /> Flashcards</li>
+            <li><img src="/landing/shots/repetition.webp" alt="Spaced repetition" width="1440" height="900" loading="lazy" /> Spaced repetition</li>
+            <li><img src="/landing/shots/exams.webp" alt="Exams and average" width="1440" height="900" loading="lazy" /> Exams and average</li>
+            <li><img src="/landing/shots/syntheses.webp" alt="Summaries and confidence" width="1440" height="900" loading="lazy" /> Summaries and confidence</li>
+            <li><img src="/landing/shots/stats.webp" alt="Statistics and badges" width="1440" height="900" loading="lazy" /> Statistics and badges</li>
+            <li><img src="/landing/shots/progress.webp" alt="Progress" width="1440" height="900" loading="lazy" /> Progress</li>
+            <li><img src="/landing/shots/reserve.webp" alt="The Reserve and your house" width="1440" height="900" loading="lazy" /> The Reserve and your house</li>
+            <li><img src="/landing/shots/journal.webp" alt="The study journal" width="1440" height="900" loading="lazy" /> The study journal</li>
+            <li><img src="/landing/shots/todo.webp" alt="The to-do list" width="1440" height="900" loading="lazy" /> The to-do list</li>
+          </ul>
+          <h3>Three steps, then you study</h3>
+          <ol>
+            <li><strong>Add your subjects and exams</strong> : Your courses, their chapters and the exam dates: the base everything else is organised around.</li>
+            <li><strong>Plan your blocks</strong> : Place your sessions on the week, or let the planner spread the chapters out until exam day.</li>
+            <li><strong>Focus and progress</strong> : Start the timer, review your flashcards at the right moment and watch your progress grow.</li>
+          </ol>
+          <h3>Built around how we actually remember</h3>
+          <ul>
+            <li><strong>Spaced repetition</strong> : Reviewing an idea at growing intervals (the next day, a week later, a month later) moves it into long-term memory far better than rereading the night before.</li>
+            <li><strong>Active recall</strong> : Testing yourself with flashcards and quizzes makes you retrieve the information. That effort is what makes it stick.</li>
+            <li><strong>The Pomodoro technique</strong> : Short work blocks followed by a break keep your attention sharp and make long study days bearable.</li>
+          </ul>
+          <h3>Every hour of study grows your bamboo grove</h3>
+          <p>Earn XP, level up and unlock badges. Your focus time turns into bamboo, which you trade to furnish your house and adopt a red panda.</p>
+          <h3>FAQ</h3>
+          <dl>
+            <dt>What is Blokly Study?</dt>
+            <dd>A web study app for high-school and university students. It brings together a revision planner, a Pomodoro timer, spaced-repetition flashcards, exam tracking and study groups in one place.</dd>
+            <dt>Can I try it without an account?</dt>
+            <dd>Yes. Guest mode opens the full app without signing up. Nothing is saved there: everything disappears when you close or reload the page. Groups, sharing and online features need an account.</dd>
+            <dt>Is my work saved?</dt>
+            <dd>With an account, yes: everything syncs to the cloud and you find your planner on every device. The app also works offline and syncs when the connection is back.</dd>
+            <dt>Does it work on my phone?</dt>
+            <dd>Yes. Blokly Study runs in the browser on computers, tablets and phones, and installs on your home screen like an app.</dd>
+            <dt>How does spaced repetition work in Blokly?</dt>
+            <dd>When you finish a chapter, Blokly schedules reminders after 1, 7 and 30 days. On the day, the chapter shows up in that day’s reviews, right when you would start forgetting it.</dd>
+            <dt>Can I study with friends?</dt>
+            <dd>Yes. Create a study group to chat, share flashcard decks, run live quizzes and focus sessions together.</dd>
+            <dt>Which languages is the app available in?</dt>
+            <dd>French, English, Spanish and German. You can switch language at any time, from the home page or inside the app.</dd>
+            <dt>Who made Blokly Study?</dt>
+            <dd>Bastien, a student who wanted a clear and motivating study tool. The app keeps evolving with suggestions from the people who use it.</dd>
+          </dl>
+        </article>
+        <p>Contact : <a href="mailto:bloklystudy@gmail.com">bloklystudy@gmail.com</a></p>
+      </div>
+    </div>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

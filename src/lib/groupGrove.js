@@ -39,8 +39,8 @@
  * A member writing in a new week replaces their own node, so nothing piles up.
  */
 
-import { ref as dbRef, onValue, runTransaction as rtdbTransaction } from 'firebase/database';
-import { doc, runTransaction } from 'firebase/firestore';
+import { ref as dbRef, onValue, runTransaction as rtdbTransaction } from '../firebase/database';
+import { doc, runTransaction } from '../firebase/firestore';
 import { db, rtdb } from '../firebase/config';
 import { weekKey } from './dayKeys';
 

@@ -14,7 +14,7 @@
  *     app has switched to it.
  */
 
-import { doc, getDoc, updateDoc } from 'firebase/firestore';
+import { doc, getDoc, updateDoc } from '../firebase/firestore';
 import { db } from '../firebase/config';
 import { isAdmin } from './admin';
 import { withRating } from './confidence';

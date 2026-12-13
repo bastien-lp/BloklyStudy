@@ -1,0 +1,166 @@
+# Blokly Study
+
+> Blokly Study (https://bloklystudy.app/) is a web study app for high-school and university students. It brings together a revision planner, a Pomodoro focus timer, flashcards with spaced repetition, exam and grade tracking, summaries and documents, progress statistics, study groups and a motivating red-panda Reserve (XP, badges, a house to decorate) in one place. It runs in the browser on computers, tablets and phones, installs like an app (PWA), works offline, and is available in French, English, Spanish and German.
+
+You can try the full app without an account: on https://bloklystudy.app/, choose "Try without an account". In guest mode nothing is saved, everything is erased when the page is closed or reloaded, and groups, sharing and online features need an account. With an account (email or Google), everything syncs across devices.
+
+## Features
+
+47 features in eight families.
+
+### Organise
+
+A clear plan, from this week to exam day.
+
+- **Weekly and monthly planner**: Drag your subjects onto a time grid to create study blocks, then double-click a block to mark it done. A gauge colours each day by its load, and exam days are flagged.
+- **Automatic study plan**: Set your free slots: Blokly spreads the remaining chapters out until your exams, without touching what is already planned. Chapters you feel weak on get an extra session, and nothing is added until you approve it.
+- **Your class timetable, imported**: Add the .ics link from your school, Google Calendar, Outlook or Apple: your classes appear in the grid and you plan your study around them.
+- **Template weeks, undo, print**: Save a template week and apply it again in one click, undo or redo any action, and print your planner or save it as a PDF.
+- **To-do list**: Each task can have a subject, a priority, a due date, a repeat and subtasks. Filter what is in progress, overdue or done.
+- **Exams and countdowns**: Each exam has its own countdown, coloured by urgency, with how much of the subject you have already reviewed.
+- **Grades and average**: Enter your tests with their weight and scale: Blokly works out your weighted average and, in simulation mode, the grade you need to pass.
+
+### Focus
+
+Distraction-free sessions that count.
+
+- **Free or Pomodoro timer**: Free length, Pomodoro 25/5 or 50/10: pick the subject and the timer starts. The block planned in your schedule is offered first, and every finished session earns XP.
+- **Ambient sounds**: Rain, ocean, fireplace, forest or alpha waves, generated live in your browser, each with its own volume.
+- **Full screen and floating window**: Immersive focus mode hides everything else; the floating window keeps the timer on top of your other windows. A notification tells you when time is up.
+- **The timer follows you**: During a session the timer stays at the top of the screen whatever tab is open, and the history keeps your recent sessions.
+
+### Memorise
+
+Tools to remember, not just reread.
+
+- **Flashcards by chapter**: One deck per chapter, a guided review where you say whether you know each card, and a mastery gauge for every deck.
+- **AI-generated cards**: Paste an extract of your course: the AI suggests question-and-answer cards that you check before keeping them. You can also import, without limits, cards written with your own AI.
+- **Flashcards from a PDF**: Pick pages from a course PDF and turn their text into cards, filed straight into the right chapter.
+- **Quizzes with believable traps**: Multiple-choice questions whose wrong answers look like the right one (same kind, same topic): no guessing by elimination.
+- **Spaced repetition**: Mark a chapter as studied: Blokly brings it back after 1, 7 and 30 days, at a pace you can tighten or loosen. Today’s reviews wait for you in their own tab.
+- **Review counter**: Count by hand how many times you went over each subject and chapter, so you know what you really reviewed.
+- **Community decks**: Browse the flashcard decks other students have published, add the ones that help you and publish your own.
+
+### Summaries and documents
+
+Your summaries, course files and notes, filed by chapter.
+
+- **Chapter-by-chapter summaries**: Tick the chapters whose summary is written and add a summary or notes to each: the subject’s progress updates by itself.
+- **Confidence stars**: Rate how well you know each chapter from 1 to 5 stars, then single out the weak spots to work on. The automatic plan takes it into account.
+- **Documents, highlights and notes**: Drop PDFs, images, Office files or text into each chapter. In the PDF reader, highlight passages and add private notes linked to the chapter.
+- **Summary library**: Publish a summary to help students from other schools, search by subject, chapter or school, and keep your favourites. Reported documents are checked.
+
+### Track your progress
+
+See where you really stand.
+
+- **Progress**: Your overall progress, your week at a glance, how your work splits between subjects and every block still to do, which you can tick off right there.
+- **Statistics**: Focus hours, day streaks, a map of your activity and a weekly recap compared with the week before.
+- **Exam readiness**: An estimate of how ready you are for each subject, based on finished chapters, your confidence and your reviews.
+- **Study journal**: After a session, note the subject, your mood and a few lines. Each day takes the colour of your mood, and older notes come back to show how far you have come.
+
+### Study together
+
+A motivated group beats ten open tabs.
+
+- **Study groups**: Create a group or join one with its code. Live chat, polls, mentions and group activity, with the option to mute a conversation.
+- **Sharing in the group**: Share flashcard decks and documents with your group: everyone imports or opens them in one move.
+- **Live quizzes**: Start a quiz from flashcards or multiple-choice questions: the whole group answers at once, and the faster you answer, the more points you score.
+- **Shared focus sessions**: Start the timer together. Every shared minute also grows the group’s bamboo grove, which rewards everyone when the weekly goal is reached.
+- **Friends and private messages**: Add friends, send private messages and see when they are online, if everyone agrees.
+- **Leaderboard and profiles**: Compare your XP over the day, the week or all time, and open a student’s profile to see their badges.
+
+### The Reserve
+
+Motivation that grows with your work.
+
+- **XP, levels and badges**: Every block done and every finished session earns XP. Level up and unlock about a hundred badges, some of which give bonus XP.
+- **Daily quests and streaks**: Small goals that change every day (focus minutes, reviews, journal, planned blocks) and a day streak that grows as long as you keep studying.
+- **Bamboo and coins**: Every minute on the timer grows your bamboo. Cut it whenever you like to earn coins, or let the red panda come and harvest it for you.
+- **Your house**: Grow it room by room: add floors and a terrace, choose your roof and your front.
+- **Furniture, garden and skylines**: Buy furniture and objects in the shop, then place, turn and resize them. Outside, choose your ground, your fence and a painted skyline, by day or by night.
+- **Pets**: Adopt a red panda, a shiba or a cat that wanders from room to room.
+- **Visits**: Visit your friends’ houses, and choose who can see yours.
+- **Garden species**: Bamboo, cherry tree, maple, sunflower or pine: new species unlock as you level up.
+
+### Make it yours
+
+An app that feels like you, on every device.
+
+- **27 themes**: Light or dark, calm or neon: new themes unlock as you progress. Aube, light and warm, is the one you start with.
+- **Fonts and fine-tuning**: 20 fonts, corner roundness, density, animation speed, the style of the timer ring and the tab colours: everything is set with a live preview.
+- **Four languages**: French, English, Spanish and German, switchable at any time.
+- **Reminders and notifications**: A daily reminder with your blocks and reviews, an alert before each exam, an evening nudge for your streak, a weekly recap, group messages and the end of the timer: choose what you get, on all your devices.
+- **Installable and offline**: Install Blokly on your home screen like a real app. Without a connection it keeps working, and a little game is waiting: the red panda jumps over bamboo shoots.
+- **Profile and privacy**: Photo, username and school; decide whether your profile, statistics, badges, leaderboard rank and online status are visible.
+- **Guided tour**: Every page has its own guided tour and tutorial, so you can find your way around in a few minutes.
+
+## Screenshots
+
+- The weekly planner: https://bloklystudy.app/landing/shots/planning.webp
+- The focus timer: https://bloklystudy.app/landing/shots/study.webp
+- Flashcards: https://bloklystudy.app/landing/shots/flashcards.webp
+- Spaced repetition: https://bloklystudy.app/landing/shots/repetition.webp
+- Exams and average: https://bloklystudy.app/landing/shots/exams.webp
+- Summaries and confidence: https://bloklystudy.app/landing/shots/syntheses.webp
+- Statistics and badges: https://bloklystudy.app/landing/shots/stats.webp
+- Progress: https://bloklystudy.app/landing/shots/progress.webp
+- The Reserve and your house: https://bloklystudy.app/landing/shots/reserve.webp
+- The study journal: https://bloklystudy.app/landing/shots/journal.webp
+- The to-do list: https://bloklystudy.app/landing/shots/todo.webp
+
+## How it works
+
+1. **Add your subjects and exams**: Your courses, their chapters and the exam dates: the base everything else is organised around.
+2. **Plan your blocks**: Place your sessions on the week, or let the planner spread the chapters out until exam day.
+3. **Focus and progress**: Start the timer, review your flashcards at the right moment and watch your progress grow.
+
+## The methods behind it
+
+- **Spaced repetition**: Reviewing an idea at growing intervals (the next day, a week later, a month later) moves it into long-term memory far better than rereading the night before.
+- **Active recall**: Testing yourself with flashcards and quizzes makes you retrieve the information. That effort is what makes it stick.
+- **The Pomodoro technique**: Short work blocks followed by a break keep your attention sharp and make long study days bearable.
+
+## Motivation
+
+Earn XP, level up and unlock badges. Your focus time turns into bamboo, which you trade to furnish your house and adopt a red panda.
+
+## FAQ
+
+### What is Blokly Study?
+
+A web study app for high-school and university students. It brings together a revision planner, a Pomodoro timer, spaced-repetition flashcards, exam tracking and study groups in one place.
+
+### Can I try it without an account?
+
+Yes. Guest mode opens the full app without signing up. Nothing is saved there: everything disappears when you close or reload the page. Groups, sharing and online features need an account.
+
+### Is my work saved?
+
+With an account, yes: everything syncs to the cloud and you find your planner on every device. The app also works offline and syncs when the connection is back.
+
+### Does it work on my phone?
+
+Yes. Blokly Study runs in the browser on computers, tablets and phones, and installs on your home screen like an app.
+
+### How does spaced repetition work in Blokly?
+
+When you finish a chapter, Blokly schedules reminders after 1, 7 and 30 days. On the day, the chapter shows up in that day’s reviews, right when you would start forgetting it.
+
+### Can I study with friends?
+
+Yes. Create a study group to chat, share flashcard decks, run live quizzes and focus sessions together.
+
+### Which languages is the app available in?
+
+French, English, Spanish and German. You can switch language at any time, from the home page or inside the app.
+
+### Who made Blokly Study?
+
+Bastien, a student who wanted a clear and motivating study tool. The app keeps evolving with suggestions from the people who use it.
+
+## Links
+
+- App and home page: https://bloklystudy.app/
+- Contact: bloklystudy@gmail.com
+- French name of the main features: planning de révisions, minuteur Pomodoro, flashcards, répétition espacée, examens, synthèses, groupes d'étude, la Réserve.

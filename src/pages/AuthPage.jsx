@@ -21,6 +21,7 @@ import {
 import { auth } from '../firebase/config';
 import { useTranslation } from '../i18n';
 import { publishPublicName } from '../lib/publicName';
+import BloklyLogo from '../components/BloklyLogo';
 
 // Firebase error code → i18n key.
 const ERR_KEYS = {
@@ -94,16 +95,8 @@ export default function AuthPage({ onBack, defaultTab = 'login' }) {
       <button onClick={onBack} style={{ background: 'transparent', border: 'none', color: 'rgba(255,255,255,.4)', fontSize: '.8rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 5 }}>← {t('auth.backHome')}</button>
       <div style={{ background: 'rgba(255,255,255,.05)', border: '1px solid rgba(255,255,255,.1)', borderRadius: 16, padding: '2.5rem', width: 400, maxWidth: '95vw', boxSizing: 'border-box', backdropFilter: 'blur(20px)' }}>
         {/* Logo */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: '2rem', justifyContent: 'center' }}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-            <div style={{ width: 32, height: 8, borderRadius: 3, background: '#E74C3C' }} />
-            <div style={{ width: 32, height: 8, borderRadius: 3, background: '#F1C40F', marginLeft: 5 }} />
-            <div style={{ width: 32, height: 8, borderRadius: 3, background: '#27AE60', marginLeft: 10 }} />
-          </div>
-          <div>
-            <div style={{ fontSize: '1.8rem', fontWeight: 700, color: '#fff' }}>Blokly</div>
-            <div style={{ fontSize: '.65rem', color: 'rgba(255,255,255,.5)', letterSpacing: '.3em', textTransform: 'uppercase' }}>Study</div>
-          </div>
+        <div style={{ display: 'flex', marginBottom: '2rem', justifyContent: 'center' }}>
+          <BloklyLogo stacked height={52} color="#fff" />
         </div>
 
         {/* Tabs */}

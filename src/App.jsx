@@ -12,6 +12,8 @@ import { isAdmin } from './lib/admin';
 import { useAccountPrefs } from './lib/accountPrefs';
 import MaintenanceScreen from './components/MaintenanceScreen';
 import SystemBanner from './components/SystemBanner';
+import GuestBanner from './components/GuestBanner';
+import { isGuestSession, guestUser, endGuestSession } from './firebase/guest';
 
 // Split the two top-level surfaces into separate chunks: a logged-out visitor
 // loads only the marketing page (with its heavy 3D/GL background), and never
@@ -30,7 +32,12 @@ function loadVisitorPrefs() {
 }
 
 export default function App() {
-  const { user, loading } = useAuth();
+  const auth = useAuth();
+  // A guest session (firebase/guest.js) stands in for an account: the same app,
+  // on a private in-memory database — nothing is saved, nothing is sent.
+  const guest = isGuestSession();
+  const user = guest ? guestUser() : auth.user;
+  const loading = !guest && auth.loading;
   const [visitorPrefs, setVisitorPrefs] = useState(loadVisitorPrefs);
   // Signed in, the account's own prefs take over: saved to the account, the
   // same on every browser, never shared with another account on this one.
@@ -84,12 +91,13 @@ export default function App() {
           ) : (
             <MaintenanceScreen
               message={config.systemMessage}
-              onHome={() => setHomeFromMaintenance(true)} />
+              onHome={() => (guest ? endGuestSession() : setHomeFromMaintenance(true))} />
           )
         ) : (
           <ErrorBoundary>
             {/* Announcement / "maintenance is on" notice, above everything. */}
             <SystemBanner message={config.systemMessage} maintenance={config.maintenance && admin} />
+            {guest && <GuestBanner />}
             <Suspense fallback={<LoadingScreen />}>
               <AppPage user={user} prefs={prefs} setPrefs={setAccountPrefs} setUserXp={setUserXp}
                 devUnlocked={devUnlocked} setDevUnlocked={setDevUnlocked} features={config.features} />

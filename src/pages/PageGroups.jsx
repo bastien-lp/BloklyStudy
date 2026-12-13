@@ -13,7 +13,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { db, rtdb } from '../firebase/config';
-import { ref as dbRef, onValue, set, remove, onDisconnect } from 'firebase/database';
+import { ref as dbRef, onValue, set, remove, onDisconnect } from '../firebase/database';
 import {
   Square, FolderOpen, Trophy, Trees, BellOff, ThumbsUp, Heart, Laugh, Flame, BicepsFlexed, CircleCheck,
   ChartColumn, Timer, Layers, Link, Pin, Pencil, Trash2, Reply, Lightbulb, CircleHelp, BookmarkPlus, Copy,
@@ -28,7 +28,7 @@ import { ADMIN_UIDS } from '../lib/admin';
 import {
   collection, doc, getDoc, getDocs, setDoc, deleteDoc, addDoc,
   onSnapshot, query, orderBy, limit, limitToLast, where, updateDoc, arrayUnion, arrayRemove, deleteField,
-} from 'firebase/firestore';
+} from '../firebase/firestore';
 import { useTranslation } from '../i18n';
 import { GuidedTour, useGuidedTour, TourButton } from '../components/GuidedTour';
 import { PAGE_MAX_W } from '../components/ui/scale';

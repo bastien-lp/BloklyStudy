@@ -21,7 +21,7 @@
  * which the friends UI already reads).
  */
 
-import { collection, doc, getDocs, query, updateDoc, where } from 'firebase/firestore';
+import { collection, doc, getDocs, query, updateDoc, where } from '../firebase/firestore';
 import { db } from '../firebase/config';
 import { resizeImage, blobToDataURL } from './imageResize';
 

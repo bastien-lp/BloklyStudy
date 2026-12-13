@@ -17,7 +17,7 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { doc, onSnapshot, updateDoc } from 'firebase/firestore';
+import { doc, onSnapshot, updateDoc } from '../firebase/firestore';
 import {
   X, Plus, Pencil, Trash2, TriangleAlert, Repeat, CalendarDays, Sparkles, Flame, Search, Inbox,
 } from 'lucide-react';

@@ -20,8 +20,8 @@
 
 import { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { ref as dbRef, onValue } from 'firebase/database';
-import { collection, doc, getDoc, getCountFromServer } from 'firebase/firestore';
+import { ref as dbRef, onValue } from '../firebase/database';
+import { collection, doc, getDoc, getCountFromServer } from '../firebase/firestore';
 import { Users, UserRound, GraduationCap } from 'lucide-react';
 import { db, rtdb } from '../firebase/config';
 import { useTranslation } from '../i18n';

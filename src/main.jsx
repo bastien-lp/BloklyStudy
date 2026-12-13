@@ -1,3 +1,6 @@
+// First: in a guest session this swaps localStorage for an in-memory copy,
+// before any other module can read or write it (see firebase/guest.js).
+import './firebase/guest'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'

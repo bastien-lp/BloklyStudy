@@ -24,7 +24,7 @@
  * session while one runs is a conflict the UI resolves by offering to join.
  */
 
-import { ref as dbRef, onValue, set, update, remove, get, onDisconnect } from 'firebase/database';
+import { ref as dbRef, onValue, set, update, remove, get, onDisconnect } from '../firebase/database';
 import { rtdb } from '../firebase/config';
 import { serverNow } from './serverClock';
 

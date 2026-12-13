@@ -16,7 +16,10 @@
  *   - group membership lives in the `groups` collection.
  */
 
-import { DEFAULT_PREFERENCES } from '../themes/themes';
+import { DEFAULT_PREFERENCES, LEGACY_DEFAULT_THEME_ID } from '../themes/themes';
+
+/** Themes an account may be on without ever choosing one (old and new default). */
+const DEFAULT_THEME_IDS = new Set([DEFAULT_PREFERENCES.themeId, LEGACY_DEFAULT_THEME_ID]);
 
 const asArray = v => (Array.isArray(v) ? v : []);
 const asObject = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
@@ -90,7 +93,8 @@ export function usageProfile(main = {}) {
     recentFocusMin,
     lastSessionAt,
 
-    theme: prefs.themeId || DEFAULT_PREFERENCES.themeId,
+    // null = never saved: the account shows its default (aube, or nuit if older).
+    theme: prefs.themeId || null,
     lang: prefs.lang || DEFAULT_PREFERENCES.lang || 'fr',
   };
 }
@@ -113,7 +117,7 @@ export const FEATURES = [
   { id: 'todo', label: 'To-do', has: u => u.todos > 0 },
   { id: 'badges', label: 'Au moins un badge', has: u => u.badges > 0 },
   { id: 'photo', label: 'Photo de profil', has: u => u.photo },
-  { id: 'theme', label: 'Thème changé', has: u => u.theme !== DEFAULT_PREFERENCES.themeId },
+  { id: 'theme', label: 'Thème changé', has: u => !!u.theme && !DEFAULT_THEME_IDS.has(u.theme) },
 ];
 
 /**

@@ -47,6 +47,8 @@ function defaultFailureKey() {
  * @param {string}  [messageKey]  i18n key; defaults to the save wording
  */
 export function reportError(error, context, messageKey) {
+  // A guest session reached something that needs an account (firebase/guest.js).
+  if (error?.code === 'guest/no-account') { notify('guest.needAccount', 'info'); return; }
   console.error(context ? `[${context}]` : '[error]', error);
   notify(messageKey || defaultFailureKey(), 'error');
 }

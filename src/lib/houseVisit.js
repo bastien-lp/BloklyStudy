@@ -20,7 +20,7 @@
  * one function rather than inline in a component.
  */
 
-import { doc, getDoc } from 'firebase/firestore';
+import { doc, getDoc } from '../firebase/firestore';
 import { db } from '../firebase/config';
 import { readHouse } from './house/houseModel';
 import { countDrawn } from './houseCatalog';

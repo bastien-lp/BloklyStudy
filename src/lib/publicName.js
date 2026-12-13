@@ -25,7 +25,7 @@
  * published: an account with no name at all stays anonymous.
  */
 
-import { doc, getDoc, setDoc } from 'firebase/firestore';
+import { doc, getDoc, setDoc } from '../firebase/firestore';
 import { db } from '../firebase/config';
 
 const MAX_NAME = 40;

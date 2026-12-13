@@ -22,7 +22,7 @@
 
 import { useEffect, useState } from 'react';
 import { Bell, BellOff, Send, Smartphone, Share, ChevronDown } from 'lucide-react';
-import { collection, getDocs, query, where, documentId } from 'firebase/firestore';
+import { collection, getDocs, query, where, documentId } from '../firebase/firestore';
 import { db } from '../firebase/config';
 import { useTranslation } from '../i18n';
 import {

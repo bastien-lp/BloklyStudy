@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { motion, useInView } from 'motion/react';
 import { Coffee, Star } from 'lucide-react';
-import { collection, getDocs, query, where, orderBy, limit } from 'firebase/firestore';
-import { ref as dbRef, onValue } from 'firebase/database';
+import { collection, getDocs, query, where, orderBy, limit } from '../firebase/firestore';
+import { ref as dbRef, onValue } from '../firebase/database';
 import { db, rtdb } from '../firebase/config';
 
 // ── CountUp ──

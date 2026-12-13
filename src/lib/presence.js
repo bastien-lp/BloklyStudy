@@ -24,7 +24,7 @@
  *     (`profile.privacy.online === false`) — the caller simply doesn't start it.
  */
 
-import { ref as dbRef, onValue, onDisconnect, set, remove } from 'firebase/database';
+import { ref as dbRef, onValue, onDisconnect, set, remove } from '../firebase/database';
 import { rtdb } from '../firebase/config';
 import { runningTimer, sameTimer, subscribeDraft } from '../focus/focusSession';
 

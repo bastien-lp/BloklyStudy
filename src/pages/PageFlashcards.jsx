@@ -28,7 +28,7 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { doc, onSnapshot, updateDoc, setDoc, deleteField, collection, addDoc, getDocs, query, orderBy, limit, increment, arrayUnion, arrayRemove, deleteDoc } from 'firebase/firestore';
+import { doc, onSnapshot, updateDoc, setDoc, deleteField, collection, addDoc, getDocs, query, orderBy, limit, increment, arrayUnion, arrayRemove, deleteDoc } from '../firebase/firestore';
 import { db } from '../firebase/config';
 import FlashcardStack from '../components/FlashcardStack';
 import FlashcardMasonry from '../components/FlashcardMasonry';
@@ -38,7 +38,7 @@ import { subscribeMcqSets, saveMcqSet } from '../lib/mcq';
 import { useTranslation } from '../i18n';
 import { useFeature } from '../lib/appConfig';
 import { GuidedTour, useGuidedTour, TourButton } from '../components/GuidedTour';
-import { reportSaveError } from '../lib/notify';
+import { reportSaveError, notify } from '../lib/notify';
 import {
   Sparkles, X, Pencil, Layers, Download, Send, Copy, Check, Search, Heart, Eye, Trash2, Repeat,
   BookOpen, Globe, Link2, Lock, Plus,
@@ -265,6 +265,7 @@ function PublishModal({ deck, author, user, onClose }) {
   const [copied, setCopied] = useState(false);
 
   async function publish() {
+    if (user?.isGuest) return notify('guest.needAccount', 'info'); // would never leave the tab
     setLoading(true);
     try {
       const ref = await addDoc(collection(db, 'public_decks'), {

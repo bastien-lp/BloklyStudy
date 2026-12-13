@@ -34,7 +34,7 @@ import {
   NotebookPen, FileUp, Plus, Pencil, Trash2, FileText, Info, FolderPlus, Folder, FolderInput, Search, ChevronRight,
   ArchiveRestore, Check, Settings2, Library, RotateCcw, HardDriveDownload, Repeat, X,
 } from 'lucide-react';
-import { doc, onSnapshot } from 'firebase/firestore';
+import { doc, onSnapshot } from '../firebase/firestore';
 import { db } from '../firebase/config';
 import { useTranslation } from '../i18n';
 import { Card, Button, EmptyState } from '../components/ui';

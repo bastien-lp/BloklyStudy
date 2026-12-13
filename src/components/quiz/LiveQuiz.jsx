@@ -23,7 +23,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { doc, getDoc } from 'firebase/firestore';
+import { doc, getDoc } from '../../firebase/firestore';
 import { Triangle, Diamond, Circle, Square, Trophy, Users, X, Check, Crown, Play, Timer, Volume2, VolumeX } from 'lucide-react';
 import { db } from '../../firebase/config';
 import { useTranslation } from '../../i18n';

@@ -26,8 +26,8 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { motion } from 'motion/react';
-import { ref as dbRef, onValue } from 'firebase/database';
-import { collection, doc, getDoc, getDocs } from 'firebase/firestore';
+import { ref as dbRef, onValue } from '../firebase/database';
+import { collection, doc, getDoc, getDocs } from '../firebase/firestore';
 import { Activity, RefreshCw, Radio, Copy, Search, ScanSearch, Users as UsersIcon } from 'lucide-react';
 import { db, rtdb } from '../firebase/config';
 import { reportSaveError } from '../lib/notify';
@@ -419,7 +419,7 @@ function AccountDetail({ uid, main, usage, online, startedAt, now, account }) {
         <Metric label="Journal" value={usage.journal} muted={!usage.journal} />
         <Metric label="To-do" value={`${usage.todosDone}/${usage.todos}`} muted={!usage.todos} />
         <Metric label="Examens datés" value={usage.exams} muted={!usage.exams} />
-        <Metric label="Thème" value={usage.theme} />
+        <Metric label="Thème" value={usage.theme || 'par défaut'} />
         <Metric label="Langue" value={usage.lang} />
         <Metric label="Photo" value={usage.photo ? 'oui' : 'non'} muted={!usage.photo} />
       </div>

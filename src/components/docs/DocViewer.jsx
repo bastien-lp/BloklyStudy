@@ -15,7 +15,7 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { ChevronLeft, ChevronRight, Download, ExternalLink, X, ZoomIn, ZoomOut, AlertTriangle, Sparkles, StickyNote } from 'lucide-react';
-import { doc as fsDoc, getDoc } from 'firebase/firestore';
+import { doc as fsDoc, getDoc } from '../../firebase/firestore';
 import { db } from '../../firebase/config';
 import { useAnnotations } from '../../hooks/useAnnotations';
 import AnnotationsPanel from './AnnotationsPanel';

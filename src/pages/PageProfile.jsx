@@ -28,10 +28,10 @@ import { motion, AnimatePresence } from 'motion/react';
 import {
   doc, getDocs, deleteDoc, updateDoc, setDoc,
   collection, onSnapshot,
-} from 'firebase/firestore';
+} from '../firebase/firestore';
 import { updateProfile } from 'firebase/auth';
 import { db, rtdb, auth } from '../firebase/config';
-import { ref as dbRef, onValue } from 'firebase/database';
+import { ref as dbRef, onValue } from '../firebase/database';
 import UserProfileModal from '../components/UserProfileModal';
 import { sendFriendRequest, acceptFriendRequest, declineFriendRequest } from '../lib/friends';
 import { useTranslation } from '../i18n';

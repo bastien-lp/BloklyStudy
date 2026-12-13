@@ -12,7 +12,7 @@
  * only builds the request.
  */
 
-import { collection, addDoc } from 'firebase/firestore';
+import { collection, addDoc } from '../firebase/firestore';
 import { auth, db } from '../firebase/config';
 import { notifyUser } from './notifications';
 

@@ -36,7 +36,7 @@ import { motion } from 'motion/react';
 import {
   collection, getDocs, getCountFromServer, doc, updateDoc, deleteDoc,
   getDoc, setDoc, writeBatch, query, limit as qLimit,
-} from 'firebase/firestore';
+} from '../firebase/firestore';
 import {
   BarChart3, Users as UsersIcon, MessageSquare, Palette, Settings, Radio,
   RefreshCw, Search, Copy, Trash2, Save, X, AlertTriangle, Megaphone, Wrench, ToggleRight,

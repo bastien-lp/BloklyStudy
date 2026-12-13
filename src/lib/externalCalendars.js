@@ -12,7 +12,7 @@
  * parses the .ics files, and returns only `{ title, start, end, allDay }`.
  */
 
-import { doc, onSnapshot, setDoc } from 'firebase/firestore';
+import { doc, onSnapshot, setDoc } from '../firebase/firestore';
 import { db } from '../firebase/config';
 
 export const MAX_CALENDARS = 10;

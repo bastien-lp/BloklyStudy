@@ -905,19 +905,34 @@ export const THEME_EDITABLE_VARS = [
   { key: '--warning',          label: 'Avertissement' },
 ];
 
+/**
+ * The look every account opened on before aube became the default: the dark
+ * "nuit" theme with its slider values. Accounts created earlier that never
+ * saved prefs keep it (see lib/accountPrefs), so their app does not change
+ * from one day to the next.
+ */
+export const LEGACY_DEFAULT_THEME_ID = 'nuit';
+export const LEGACY_DEFAULT_LOOK = {
+  themeId:         LEGACY_DEFAULT_THEME_ID,
+  auroraIntensity: 35,
+  blockOpacity:    0.87,
+  cardOpacity:     0.5,
+};
+
 export const DEFAULT_PREFERENCES = {
    lang:            'fr',
-   themeId:         'nuit',
+   themeId:         'aube',   // new accounts and guests; older ones: LEGACY_DEFAULT_LOOK
   plantId:         'bamboo',   // what grows in the garden (see lib/plantSpecies)
   fontId:          'inter',
   radius:          'normal',
   density:         'normal',
   animation:       'smooth',
-  auroraIntensity: 35,
+  // Light-theme slider values, the ones the theme editor sets when aube is picked.
+  auroraIntensity: 0,
   mascot:          true,
   sounds:          false,
-  blockOpacity:    0.87,
-  cardOpacity:     0.5,
+  blockOpacity:    1,
+  cardOpacity:     0,
   cardBorderColor: 'accent',
   tabColorMode:    'accent',
   tabUniformColor: '#4A90D9',
@@ -1032,6 +1047,8 @@ export function applyTheme(themeId, fontId, radiusId, userXp, prefs={}) {
   // Apply theme vars
   if (isUnlocked(theme, userXp)) {
     Object.entries(theme.vars).forEach(([k,v]) => root.style.setProperty(k, v));
+    // The browser bar / Android status bar takes the theme's background.
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme.vars['--bg-base']);
   }
 
   // Apply font

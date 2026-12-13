@@ -28,7 +28,7 @@
 
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { doc, onSnapshot, updateDoc } from 'firebase/firestore';
+import { doc, onSnapshot, updateDoc } from '../firebase/firestore';
 import {
   NotebookPen, Search, Trash2, Pencil, Check, X, Flame, Save, Moon, Meh, Smile,
 } from 'lucide-react';

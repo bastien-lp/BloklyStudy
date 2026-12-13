@@ -17,7 +17,7 @@
 
 import { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
-import { doc as fsDoc, getDoc } from 'firebase/firestore';
+import { doc as fsDoc, getDoc } from '../../firebase/firestore';
 import { Sparkles, X, Check, ScanText } from 'lucide-react';
 import { db } from '../../firebase/config';
 import { useTranslation } from '../../i18n';

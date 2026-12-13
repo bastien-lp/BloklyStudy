@@ -11,7 +11,7 @@
 
 import { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
-import { collection, getDocs, query, where } from 'firebase/firestore';
+import { collection, getDocs, query, where } from '../../firebase/firestore';
 import { Check, Users, X } from 'lucide-react';
 import { db } from '../../firebase/config';
 import { useTranslation } from '../../i18n';

@@ -15,8 +15,8 @@ import { useState, useEffect, useRef, lazy, Suspense } from 'react';
 import { signOut } from 'firebase/auth';
 import { motion, AnimatePresence } from 'motion/react';
 import { auth, db, rtdb } from '../firebase/config';
-import { doc, getDoc, onSnapshot, collection, query, orderBy, limit, getDocs, updateDoc } from 'firebase/firestore';
-import { ref as dbRef, onValue } from 'firebase/database';
+import { doc, getDoc, onSnapshot, collection, query, orderBy, limit, getDocs, updateDoc } from '../firebase/firestore';
+import { ref as dbRef, onValue } from '../firebase/database';
 import Aurora from '../components/Aurora';
 import { TutoModal } from '../components/TutoModal';
 import LanguageSwitcher from '../components/LanguageSwitcher';
@@ -49,6 +49,9 @@ import { loadMutes, useMutes } from '../lib/mutes';
 import { subscribeFriendRequests } from '../lib/friends';
 import NotificationPrompt from '../components/NotificationPrompt';
 import FriendRequestAlert from '../components/FriendRequestAlert';
+import { GuestLocked } from '../components/GuestBanner';
+import { BloklyMark } from '../components/BloklyLogo';
+import { endGuestSession } from '../firebase/guest';
 
 // Each tab is a separate chunk, loaded the first time it is opened. This keeps
 // the initial authenticated bundle small — a user who never opens Stats or the
@@ -130,6 +133,9 @@ const TABS = [
   // In development: administrators only (see visibleTabs). Drop `adminOnly` to release it.
   { id: 'notebooks',  Icon: NotebookPen,   labelKey: 'app.tabNotebooks',  color: '#E67E22', adminOnly: true },
 ];
+
+/** Screens that need a real account: a guest session shows GuestLocked instead. */
+const GUEST_LOCKED_TABS = new Set(['groups', 'profile']);
 
 /** Tabs a link or a notification may open (`?tab=…`), so nothing else can be injected. */
 const OPENABLE_TABS = new Set([...TABS.filter(tab => !tab.adminOnly).map(tab => tab.id), 'study', 'profile']);
@@ -525,7 +531,7 @@ export default function AppPage({ user, prefs, setPrefs, setUserXp, devUnlocked,
   // registration (silent, only if the browser already allows it — otherwise
   // NotificationPrompt asks), and the incoming friend requests.
   useEffect(() => {
-    if (!user) return undefined;
+    if (!user || user.isGuest) return undefined; // a guest has no friends nor push registration
     loadMutes(user);
     ensurePushSubscription(user, lang).catch(() => {});
     return subscribeFriendRequests(user, setFriendRequests);
@@ -865,15 +871,10 @@ export default function AppPage({ user, prefs, setPrefs, setUserXp, devUnlocked,
             if (!isAdmin(user)) return;
             const n = devClicks + 1; setDevClicks(n);
             if (n >= 3) { setShowDevCode(true); setDevClicks(0); }
-          }} style={{ display: 'flex', flexDirection: 'column', gap: 2.5, cursor: 'pointer' }}>
-            <div style={{ width: 18, height: 4, borderRadius: 2, background: '#E74C3C' }} />
-            <div style={{ width: 18, height: 4, borderRadius: 2, background: '#F1C40F', marginLeft: 2 }} />
-            <div style={{ width: 18, height: 4, borderRadius: 2, background: '#27AE60', marginLeft: 4 }} />
+          }} style={{ display: 'flex', cursor: 'pointer' }}>
+            <BloklyMark height={17} />
           </div>
-          <div>
-            <div style={{ fontSize: '0.9rem', fontWeight: 900, color: 'var(--text-primary)', letterSpacing: '-0.02em', lineHeight: 1 }}>Blokly</div>
-            <div style={{ fontSize: '0.45rem', color: 'var(--text-muted)', letterSpacing: '0.2em', textTransform: 'uppercase', marginTop: 1 }}>Study</div>
-          </div>
+          <span style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-primary)', letterSpacing: '0.2em', lineHeight: 1 }}>BLOKLY</span>
         </div>
 
         {/* Right — counters, XP & profile */}
@@ -941,7 +942,10 @@ export default function AppPage({ user, prefs, setPrefs, setUserXp, devUnlocked,
           </motion.div>
 
           {/* Logout */}
-          <motion.button onClick={async () => { await clearPresence(user.uid); signOut(auth); }}
+          <motion.button onClick={async () => {
+              if (user.isGuest) return endGuestSession(); // leaving drops the whole visit
+              await clearPresence(user.uid); signOut(auth);
+            }}
             whileHover={{ scale: 1.05 }} whileTap={{ scale: .95 }} title={t('app.logout')}
             style={{ background: 'transparent', border: '1px solid var(--border)', borderRadius: 8,
               color: 'var(--text-muted)', fontSize: '0.72rem', cursor: 'pointer', padding: '4px 8px',
@@ -1017,6 +1021,8 @@ export default function AppPage({ user, prefs, setPrefs, setUserXp, devUnlocked,
             <Suspense fallback={<PageFallback />}>
               {activeClosed && !admin
                 ? <ClosedPage admin={false} />
+                : user.isGuest && GUEST_LOCKED_TABS.has(activeTab)
+                ? <GuestLocked tab={activeTab} />
                 : activeTab === 'groups'
                 ? <PageGroups user={user} prefs={prefs} unreadByGroup={unreadByGroup}
                     pendingConv={pendingConv} onConvOpened={() => setPendingConv(null)}
@@ -1188,8 +1194,9 @@ export default function AppPage({ user, prefs, setPrefs, setUserXp, devUnlocked,
       {/* Headless: keeps a joined group session counting (and accruing focus
           time) even while the Groups tab is unmounted. */}
       <GroupSessionEngine user={user} />
-      <InstallPrompt />
-      <NotificationPrompt user={user} />
+      {/* A guest visit is erased on close: no install nor notification prompt. */}
+      {!user.isGuest && <InstallPrompt />}
+      {!user.isGuest && <NotificationPrompt user={user} />}
       {user && <FriendRequestAlert user={user} requests={friendRequests} onOpen={() => setActiveTab('groups')} />}
 
       <style>{`

@@ -24,7 +24,7 @@
  * they are read one account at a time (profile card, who is online, groups).
  */
 
-import { doc, setDoc } from 'firebase/firestore';
+import { doc, setDoc } from '../firebase/firestore';
 import { db } from '../firebase/config';
 import { dayKey, weekKey } from './dayKeys';
 import { reportSaveError } from './notify';

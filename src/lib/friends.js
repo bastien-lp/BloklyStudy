@@ -11,7 +11,7 @@
  * that part is best-effort and never blocks the request itself.
  */
 
-import { collection, doc, setDoc, deleteDoc, onSnapshot } from 'firebase/firestore';
+import { collection, doc, setDoc, deleteDoc, onSnapshot } from '../firebase/firestore';
 import { db } from '../firebase/config';
 import { notifyUser } from './notifications';
 

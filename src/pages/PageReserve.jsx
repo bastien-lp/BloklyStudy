@@ -53,7 +53,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence, MotionConfig, useReducedMotion } from 'motion/react';
 import { Home, Store } from 'lucide-react';
-import { doc, onSnapshot, setDoc, updateDoc, runTransaction } from 'firebase/firestore';
+import { doc, onSnapshot, setDoc, updateDoc, runTransaction } from '../firebase/firestore';
 import { db } from '../firebase/config';
 import { useTranslation } from '../i18n';
 import { GuidedTour, useGuidedTour, TourButton } from '../components/GuidedTour';

@@ -24,7 +24,7 @@
  *   groupQuiz/{groupId}/players/{uid} : { pseudo, joinedAt, answers: { [qIndex]: { c, ms } } }
  */
 
-import { ref as dbRef, onValue, set, update, remove } from 'firebase/database';
+import { ref as dbRef, onValue, set, update, remove } from '../firebase/database';
 import { rtdb } from '../firebase/config';
 import { serverNow } from './serverClock';
 

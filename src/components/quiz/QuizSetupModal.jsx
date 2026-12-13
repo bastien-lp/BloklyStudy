@@ -16,7 +16,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { motion } from 'motion/react';
-import { doc, getDoc } from 'firebase/firestore';
+import { doc, getDoc } from '../../firebase/firestore';
 import { Trophy, X, Users, Layers, ListChecks } from 'lucide-react';
 import { db } from '../../firebase/config';
 import { useTranslation } from '../../i18n';

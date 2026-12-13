@@ -19,7 +19,7 @@
  * so a QCM set can feed the group quiz without any change to its RTDB record.
  */
 
-import { doc, onSnapshot, getDoc, setDoc } from 'firebase/firestore';
+import { doc, onSnapshot, getDoc, setDoc } from '../firebase/firestore';
 import { db } from '../firebase/config';
 
 /** Wrong answers per question (4 choices in total, like the group quiz). */

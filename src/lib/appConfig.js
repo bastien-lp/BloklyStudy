@@ -18,7 +18,7 @@
  */
 
 import { useEffect, useState } from 'react';
-import { doc, onSnapshot } from 'firebase/firestore';
+import { doc, onSnapshot } from '../firebase/firestore';
 import { db } from '../firebase/config';
 import { readFeatures, isEnabled } from './features';
 

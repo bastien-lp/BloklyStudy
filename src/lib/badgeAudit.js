@@ -31,7 +31,7 @@
  * grants those badges their XP bonus.
  */
 
-import { doc, updateDoc, arrayUnion } from 'firebase/firestore';
+import { doc, updateDoc, arrayUnion } from '../firebase/firestore';
 import { db } from '../firebase/config';
 import { levelFromXp } from '../data/levels';
 import { reportSaveError } from './notify';

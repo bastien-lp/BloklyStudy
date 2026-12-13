@@ -24,7 +24,7 @@
  * XP rule: 10 XP per FULL minute focused (a 59-second session earns nothing).
  */
 
-import { doc, getDoc, updateDoc, increment, runTransaction } from 'firebase/firestore';
+import { doc, getDoc, updateDoc, increment, runTransaction } from '../firebase/firestore';
 import { db } from '../firebase/config';
 import { levelFromXp } from '../data/levels';
 import { dayKey, daysBetween } from './dayKeys';

@@ -14,7 +14,7 @@
  * Client-only, no schema: `/.info/*` is a virtual node, not stored data.
  */
 
-import { ref as dbRef, onValue } from 'firebase/database';
+import { ref as dbRef, onValue } from '../firebase/database';
 import { rtdb } from '../firebase/config';
 
 let offset = 0;

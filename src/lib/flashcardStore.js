@@ -9,7 +9,7 @@
  * see `cardKey`) are skipped.
  */
 
-import { arrayUnion, doc, FieldPath, getDoc, updateDoc } from 'firebase/firestore';
+import { arrayUnion, doc, FieldPath, getDoc, updateDoc } from '../firebase/firestore';
 import { db } from '../firebase/config';
 import { cardKey } from './flashcardDeck';
 

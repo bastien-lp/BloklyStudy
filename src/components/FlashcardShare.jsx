@@ -18,7 +18,7 @@
 
 import { useState, useEffect, useMemo } from 'react';
 import { motion } from 'motion/react';
-import { doc, getDoc } from 'firebase/firestore';
+import { doc, getDoc } from '../firebase/firestore';
 import {
   Layers, Check, X, Search, ChevronLeft, ChevronRight, Download, Send,
 } from 'lucide-react';
