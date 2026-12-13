@@ -9,7 +9,7 @@
  * Firestore writes (unchanged from the solo timer):
  *   users/{uid}/data/main    : xp, level, todayMins, todaySess, statsDay,
  *                              streak, lastStudyDay, totalFocusHours, leaves,
- *                              sessions (last 30)
+ *                              sessions (the log: see appendToSessionLog)
  *   groupGroves/{groupId}/{uid}  : the group grove, in the Realtime Database,
  *                              for a live group session only
  *   users/{uid}/data/reserve : bamboo (the garden), studyTime[subjId],
@@ -40,6 +40,34 @@ import {
   settleGardenMigration,
 } from './bambooGarden';
 import { addGroveMinutes } from './groupGrove';
+
+/* ── The focus log (`main.sessions`) ─────────────────────────────────────────
+   It used to keep the last 30 sessions only. A student who banks about ten
+   sessions a day (every Pomodoro period and every pause is one) filled it in
+   three days, and the Stats week chart lost the days before. It now keeps
+   every session of the last SESSION_LOG_DAYS days, and never fewer than the
+   last SESSION_LOG_MIN, whatever their age (what it kept before, so nothing a
+   student saw disappears), up to SESSION_LOG_MAX entries (about 30 kB). */
+export const SESSION_LOG_DAYS = 35;
+export const SESSION_LOG_MIN = 30;
+export const SESSION_LOG_MAX = 300;
+
+/**
+ * The log to store once `entry` is added: the last SESSION_LOG_MIN entries,
+ * plus any entry of the last SESSION_LOG_DAYS days, at most SESSION_LOG_MAX.
+ * An entry whose date cannot be read is kept, as before, until pushed out.
+ */
+export function appendToSessionLog(log, entry, now = Date.now()) {
+  const all = [...(Array.isArray(log) ? log : []), entry];
+  const since = now - SESSION_LOG_DAYS * 86_400_000;
+  const recent = s => {
+    const at = Date.parse(s?.at);
+    return Number.isNaN(at) || at >= since;
+  };
+  return all
+    .filter((s, i) => i >= all.length - SESSION_LOG_MIN || recent(s))
+    .slice(-SESSION_LOG_MAX);
+}
 
 /** XP earned for a number of focused seconds (10 XP per full minute). */
 export function computeXP(secs) {
@@ -86,7 +114,7 @@ export async function bankFocusSession(uid, secs, xp, { subjId = '', mode = 'fre
     if (lastDay !== today) streak = gap === 1 ? streak + 1 : 1;
 
     const entry = { at: new Date().toISOString(), mins, xp, subjId: subjId || '', mode };
-    const sessions = [...(Array.isArray(d.sessions) ? d.sessions : []), entry].slice(-30);
+    const sessions = appendToSessionLog(d.sessions, entry);
     const newXp = (d.xp || 0) + xp;
 
     await updateDoc(mainRef, {

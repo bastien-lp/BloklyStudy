@@ -13,10 +13,11 @@
  * quests correctly said 0/60. Two screens, two answers, same document.
  *
  * TWO SOURCES, ONE RULE
- *   - `sessions` is a log of the last 30 sessions, each with an `at` timestamp:
- *     accurate for any day, but it forgets the oldest entries.
+ *   - `sessions` is a log of the recent sessions (the last 35 days, see
+ *     lib/focusBank), each with an `at` timestamp: accurate for any day, but
+ *     it forgets the oldest entries — and, before that rule, kept only 30.
  *   - `todayMins` / `todaySess` only describe the day named by `statsDay`, and
- *     they survive the 30-entry cap.
+ *     they survive any cap of the log.
  * So: count the log for the day asked for, and when `statsDay` names that same
  * day, take whichever is larger. A day that is not `statsDay` never reads those
  * counters, which is exactly the bug that was showing.

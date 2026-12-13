@@ -5,8 +5,9 @@
  *
  * Sources and their limits (stated so the UI can be honest about them):
  *   - focus time  : through lib/focusDay, so the week chart, the "today" tile
- *                   and the daily quests all count a day the same way. Only the
- *                   LAST 30 focus sessions are kept, so a very busy week can be
+ *                   and the daily quests all count a day the same way. The log
+ *                   keeps the last 35 days (lib/focusBank); it used to keep only
+ *                   30 sessions, so a busy week saved before that can be
  *                   undercounted (`truncated` says so);
  *   - planning    : `blocks` with a `dateStr` (YYYY-MM-DD) inside the week;
  *   - exams       : `subjects[].date`, upcoming within EXAM_HORIZON_DAYS;
@@ -79,6 +80,8 @@ export function weeklyRecap(main = {}, weekStart = startOfWeek(), now = new Date
     }
   }
   const oldest = sessions.length ? Math.min(...sessions.map(s => new Date(s.at).getTime())) : Infinity;
+  // 30 entries or more that start after the previous week began: days may be
+  // missing (dropped by the former 30-session log, or past the 300-entry cap).
   const truncated = sessions.length >= 30 && oldest > prevStart;
 
   const topSubjects = Object.entries(perSubject)

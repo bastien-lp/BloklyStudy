@@ -147,8 +147,9 @@ export function badgeFacts(main = {}) {
     grades: asArray(main.subjects).reduce((n, s) => n + asArray(s?.epreuves)
       .filter(e => e && e.note !== undefined && e.note !== null && e.note !== '').length, 0),
     journal: asArray(main.journalEntries).length,
-    // Distinct subjects among the last 30 focus sessions (all the history kept).
-    sessionSubjects: new Set(asArray(main.sessions).map(x => x?.subjId).filter(Boolean)).size,
+    // Distinct subjects among the last 30 focus sessions, as the badge says. The
+    // log keeps more than 30 now (lib/focusBank), so only its end is read.
+    sessionSubjects: new Set(asArray(main.sessions).slice(-30).map(x => x?.subjId).filter(Boolean)).size,
   };
 }
 

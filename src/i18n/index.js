@@ -3320,7 +3320,7 @@ const fr = {
     today: "aujourd’hui",
     inDays_one: "dans {count} jour",
     inDays_other: "dans {count} jours",
-    truncated: "Seules tes 30 dernières sessions sont conservées : le total peut être un peu sous-estimé.",
+    truncated: "Une partie de ton historique de focus manque pour cette période : le total peut être sous-estimé.",
   },
   pdfCards: {
     open: "Générer des flashcards depuis ce PDF",
@@ -7407,7 +7407,7 @@ const en = {
     today: "today",
     inDays_one: "in {count} day",
     inDays_other: "in {count} days",
-    truncated: "Only your last 30 sessions are kept: the total may be slightly underestimated.",
+    truncated: "Part of your focus history is missing for this period: the total may be underestimated.",
   },
   pdfCards: {
     open: "Generate flashcards from this PDF",
@@ -11260,7 +11260,7 @@ const es = {
     today: "hoy",
     inDays_one: "en {count} día",
     inDays_other: "en {count} días",
-    truncated: "Solo se guardan tus 30 últimas sesiones: el total puede estar algo subestimado.",
+    truncated: "Falta una parte de tu historial de foco para este periodo: el total puede estar subestimado.",
   },
   pdfCards: {
     open: "Generar tarjetas a partir de este PDF",
@@ -14495,7 +14495,7 @@ const de = {
     today: "heute",
     inDays_one: "in {count} Tag",
     inDays_other: "in {count} Tagen",
-    truncated: "Nur deine letzten 30 Sessions werden gespeichert: Die Summe kann etwas zu niedrig sein.",
+    truncated: "Ein Teil deines Fokus-Verlaufs fehlt für diesen Zeitraum: Die Summe kann zu niedrig sein.",
   },
   pdfCards: {
     open: "Karteikarten aus diesem PDF erstellen",

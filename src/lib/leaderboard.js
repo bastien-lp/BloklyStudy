@@ -69,7 +69,7 @@ export function windowedXp(sessions = []) {
  *
  * @param {string} uid
  * @param {number} totalXp   all-time XP, from `main.xp`
- * @param {Array}  sessions  `main.sessions` (the app keeps the last 30)
+ * @param {Array}  sessions  `main.sessions` (the log of the last 35 days, lib/focusBank)
  * @param {string} [photoURL] the account picture, if it is a link
  * @param {string} [pseudo]   the account's published name (main.profile.pseudo),
  *                            carried along so the ranking always has one

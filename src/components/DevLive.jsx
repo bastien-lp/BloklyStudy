@@ -445,7 +445,7 @@ function AccountDetail({ uid, main, usage, online, startedAt, now, account }) {
           </div>
         )}
         <div style={{ fontSize: '.6rem', color: 'var(--text-muted)', marginTop: 6 }}>
-          Seules les 30 dernières sessions sont conservées par compte.
+          Les sessions des 35 derniers jours sont conservées par compte (30 au moins, 300 au plus).
         </div>
       </div>
     </div>
