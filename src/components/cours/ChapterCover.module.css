@@ -1,0 +1,128 @@
+/* ChapterCover — a spiral notebook cover (see the .jsx header).
+   Drawn with CSS on the subject's colour (--c), mixed with the window colour
+   (--bg-modal, opaque on every theme: a cover must hide what is under it);
+   the coil is an SVG (Spiral.jsx). The label is paper (the theme's window colour), so its text
+   keeps the theme's contrast. */
+
+.root {
+  position: absolute;
+  inset: 0;
+  display: block;
+}
+
+/* The board: the subject's colour, lit from the top left, with a darker
+   edge on the right and at the bottom so it has some thickness. */
+.cover {
+  position: absolute;
+  inset: 0;
+  display: block;
+  overflow: hidden;
+  border-radius: 5px 13px 13px 5px;
+  background-color: color-mix(in srgb, var(--c) 34%, var(--bg-modal));
+  background-image:
+    linear-gradient(140deg, rgba(255, 255, 255, .26), rgba(255, 255, 255, 0) 42%),
+    linear-gradient(0deg, rgba(0, 0, 0, .10), rgba(0, 0, 0, 0) 30%);
+  box-shadow:
+    inset -3px 0 0 rgba(0, 0, 0, .10),
+    inset 0 -3px 0 rgba(0, 0, 0, .08),
+    inset 1px 1px 0 rgba(255, 255, 255, .25),
+    0 1px 1px rgba(0, 0, 0, .12),
+    0 8px 18px -10px rgba(0, 0, 0, .45);
+}
+.root[data-status='wip'] .cover { background-color: color-mix(in srgb, var(--c) 66%, var(--bg-modal)); }
+.root[data-status='done'] .cover { background-color: var(--c); }
+
+/* The coil, on the left edge, a little outside the board. */
+.coil {
+  position: absolute;
+  top: 5px;
+  bottom: 5px;
+  left: -7px;
+  width: 20px;
+  height: calc(100% - 10px);
+  overflow: visible;
+  pointer-events: none;
+}
+
+/* The elastic band. */
+.band {
+  position: absolute;
+  inset: 0 12% 0 auto;
+  width: 6px;
+  background: linear-gradient(90deg,
+    color-mix(in srgb, var(--c) 40%, #000),
+    color-mix(in srgb, var(--c) 55%, #000) 50%,
+    color-mix(in srgb, var(--c) 40%, #000));
+  box-shadow: -1px 0 2px rgba(0, 0, 0, .18), 1px 0 2px rgba(0, 0, 0, .18);
+  opacity: .62;
+}
+
+/* A review due today: a bookmark ribbon hanging from the top. */
+.ribbon {
+  position: absolute;
+  top: 0;
+  right: calc(12% + 30px);
+  width: 13px;
+  height: 30px;
+  background: var(--accent);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 78%, 0 100%);
+  box-shadow: 0 2px 4px rgba(0, 0, 0, .2);
+}
+
+.done {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--bg-modal);
+  color: var(--success);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, .18);
+}
+
+/* The paper label. */
+.label {
+  position: absolute;
+  top: 22%;
+  left: 18px;
+  right: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 9px 10px 10px;
+  border-radius: 8px;
+  background: var(--bg-modal);
+  box-shadow: 0 1px 0 rgba(0, 0, 0, .05), 0 4px 10px -5px rgba(0, 0, 0, .35);
+  color: var(--text-primary);
+  text-align: left;
+}
+.number {
+  font-size: .56rem;
+  font-weight: 800;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.name {
+  font-size: .84rem;
+  font-weight: 800;
+  line-height: 1.22;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+/* The big cover of the opened notebook (its binding is between the pages). */
+.root[data-size='book'] .cover { border-radius: 6px 22px 22px 6px; }
+.root[data-size='book'] .label { top: 26%; left: 44px; right: 22%; padding: 16px 18px 18px; border-radius: 12px; gap: 6px; }
+.root[data-size='book'] .number { font-size: .72rem; }
+.root[data-size='book'] .name { font-size: 1.3rem; -webkit-line-clamp: 4; }
+.root[data-size='book'] .done { width: 34px; height: 34px; top: 14px; right: 16px; }
+.root[data-size='book'] .ribbon { width: 20px; height: 48px; }

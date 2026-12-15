@@ -1,5 +1,6 @@
 /**
- * PresenceCard — "Blokly right now" (Stats page).
+ * PresenceCard — "Blokly right now" (About page), and PresenceList, the same
+ * people as a list (the online badge's popover, components/OnlineBadge).
  * --------------------------------------------------------------------------
  * Who is studying at this very moment, read live from the Realtime Database
  * `presence` node (see lib/presence.js). Only students who left "show me
@@ -15,7 +16,7 @@
  *
  * Clicking someone opens their profile, like in the leaderboard.
  *
- * Props: { user, onOpenConv }
+ * Props (both): { user, onOpenConv }
  */
 
 import { useEffect, useState } from 'react';
@@ -37,43 +38,12 @@ const profileCache = new Map();
 /** Deterministic avatar colour — the same formula the rest of the app uses. */
 const avatarHue = uid => (uid?.charCodeAt(0) * 47 || 0) % 360;
 
-function Avatar({ uid, profile, isMe, index, label, onClick }) {
-  const photo = profile?.photoURL;
-  const hue = avatarHue(uid);
-  const common = {
-    width: AVATAR_SIZE, height: AVATAR_SIZE, borderRadius: '50%', flexShrink: 0,
-    marginLeft: index > 0 ? -10 : 0,
-    boxShadow: isMe
-      ? '0 0 0 2px var(--bg-card), 0 0 0 4px var(--accent)'
-      : '0 0 0 2px var(--bg-card)',
-  };
-  return (
-    <motion.button type="button" onClick={onClick} title={label} aria-label={label}
-      initial={{ opacity: 0, scale: .6 }} animate={{ opacity: 1, scale: 1 }}
-      transition={{ delay: Math.min(index, 9) * .05, duration: .25, ease: 'easeOut' }}
-      whileHover={{ y: -3, zIndex: 2 }} whileTap={{ scale: .94 }}
-      style={{ border: 'none', padding: 0, background: 'transparent', cursor: 'pointer',
-        position: 'relative', zIndex: 1, display: 'block' }}>
-      {photo ? (
-        <img src={photo} alt="" style={{ ...common, objectFit: 'cover', display: 'block' }} />
-      ) : (
-        <span style={{ ...common, display: 'flex', alignItems: 'center', justifyContent: 'center',
-          fontSize: AVATAR_SIZE * 0.4, fontWeight: 700, color: '#fff',
-          background: `linear-gradient(150deg, hsl(${hue},62%,58%), hsl(${hue},58%,42%))` }}>
-          {(profile?.pseudo || '?')[0].toUpperCase()}
-        </span>
-      )}
-    </motion.button>
-  );
-}
-
-export default function PresenceCard({ user, onOpenConv }) {
-  const { t } = useTranslation();
+/** Who is online (me first), their profiles, and how many accounts exist. */
+function usePresence(user) {
   const [uids, setUids] = useState([]);
   // uid → { pseudo, photoURL }; seeded from the session cache on mount.
   const [profiles, setProfiles] = useState(() => Object.fromEntries(profileCache));
   const [totalUsers, setTotalUsers] = useState(0);
-  const [viewUid, setViewUid] = useState(null);
 
   // ── Who is online ──
   useEffect(() => {
@@ -116,9 +86,53 @@ export default function PresenceCard({ user, onOpenConv }) {
   }, [uids]);
 
   const online = uids.length;
-  const others = uids.filter(uid => uid !== user?.uid).length;
   const shown = uids.slice(0, AVATAR_LIMIT);
-  const hidden = online - shown.length;
+  return {
+    uids, shown, online, totalUsers,
+    others: uids.filter(uid => uid !== user?.uid).length,
+    hidden: online - shown.length,
+    profileOf: uid => profiles[uid] || profileCache.get(uid),
+  };
+}
+
+/** A face: the profile photo, or the initial on the account's colour. */
+function Face({ uid, profile, size, style }) {
+  const photo = profile?.photoURL;
+  const hue = avatarHue(uid);
+  const common = { width: size, height: size, borderRadius: '50%', flexShrink: 0, ...style };
+  return photo ? (
+    <img src={photo} alt="" style={{ ...common, objectFit: 'cover', display: 'block' }} />
+  ) : (
+    <span style={{ ...common, display: 'flex', alignItems: 'center', justifyContent: 'center',
+      fontSize: size * 0.4, fontWeight: 700, color: '#fff',
+      background: `linear-gradient(150deg, hsl(${hue},62%,58%), hsl(${hue},58%,42%))` }}>
+      {(profile?.pseudo || '?')[0].toUpperCase()}
+    </span>
+  );
+}
+
+function Avatar({ uid, profile, isMe, index, label, onClick }) {
+  return (
+    <motion.button type="button" onClick={onClick} title={label} aria-label={label}
+      initial={{ opacity: 0, scale: .6 }} animate={{ opacity: 1, scale: 1 }}
+      transition={{ delay: Math.min(index, 9) * .05, duration: .25, ease: 'easeOut' }}
+      whileHover={{ y: -3, zIndex: 2 }} whileTap={{ scale: .94 }}
+      style={{ border: 'none', padding: 0, background: 'transparent', cursor: 'pointer',
+        position: 'relative', zIndex: 1, display: 'block' }}>
+      <Face uid={uid} profile={profile} size={AVATAR_SIZE} style={{
+        marginLeft: index > 0 ? -10 : 0,
+        boxShadow: isMe
+          ? '0 0 0 2px var(--bg-card), 0 0 0 4px var(--accent)'
+          : '0 0 0 2px var(--bg-card)',
+      }} />
+    </motion.button>
+  );
+}
+
+export default function PresenceCard({ user, onOpenConv }) {
+  const { t } = useTranslation();
+  const { shown, online, others, hidden, totalUsers, profileOf } = usePresence(user);
+  const [viewUid, setViewUid] = useState(null);
 
   return (
     <section style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 16, padding: '1.3rem 1.4rem' }}>
@@ -151,7 +165,7 @@ export default function PresenceCard({ user, onOpenConv }) {
         {others > 0 && (
           <div style={{ display: 'flex', alignItems: 'center', marginLeft: 'auto' }}>
             {shown.map((uid, i) => {
-              const profile = profiles[uid] || profileCache.get(uid);
+              const profile = profileOf(uid);
               const isMe = uid === user?.uid;
               const name = isMe ? t('stats.youBadge') : (profile?.pseudo || t('stats.anon'));
               return (
@@ -179,5 +193,81 @@ export default function PresenceCard({ user, onOpenConv }) {
         )}
       </AnimatePresence>
     </section>
+  );
+}
+
+/**
+ * The same people, one per line with their name: what the online badge
+ * opens. No frame of its own — the popover is the frame.
+ */
+export function PresenceList({ user, onOpenConv }) {
+  const { t } = useTranslation();
+  const { shown, online, others, hidden, totalUsers, profileOf } = usePresence(user);
+  const [viewUid, setViewUid] = useState(null);
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <div>
+        <h2 style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '.9rem', fontWeight: 800, color: 'var(--text-primary)', margin: 0 }}>
+          <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: '50%', background: 'var(--success, #27AE60)',
+            boxShadow: '0 0 0 4px color-mix(in srgb, var(--success, #27AE60) 20%, transparent)' }} />
+          {t('stats.presenceTitle')}
+        </h2>
+        <p style={{ margin: '4px 0 0', fontSize: '.74rem', color: 'var(--text-secondary)' }}>
+          {others > 0 ? `${online} ${t('stats.onlineText', { count: online })}` : t('stats.aloneNow')}
+        </p>
+      </div>
+
+      {online > 0 && (
+        <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 2,
+          maxHeight: 'min(320px, 50vh)', overflowY: 'auto' }}>
+          {shown.map(uid => {
+            const profile = profileOf(uid);
+            const isMe = uid === user?.uid;
+            const name = profile?.pseudo || t('stats.anon');
+            return (
+              <li key={uid}>
+                <button type="button" disabled={isMe}
+                  onClick={() => setViewUid({ uid, pseudo: profile?.pseudo || t('stats.anon') })}
+                  style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 10, minHeight: 44, padding: '6px 8px',
+                    border: 'none', borderRadius: 10, background: 'transparent', cursor: isMe ? 'default' : 'pointer',
+                    font: 'inherit', textAlign: 'left', color: 'var(--text-primary)' }}
+                  onMouseEnter={e => { if (!isMe) e.currentTarget.style.background = 'var(--bg-card-hover)'; }}
+                  onMouseLeave={e => { e.currentTarget.style.background = 'transparent'; }}>
+                  <span style={{ position: 'relative', flexShrink: 0 }}>
+                    <Face uid={uid} profile={profile} size={30} />
+                    <span aria-hidden="true" style={{ position: 'absolute', right: -1, bottom: -1, width: 9, height: 9, borderRadius: '50%',
+                      background: 'var(--success, #27AE60)', boxShadow: '0 0 0 2px var(--bg-modal)' }} />
+                  </span>
+                  <span style={{ flex: 1, minWidth: 0, fontSize: '.82rem', fontWeight: 700,
+                    overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{name}</span>
+                  {isMe && (
+                    <span style={{ fontSize: '.62rem', fontWeight: 800, padding: '2px 8px', borderRadius: 99,
+                      background: 'var(--accent-subtle)', color: 'var(--accent)' }}>{t('stats.youBadge')}</span>
+                  )}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {hidden > 0 && (
+        <p style={{ margin: 0, fontSize: '.72rem', color: 'var(--text-muted)' }}>{t('stats.onlineMore', { count: hidden })}</p>
+      )}
+      {totalUsers > 0 && (
+        <p style={{ display: 'flex', alignItems: 'center', gap: 6, margin: 0, paddingTop: 10, borderTop: '1px solid var(--border)',
+          fontSize: '.7rem', color: 'var(--text-muted)' }}>
+          <GraduationCap size={13} aria-hidden="true" />
+          {t('stats.totalUsers', { count: totalUsers })}
+        </p>
+      )}
+
+      <AnimatePresence>
+        {viewUid && (
+          <UserProfileModal targetUid={viewUid.uid} targetPseudo={viewUid.pseudo} online
+            user={user} onOpenConv={onOpenConv} onClose={() => setViewUid(null)} />
+        )}
+      </AnimatePresence>
+    </div>
   );
 }

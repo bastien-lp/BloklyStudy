@@ -254,7 +254,14 @@ export function cleanChapterIdx(raw) {
 
 // ── Group membership (Firestore REST, as the caller) ──
 
+/**
+ * A private conversation is a room too: `duo-{uidA}_{uidB}` (src/lib/duoRoom.js).
+ * Its two members are in its name, so nothing has to be read.
+ */
+const DUO_PREFIX = 'duo-';
+
 async function isGroupMember(env, idToken, groupId, uid) {
+  if (groupId.startsWith(DUO_PREFIX)) return groupId.slice(DUO_PREFIX.length).split('_').includes(uid);
   const url = `https://firestore.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents/groups/${encodeURIComponent(groupId)}?mask.fieldPaths=memberIds`;
   try {
     const res = await fetch(url, { headers: { Authorization: `Bearer ${idToken}` } });

@@ -1,0 +1,60 @@
+/* Laid over the house scene, at its foot (the parent is positioned). */
+.spot {
+  position: absolute;
+  left: 50%;
+  bottom: 74px;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  width: min(260px, 80%);
+  margin-left: calc(min(260px, 80%) / -2);
+  pointer-events: none;
+}
+.bubble {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 16px;
+  border-radius: 18px;
+  background: var(--bg-modal);
+  color: var(--text-secondary);
+  box-shadow: 0 12px 30px -12px rgba(0, 0, 0, .5);
+  font-size: .78rem;
+  line-height: 1.4;
+  text-align: center;
+}
+.bubble strong { font-size: .9rem; color: var(--text-primary); }
+.bubble::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -6px;
+  width: 14px;
+  height: 14px;
+  margin-left: -7px;
+  border-radius: 3px;
+  background: inherit;
+  transform: rotate(45deg);
+}
+.coins {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 1.3rem;
+  font-weight: 900;
+  color: var(--text-primary);
+}
+.box {
+  padding: 6px;
+  border: none;
+  border-radius: 20px;
+  background: transparent;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.box:disabled { cursor: default; }
+.box:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }

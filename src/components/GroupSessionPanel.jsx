@@ -12,6 +12,10 @@
  *                          host controls); the two switch into each other
  * Once joined, the bar and the classic view also offer my ambient sound
  * (GroupAmbienceControl), personal and played by GroupSessionEngine.
+ * The same pieces serve OPEN sessions (no group, see lib/groupSession): the
+ * creation modal then says the session is visible to every student.
+ * Colours are theme tokens (the work phase is the accent, a break is
+ * --success); tints are mixed with color-mix(), which works with variables.
  *
  * The countdown is derived from the session's absolute timestamps against the
  * shared server clock, so the number on screen is the same for everyone — no
@@ -20,7 +24,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
-import { Play, Pause, SkipForward, Square, Maximize2, Minimize2, LogOut, Users, X, Focus, PictureInPicture2 } from 'lucide-react';
+import { Play, Pause, SkipForward, Square, Maximize2, Minimize2, LogOut, Users, X, Focus, PictureInPicture2, Timer, Globe, Crown } from 'lucide-react';
 import { Ring } from './Ring';
 import { Button } from './ui';
 import FocusFullscreen from './FocusFullscreen';
@@ -55,7 +59,7 @@ const PRESETS = [
 
 // ── Creation modal ──────────────────────────────────────────────────────────
 
-export function NewSessionModal({ onClose, onCreate }) {
+export function NewSessionModal({ onClose, onCreate, open = false, duoWith = '' }) {
   const { t } = useTranslation();
   const [title, setTitle] = useState('');
   const [subject, setSubject] = useState('');
@@ -90,14 +94,23 @@ export function NewSessionModal({ onClose, onCreate }) {
       <motion.div
         initial={{ scale: .94, y: 12 }} animate={{ scale: 1, y: 0 }} exit={{ scale: .96, opacity: 0 }}
         onClick={e => e.stopPropagation()}
-        style={{ width: '100%', maxWidth: 380, borderRadius: 16, padding: 18,
-          background: 'var(--bg-modal)', border: '1px solid var(--border-strong)',
+        style={{ width: '100%', maxWidth: 400, borderRadius: 20, padding: 20, boxSizing: 'border-box',
+          background: 'var(--bg-modal)', border: '1px solid var(--border-strong)', boxShadow: 'var(--card-shadow)',
           display: 'flex', flexDirection: 'column', gap: 14, maxHeight: '90vh', overflowY: 'auto' }}>
 
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <div style={{ fontSize: '.92rem', fontWeight: 800 }}>{t('groups.sessionNew')}</div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <span aria-hidden="true" style={{ width: 38, height: 38, borderRadius: 12, flexShrink: 0, display: 'grid', placeItems: 'center',
+            background: 'color-mix(in srgb, var(--accent) 16%, transparent)', color: 'var(--accent)' }}>
+            {open ? <Globe size={19} /> : <Timer size={19} />}
+          </span>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontSize: '.95rem', fontWeight: 800 }}>{t(open ? 'groups.openNew' : duoWith ? 'groups.duoNew' : 'groups.sessionNew')}</div>
+            <div style={{ fontSize: '.7rem', color: 'var(--text-muted)', lineHeight: 1.4 }}>
+              {open ? t('groups.openNewHint') : duoWith ? t('groups.duoNewHint', { name: duoWith }) : t('groups.sessionNewHint')}
+            </div>
+          </div>
           <button onClick={onClose} aria-label={t('common.close')}
-            style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', padding: 2 }}>
+            style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', padding: 2, alignSelf: 'flex-start' }}>
             <X size={17} />
           </button>
         </div>
@@ -182,11 +195,17 @@ function NumberField({ id, label, value, onChange, limits, suffix }) {
 
 // ── Shared bits ─────────────────────────────────────────────────────────────
 
-/** Colour of the current phase — focus uses the accent, breaks go green. */
+/** Colour of the current phase — focus uses the accent, breaks the success green. */
 function phaseColor(phase, paused) {
   if (paused || phase === 'lobby') return 'var(--text-muted)';
-  return phase === 'break' ? '#27AE60' : 'var(--accent)';
+  return phase === 'break' ? 'var(--success)' : 'var(--accent)';
 }
+
+/** `color` (a token or any CSS colour) at `pct` % over transparent. */
+const tint = (color, pct) => `color-mix(in srgb, ${color} ${pct}%, transparent)`;
+
+/** Stable hue per participant, as in the conversation. */
+const hueOf = uid => (String(uid || '').charCodeAt(0) * 47 || 0) % 360;
 
 function phaseLabel(phase, t) {
   if (phase === 'lobby') return t('groups.sessionWaiting');
@@ -207,7 +226,7 @@ function ParticipantRow({ participants, max = 6 }) {
           <span key={uid} title={p.pseudo}
             style={{ width: 22, height: 22, borderRadius: '50%', flexShrink: 0,
               marginLeft: i === 0 ? 0 : -7, border: '2px solid var(--bg-modal)',
-              background: 'var(--accent-subtle)', color: 'var(--accent)',
+              background: `hsl(${hueOf(uid)} 45% 42%)`, color: 'var(--bg-base)',
               display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
               fontSize: '.6rem', fontWeight: 800 }}>
             {(p.pseudo || '?').slice(0, 1).toUpperCase()}
@@ -218,6 +237,37 @@ function ParticipantRow({ participants, max = 6 }) {
         {t('groups.sessionInFocus', { count: list.length })}
       </span>
     </div>
+  );
+}
+
+/**
+ * Everyone in the session, by name, with the focus time each one has banked
+ * so far (their heartbeat's `focusMs`) — the host first, marked with a crown.
+ */
+function ParticipantList({ participants, hostUid }) {
+  const { t } = useTranslation();
+  const list = Object.entries(participants || {})
+    .sort(([a, pa], [b, pb]) => (b === hostUid) - (a === hostUid) || (pb.focusMs || 0) - (pa.focusMs || 0));
+  if (!list.length) return null;
+  return (
+    <ul aria-label={t('groups.sessionInFocus', { count: list.length })}
+      style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexWrap: 'wrap', justifyContent: 'center',
+        gap: 8, maxWidth: 560 }}>
+      {list.map(([uid, p]) => (
+        <li key={uid} style={{ display: 'inline-flex', alignItems: 'center', gap: 7, padding: '5px 12px 5px 5px',
+          borderRadius: 99, background: 'var(--bg-card)', boxShadow: 'inset 0 0 0 1px var(--border)' }}>
+          <span aria-hidden="true" style={{ width: 24, height: 24, borderRadius: '50%', display: 'grid', placeItems: 'center',
+            background: `hsl(${hueOf(uid)} 45% 42%)`, color: 'var(--bg-base)', fontSize: '.64rem', fontWeight: 800 }}>
+            {(p.pseudo || '?').slice(0, 1).toUpperCase()}
+          </span>
+          <span style={{ fontSize: '.76rem', fontWeight: 700, color: 'var(--text-primary)' }}>{p.pseudo}</span>
+          {uid === hostUid && <Crown size={12} color="var(--warning)" aria-label={t('groups.sessionHost')} />}
+          <span style={{ fontSize: '.66rem', color: 'var(--text-muted)', fontVariantNumeric: 'tabular-nums' }}>
+            {t('groups.sessionFocusMin', { count: Math.floor((p.focusMs || 0) / 60000) })}
+          </span>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -273,8 +323,9 @@ export function GroupSessionBar({
     <motion.div
       initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }}
       style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap',
-        padding: '12px 14px', borderBottom: `1px solid ${color}55`, borderLeft: `4px solid ${color}`,
-        background: `linear-gradient(90deg, ${color}1f, var(--bg-modal) 60%)` }}>
+        margin: '10px 12px 0', padding: '12px 14px', borderRadius: 18,
+        boxShadow: `inset 0 0 0 1px ${tint(color, 30)}`,
+        background: `linear-gradient(100deg, ${tint(color, 14)}, ${tint(color, 4)} 70%), var(--bg-card)` }}>
 
       {/* Dial + remaining time */}
       <div style={{ position: 'relative', flexShrink: 0 }}>
@@ -296,11 +347,13 @@ export function GroupSessionBar({
               style={{ width: 8, height: 8, borderRadius: '50%', background: color, flexShrink: 0,
                 boxShadow: `0 0 8px ${color}` }} />
           )}
-          <span style={{ fontSize: '.86rem', fontWeight: 800, color: 'var(--text-primary)' }}>
+          {/* Grows from zero, so on a narrow screen the title wraps beside the
+              live dot instead of leaving the dot alone on its line. */}
+          <span style={{ flex: '1 1 0', minWidth: 110, fontSize: '.86rem', fontWeight: 800, color: 'var(--text-primary)' }}>
             {session.title || t('groups.sessionLive')}
           </span>
           <span style={{ fontSize: '.6rem', fontWeight: 800, padding: '2px 7px', borderRadius: 20,
-            background: 'var(--accent-subtle)', color }}>
+            background: tint(color, 16), color }}>
             {paused ? t('groups.sessionPausedBy') : phaseLabel(phase, t)}
           </span>
         </div>
@@ -510,7 +563,7 @@ export function SessionFullscreen({
         )}
       </Ring>
 
-      <ParticipantRow participants={participants} max={10} />
+      <ParticipantList participants={participants} hostUid={session.hostUid} />
 
       <div style={{ fontSize: '.7rem', color: 'var(--text-muted)' }}>
         {t('groups.sessionMyTime', { duration: fmtLeft(myFocusMs) })}

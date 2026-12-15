@@ -15,7 +15,10 @@
  * Another page may ask for the contact form (lib/aboutIntent.js): the page
  * then opens scrolled to it, on the "bug" category.
  *
- * Props: { user }
+ * Under the hero, "Blokly right now" (components/PresenceCard) shows who is
+ * studying live; it moved here from the former Stats page.
+ *
+ * Props: { user, onOpenConv(friend) — opens a private conversation from a profile }
  */
 
 import { useState, useEffect, useRef } from 'react';
@@ -32,6 +35,7 @@ import {
 } from 'lucide-react';
 import { useTranslation } from '../i18n';
 import { GuidedTour, useGuidedTour, TourButton } from '../components/GuidedTour';
+import PresenceCard from '../components/PresenceCard';
 import { reportSaveError, notify } from '../lib/notify';
 import { PAGE_MAX_W } from '../components/ui/scale';
 import { takeAboutContact } from '../lib/aboutIntent';
@@ -152,7 +156,7 @@ function ReviewCard({ review }) {
 
 const ADMIN_UID = 'VgHygV4pt5Qq7hL6yYQfXA0yql02';
 
-export default function PageWhoarewe({ user }) {
+export default function PageWhoarewe({ user, onOpenConv }) {
   const { t, formatDate } = useTranslation();
   const tour = useGuidedTour('whoarewe');
   const isAdmin = user?.uid === ADMIN_UID;
@@ -312,6 +316,9 @@ export default function PageWhoarewe({ user }) {
         </div>
 
       </motion.div>
+
+      {/* ── Who is studying right now ── */}
+      {user && <PresenceCard user={user} onOpenConv={onOpenConv} />}
 
       {/* ── Admin panel (admin only) ── */}
       {isAdmin && (() => {

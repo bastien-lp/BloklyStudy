@@ -34,8 +34,13 @@ export function notify(key, tone = 'info', extra) {
   subscriber?.({ key, tone, ...extra });
 }
 
-/** Being offline needs different wording: the fix is not "retry", it's "wait". */
-function defaultFailureKey() {
+/**
+ * Being offline needs different wording: the fix is not "retry", it's "wait".
+ * A refusal by the security rules neither: the connection is fine, and trying
+ * again would be refused again.
+ */
+function defaultFailureKey(error) {
+  if (/permission[-_]denied/i.test(error?.code || error?.message || '')) return 'system.saveRefused';
   return navigator.onLine === false ? 'system.saveFailedOffline' : 'system.saveFailed';
 }
 
@@ -50,7 +55,7 @@ export function reportError(error, context, messageKey) {
   // A guest session reached something that needs an account (firebase/guest.js).
   if (error?.code === 'guest/no-account') { notify('guest.needAccount', 'info'); return; }
   console.error(context ? `[${context}]` : '[error]', error);
-  notify(messageKey || defaultFailureKey(), 'error');
+  notify(messageKey || defaultFailureKey(error), 'error');
 }
 
 /**

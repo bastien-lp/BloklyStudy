@@ -89,16 +89,19 @@ function DocTile({ user, doc, onClick, footer, dimmed = false }) {
 const grid = { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(128px, 1fr))', gap: 10, overflowY: 'auto', padding: 2 };
 
 // ── Chat bubble ──────────────────────────────────────────────────────────────
-export function DocBubble({ user, msg, onOpen }) {
+/** A shared document in the conversation. `bare` leaves out the heading line (inside a chat card). */
+export function DocBubble({ user, msg, onOpen, bare = false }) {
   const { t, formatNumber } = useTranslation();
   const d = msg.doc || {};
   const { icon: KindIcon, tint } = visualFor(d.kind);
   return (
     <button onClick={() => onOpen?.(msg)} disabled={!onOpen} aria-label={t('docs.openNamed', { name: d.name })}
       style={{ all: 'unset', cursor: onOpen ? 'pointer' : 'default', display: 'flex', flexDirection: 'column', gap: 8, width: 220, maxWidth: '100%' }}>
-      <div style={{ fontSize: '.66rem', fontWeight: 700, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 5 }}>
-        <FolderOpen size={12} aria-hidden="true" />{t('docs.bubbleShared')}
-      </div>
+      {!bare && (
+        <div style={{ fontSize: '.66rem', fontWeight: 700, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 5 }}>
+          <FolderOpen size={12} aria-hidden="true" />{t('docs.bubbleShared')}
+        </div>
+      )}
       {user && d.id && <DocCover user={user} doc={d} height={96} />}
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
         <KindIcon size={15} color={tint} aria-hidden="true" style={{ flexShrink: 0 }} />

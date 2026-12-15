@@ -1,0 +1,82 @@
+/* BadgesShelf — medals laid on the page, no frame around each of them. */
+.shelf { display: flex; flex-direction: column; gap: 22px; }
+
+.head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; color: var(--text-secondary); font-size: .85rem; }
+.head > strong { font-size: 2rem; font-weight: 900; line-height: 1; color: var(--text-primary); }
+.tiers { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0 0 0 auto; padding: 0; list-style: none; font-size: .76rem; }
+.tiers li { display: inline-flex; align-items: center; gap: 6px; }
+.tiers b { color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.tiers i { width: 10px; height: 10px; border-radius: 50%; }
+.tiers i[data-legend] { box-shadow: 0 0 0 1.5px var(--bg-base), 0 0 0 3px #DBA32F; margin: 0 3px; }
+
+.title { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; font-size: .95rem; font-weight: 800; color: var(--text-primary); }
+.title i { width: 9px; height: 9px; border-radius: 3px; background: var(--c); transform: rotate(45deg); }
+.title small { font-size: .74rem; font-weight: 700; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+
+.closest { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px 22px; margin: 0; padding: 0; list-style: none; }
+.closest button {
+  display: flex; align-items: center; gap: 12px; width: 100%; padding: 6px 4px;
+  border: none; border-radius: 16px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+.closest button:hover { background: var(--bg-card-hover); }
+.closeText { display: flex; flex-direction: column; gap: 5px; flex: 1; min-width: 0; }
+.closeText strong { font-size: .84rem; font-weight: 750; line-height: 1.2; }
+.closeText small { font-size: .7rem; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.track { height: 6px; border-radius: 6px; overflow: hidden; background: var(--border); }
+.track i { display: block; height: 100%; border-radius: 6px; background: var(--c); }
+
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap: 16px 6px; }
+.medal {
+  display: flex; flex-direction: column; align-items: center; gap: 7px; padding: 6px 2px;
+  border: none; border-radius: 16px; background: none; color: var(--text-muted); font: inherit; cursor: pointer;
+  transition: transform .18s ease;
+}
+.medal:hover { transform: translateY(-3px); }
+.medal[data-won] { color: var(--text-primary); }
+.name { font-size: .7rem; line-height: 1.25; text-align: center; overflow-wrap: anywhere; }
+.medal[data-won] .name { font-weight: 700; }
+
+.proof { display: flex; align-items: flex-start; gap: 8px; margin: 0; font-size: .74rem; line-height: 1.5; color: var(--text-muted); }
+.proof svg { flex-shrink: 0; margin-top: 1px; color: var(--accent); }
+
+.toggle {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; align-self: center; padding: 11px 22px;
+  border: none; border-radius: 999px; background: var(--accent-subtle); color: var(--text-primary);
+  font: inherit; font-size: .82rem; font-weight: 700; cursor: pointer;
+}
+.toggle svg { transition: transform .2s ease; }
+.toggle svg[data-open] { transform: rotate(180deg); }
+
+.medal:focus-visible, .toggle:focus-visible, .closest button:focus-visible, .close:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ── The sheet of one badge ── */
+.backdrop { position: fixed; inset: 0; z-index: 4200; display: grid; place-items: center; padding: 16px; background: rgba(0, 0, 0, .55); backdrop-filter: blur(5px); }
+.sheet {
+  position: relative; display: flex; flex-direction: column; align-items: center; gap: 8px; width: 100%; max-width: 340px;
+  box-sizing: border-box; padding: 34px 26px 28px; border-radius: 28px; text-align: center; color: var(--text-primary);
+  background: radial-gradient(90% 60% at 50% 0, color-mix(in srgb, var(--c) 20%, transparent), transparent 75%), var(--bg-modal);
+  box-shadow: 0 30px 70px -24px rgba(0, 0, 0, .6);
+}
+.sheet h3 { margin: 0; font-size: 1.3rem; font-weight: 850; line-height: 1.2; }
+.sheet p { margin: 0; font-size: .88rem; line-height: 1.55; color: var(--text-secondary); }
+.tier { display: inline-flex; align-items: center; gap: 7px; margin-top: 8px; font-size: .74rem; font-weight: 700; color: var(--text-muted); }
+.tier i { width: 10px; height: 10px; border-radius: 50%; }
+.bar { display: flex; flex-direction: column; gap: 6px; width: 100%; margin-top: 10px; font-size: .8rem; font-variant-numeric: tabular-nums; }
+.bar > span { height: 9px; border-radius: 9px; overflow: hidden; background: var(--border); }
+.bar i { display: block; height: 100%; border-radius: 9px; background: var(--c); }
+.done { display: inline-flex; align-items: center; gap: 6px; margin-top: 8px; font-size: .84rem; font-weight: 800; color: var(--c); }
+.xp { margin-top: 4px; font-size: .9rem; font-weight: 800; color: var(--xp-color); }
+.close {
+  position: absolute; top: 14px; right: 14px; display: grid; place-items: center; width: 36px; height: 36px;
+  border: none; border-radius: 50%; background: transparent; color: var(--text-muted); cursor: pointer;
+}
+.close:hover { background: var(--bg-card-hover); color: var(--text-primary); }
+
+@media (max-width: 560px) {
+  .tiers { margin-left: 0; width: 100%; padding-top: 8px; }
+  .grid { grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .medal, .toggle svg { transition: none; }
+  .medal:hover { transform: none; }
+}

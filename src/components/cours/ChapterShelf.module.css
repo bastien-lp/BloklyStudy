@@ -1,0 +1,179 @@
+/* ChapterShelf — the chapters standing in a bookcase (see the .jsx header).
+   Every notebook has the same size (--bw × --bh), so the rows have a fixed
+   pitch and the shelves are painted on the list's background, wall to wall:
+   a plank (a lit top, a front edge) under each row, with its shadow. The
+   wood is mixed with the window colour (--bg-modal), opaque on every theme. */
+
+.root { display: flex; flex-direction: column; gap: 12px; }
+.lead { margin: 0; font-size: .74rem; font-weight: 600; color: var(--text-muted); }
+
+/* ── "Add a chapter" ───────────────────────────────────────────────────── */
+
+.bar { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 10px 14px; }
+.addBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 14px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--bg-base);
+  font: inherit;
+  font-size: .78rem;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 6px 14px -8px var(--accent-glow);
+  transition: transform .15s, box-shadow .15s;
+}
+.addBtn:hover { transform: translateY(-1px); box-shadow: 0 10px 18px -8px var(--accent-glow); }
+.addBtn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ── The bookcase ─────────────────────────────────────────────────────────── */
+
+.case {
+  --bw: 150px;                 /* a notebook */
+  --bh: 200px;
+  --gap: 24px;                 /* between two notebooks */
+  --air: 54px;                 /* between a plank and the row above it */
+  --side: 22px;
+  --wall: color-mix(in srgb, #9A6A3F 8%, var(--bg-modal));
+  --plank-top: color-mix(in srgb, #C4925E 62%, var(--bg-modal));
+  --plank-front: color-mix(in srgb, #8E5F36 78%, var(--bg-modal));
+  position: relative;
+  padding: 30px var(--side) 0;
+  border-radius: 22px;
+  background:
+    linear-gradient(90deg, rgba(0, 0, 0, .06), transparent var(--side), transparent calc(100% - var(--side)), rgba(0, 0, 0, .06)),
+    linear-gradient(180deg, rgba(0, 0, 0, .05), transparent 46px),
+    var(--wall);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, #9A6A3F 14%, transparent);
+}
+
+.shelf {
+  margin: 0 calc(var(--side) * -1);
+  padding: 0 var(--side) 36px;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, var(--bw));
+  grid-auto-rows: var(--bh);
+  column-gap: var(--gap);
+  row-gap: var(--air);
+  /* One plank per row, painted every (book + air): its lit top, its front
+     edge, then its shadow on the wall. */
+  background-image: linear-gradient(180deg,
+    transparent 0 var(--bh),
+    color-mix(in srgb, #fff 30%, var(--plank-top)) var(--bh) calc(var(--bh) + 1px),
+    var(--plank-top) calc(var(--bh) + 1px) calc(var(--bh) + 8px),
+    var(--plank-front) calc(var(--bh) + 8px) calc(var(--bh) + 21px),
+    rgba(0, 0, 0, .16) calc(var(--bh) + 21px),
+    transparent calc(var(--bh) + 34px));
+  background-size: 100% calc(var(--bh) + var(--air));
+  background-repeat: repeat-y;
+}
+
+.slot { position: relative; min-width: 0; }
+
+.book, .placeholder, .add {
+  position: absolute;
+  inset: 0;
+  display: block;
+}
+.book {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  border-radius: 5px 13px 13px 5px;
+}
+/* The notebook rises from the plank; its contact shadow stays down. */
+.book::after {
+  content: '';
+  position: absolute;
+  left: 6%;
+  right: 4%;
+  bottom: -3px;
+  height: 8px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, .28);
+  filter: blur(4px);
+  z-index: -1;
+  transition: opacity .25s ease, transform .25s ease;
+}
+.book > span { transition: transform .28s cubic-bezier(.2, .8, .25, 1); }
+.book:hover > span { transform: translateY(-8px) rotate(-1.2deg); }
+.book:hover::after { opacity: .55; transform: scaleX(.86); }
+.book:active > span { transform: translateY(-4px); }
+.book:focus-visible { outline: 3px solid var(--accent); outline-offset: 4px; }
+.book[data-over] { outline: 3px dashed var(--accent); outline-offset: 5px; }
+
+.placeholder {
+  border-radius: 5px 13px 13px 5px;
+  background: color-mix(in srgb, var(--text-primary) 5%, transparent);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--text-primary) 8%, transparent);
+}
+
+/* What the chapter holds, on its label. */
+.info {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 8px;
+  margin-top: 4px;
+  font-size: .62rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+.info > span { display: inline-flex; align-items: center; gap: 2px; }
+.info > span[data-tone='due'] {
+  padding: 0 5px;
+  border-radius: 99px;
+  background: var(--accent);
+  color: var(--bg-base);
+}
+
+/* "New chapter": an empty place on the shelf, the outline of a notebook. */
+.add {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 10px;
+  border: 2px dashed color-mix(in srgb, #9A6A3F 30%, var(--border-strong));
+  border-radius: 5px 13px 13px 5px;
+  background: color-mix(in srgb, var(--bg-card) 55%, transparent);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: .78rem;
+  font-weight: 800;
+  text-align: center;
+  cursor: pointer;
+  transition: border-color .15s, color .15s, background .15s;
+}
+.add > span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: var(--accent-subtle);
+  color: var(--accent);
+}
+.add:hover { border-color: var(--accent); color: var(--accent); background: var(--bg-card); }
+.add:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+
+
+/* Phone: two notebooks a row. */
+@media (max-width: 599px) {
+  .case { --bw: 132px; --bh: 176px; --gap: 16px; --air: 46px; --side: 14px; padding-top: 22px; border-radius: 18px; }
+  .shelf { justify-content: space-evenly; }
+  .addBtn { padding: 6px 12px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .book > span, .book:hover > span, .book:active > span { transition: none; transform: none; }
+  .book::after { transition: none; }
+  .addBtn, .addBtn:hover { transition: none; transform: none; }
+}

@@ -16,6 +16,9 @@
  * The month shown is driven by the planner's toolbar (`monthOff`, months from
  * the current one): the view has no navigation of its own, so the week and
  * month views share one set of arrows and one "Today" button.
+ *
+ * `dayMarker(day)` (optional) draws a small marker in a day's header, beside
+ * its number: the planner uses it for the spaced reviews due that day.
  */
 
 import { useState, useMemo } from 'react';
@@ -67,7 +70,7 @@ function Entry({ color, time, label, done, dashed, title }) {
   );
 }
 
-export default function MonthView({ blocks, subjects, monthOff = 0, onAddBlock, onToggleBlock, onDeleteBlock, externalEvents = [], calendarColorOf = () => DEFAULT_CALENDAR_COLOR }) {
+export default function MonthView({ blocks, subjects, monthOff = 0, onAddBlock, onToggleBlock, onDeleteBlock, externalEvents = [], calendarColorOf = () => DEFAULT_CALENDAR_COLOR, dayMarker = null }) {
   const { t, lang, formatDate } = useTranslation();
   const [selectedDay, setSelectedDay] = useState(null);
 
@@ -218,7 +221,7 @@ export default function MonthView({ blocks, subjects, monthOff = 0, onAddBlock, 
                       transition:'background .15s' }}>
 
                     {/* Numéro du jour */}
-                    <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', marginBottom:4 }}>
+                    <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', flexWrap:'wrap', gap:2, marginBottom:4 }}>
                       <span style={{ fontSize:'.78rem', fontWeight: isToday?800:600,
                         color: isToday?'var(--accent)' : isMonth?'var(--text-primary)':'var(--text-muted)',
                         width:22, height:22, borderRadius:'50%',
@@ -226,6 +229,7 @@ export default function MonthView({ blocks, subjects, monthOff = 0, onAddBlock, 
                         display:'flex', alignItems:'center', justifyContent:'center' }}>
                         {day.getDate()}
                       </span>
+                      {dayMarker?.(day)}
                       {dayExams.length>0 && (
                         <span title={dayExams.map(e=>e.name).join(', ')} aria-label={dayExams.map(e=>e.name).join(', ')}
                           style={{ display:'inline-flex', alignItems:'center', gap:3, background:'rgba(231,76,60,.18)',

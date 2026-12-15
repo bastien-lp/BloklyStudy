@@ -1,184 +1,107 @@
 /**
  * BadgeIcon — the drawing of a badge: one line icon inside a tinted medallion.
  * --------------------------------------------------------------------------
- * Presentation only. The badge list itself (ids, XP, the legacy `ico` emoji)
- * stays in src/data/badges.js and is never changed here: game balance and the
- * ids matched against `earnedBadges` are untouched.
+ * Presentation only: the badges themselves are in src/data/badges.js, what
+ * unlocks them in src/lib/badgeRules.js.
  *
- * Each badge id maps to a lucide icon, and each family of badges (planning,
- * focus, streaks…) shares one colour, so a wall of badges reads by family at a
- * glance instead of as a heap of unrelated emojis. A badge this table does not
- * know yet (or a generic one with no id) is drawn as a plain award medal, so
- * adding a badge never shows a blank — remember to give it its own icon here.
+ * Two things are read at a glance: the colour of the medallion is its FAMILY
+ * (focus, planning, reviews…), its rim is its TIER (bronze, silver, gold, and
+ * a double golden rim for the legendary ones). A badge this table does not
+ * know is drawn as a plain award medal, never a blank: remember to give a new
+ * badge its own icon here.
  *
  * Props:
- *   id      badge id (from BADGES)
- *   size    medallion diameter in px (default 40)
- *   locked  true → a muted padlock instead of the badge
+ *   id        badge id (from BADGES)
+ *   size      medallion diameter in px (default 40)
+ *   locked    true → the same drawing, greyed: one can see what is to be won
+ *   progress  0..1, locked only: how far it is, drawn around the medallion
  */
 
 import {
-  Hand, Target, CalendarDays, Folders, CalendarRange, CalendarCheck, ClipboardList, Printer, Swords,
-  Trophy, Blocks, Building2, Backpack, Timer, Ghost, AlarmClock, Clock10, BookOpenText, Hourglass,
-  CalendarClock, Medal, Footprints, Shield, Award, Flame, FlameKindling, MoonStar, Bird, Moon, Sun,
-  Sprout, Leaf, TreeDeciduous, Palette, Magnet, Zap, Gem, Snowflake, MountainSnow, Library, Sparkles,
-  GraduationCap, BookOpenCheck, Star, BookCheck, Landmark, Layers, GalleryVerticalEnd, Archive,
-  Languages, Puzzle, KeyRound, Repeat, Brain, BrainCircuit, BrainCog, NotebookPen, Notebook,
-  ScrollText, Feather, SquareCheck, ListChecks, Pin, PenLine, Gamepad2, Waves, Bot, Squirrel, Dog,
-  PawPrint, TreePine, Cpu, Eye, Users, MessagesSquare, ChartColumn, ChartLine, Mail, HeartHandshake,
-  Heart, Megaphone, HandHeart, Crown, Sparkle, Rocket, Lock,
+  AlarmClock, AlarmClockCheck, Album, Anchor, Archive, Armchair, Award, Axe, Backpack, Bird, Blocks, BookCheck, BookHeart,
+  BookOpenCheck, Brain, BrainCircuit, BrainCog, Building2, CalendarCheck, CalendarCheck2, CalendarDays, CalendarHeart,
+  CalendarRange, Castle, CircleCheckBig, CircleGauge, ClipboardCheck, Clock8, Compass, Crown, Dumbbell, Flame,
+  FlameKindling, Flower2, Gem, GraduationCap, Hand, HandHeart, HeartHandshake, Hourglass, KeyRound, Landmark, Languages,
+  Layers, Leaf, Library, ListChecks, Medal, Megaphone, Moon, Mountain, MountainSnow, PawPrint, Puzzle, Repeat, Rocket,
+  Scale, Shapes, Shield, ShieldCheck, Snowflake, Sofa, Sparkles, Sprout, Squirrel, Star, Sun, Sunrise, Swords, Target, Timer,
+  TimerReset, TreeDeciduous, Trees, Trophy, UserPlus, Users, UsersRound, Waves, Zap, GalleryVerticalEnd, Bot, Dog,
 } from 'lucide-react';
+import { badgeById } from '../data/badges';
+import { FAMILY_COLOR, TIER_COLOR } from './badgeColors';
 
-/** One colour per family, taken from the app's forest palette. */
-const FAMILY_COLOR = {
-  planning: '#C0622B', // russet
-  focus: '#2E8B57',    // forest green
-  streak: '#D9822B',   // ember
-  progress: '#B8892E', // amber
-  cards: '#3F7FA6',    // lake blue
-  memory: '#7A5BA6',   // plum
-  journal: '#8C6440',  // bark
-  social: '#C2577A',   // wild rose
-  level: '#4E8F86',    // moss teal
-  xp: '#B07E28',       // gold
-};
-
-/** id → [icon, family]. Kept in the same order as src/data/badges.js. */
+/** id → icon, in the order of src/data/badges.js. */
 const BADGE_ART = {
-  welcome: [Hand, 'planning'],
+  pomodoro: Timer, focus_10h: Sprout, '120min': Hourglass, weekend: CalendarHeart, night_owl: Moon, early_bird: Sunrise,
+  focus_25h: Leaf, focus_50h: TreeDeciduous, five_sessions: AlarmClock, pomodoro_4day: TimerReset, sans_faille: Shield,
+  matinal: Sun, all_rounder: Shapes, focus_240day: Dumbbell, week_10h: CalendarRange, subject_10h: Compass,
+  marathonien: Medal, focus_360day: Mountain, week_20h: CircleGauge, pomodoro_50m: FlameKindling, subject_30h: Anchor,
+  balanced_5: Scale, centurion: Award, focus_250: Trees, focus_500: Trophy,
 
-  first_bloc: [Target, 'planning'],
-  three_subjects: [CalendarDays, 'planning'],
-  six_subjects: [Folders, 'planning'],
-  planif_pro: [CalendarRange, 'planning'],
-  planif_master: [CalendarCheck, 'planning'],
-  template_creator: [ClipboardList, 'planning'],
-  exporter: [Printer, 'planning'],
-  challenge_week: [Swords, 'planning'],
-  all_done: [Trophy, 'planning'],
-  blocks_done_25: [Blocks, 'planning'],
-  blocks_done_100: [Building2, 'planning'],
-  subjects_10: [Backpack, 'planning'],
+  streak3: Flame, streak7: Zap, streak14: Flame, streak21: CalendarDays, regular_20: CalendarCheck, diamant: Gem,
+  steady_hour: Clock8, streak60: Snowflake, streak100: MountainSnow,
 
-  pomodoro: [Timer, 'focus'],
-  no_ghost: [Ghost, 'focus'],
-  five_sessions: [AlarmClock, 'focus'],
-  ten_sessions: [Clock10, 'focus'],
-  speed_reader: [BookOpenText, 'focus'],
-  '120min': [Hourglass, 'focus'],
-  focus_240day: [CalendarClock, 'focus'],
-  marathonien: [Medal, 'focus'],
-  ultra_marathon: [Footprints, 'focus'],
-  sans_faille: [Shield, 'focus'],
-  centurion: [Award, 'focus'],
-  focus_250: [Flame, 'focus'],
-  focus_500: [FlameKindling, 'focus'],
-  night_owl: [MoonStar, 'focus'],
-  early_bird: [Bird, 'focus'],
-  nuit_blanche: [Moon, 'focus'],
-  matinal: [Sun, 'focus'],
-  focus_10h: [Sprout, 'focus'],
-  focus_25h: [Leaf, 'focus'],
-  focus_50h: [TreeDeciduous, 'focus'],
-  all_rounder: [Palette, 'focus'],
+  first_bloc: Target, blocks_done_25: Blocks, day_kept: ClipboardCheck, on_time: AlarmClockCheck, todo_planned: ListChecks,
+  blocks_kept_60: Building2, on_time_20: ShieldCheck, challenge_week: Swords, perfect_fortnight: CalendarCheck2,
 
-  streak3: [Flame, 'streak'],
-  iron_regular: [Magnet, 'streak'],
-  streak7: [Zap, 'streak'],
-  streak14: [Gem, 'streak'],
-  streak21: [Leaf, 'streak'],
-  en_feu: [FlameKindling, 'streak'],
-  diamant: [Gem, 'streak'],
-  streak60: [Snowflake, 'streak'],
-  streak100: [MountainSnow, 'streak'],
+  chapter_first: BookCheck, chapters_done_10: Library, synth100: CircleCheckBig, gold_chapter: Star, pret: GraduationCap,
+  conf_stars_10: Sparkles, chapters_done_50: Landmark, synth_totale: BookOpenCheck,
 
-  synth100: [Library, 'progress'],
-  perfectionniste: [Sparkles, 'progress'],
-  pret: [GraduationCap, 'progress'],
-  synth_totale: [BookOpenCheck, 'progress'],
-  conf4: [Star, 'progress'],
-  confiant: [Star, 'progress'],
-  chapters_done_10: [BookCheck, 'progress'],
-  chapters_done_50: [Landmark, 'progress'],
-  conf_stars_10: [Sparkles, 'progress'],
+  exam_early: Rocket, exam_ready: GraduationCap, exam_sprint: Swords, exam_all_ready: Trophy,
 
-  ten_cards: [Layers, 'cards'],
-  encyclopedie: [Library, 'cards'],
-  cards_100: [GalleryVerticalEnd, 'cards'],
-  cards_250: [Archive, 'cards'],
-  maitre_cartes: [Layers, 'cards'],
-  polyglotte: [Languages, 'cards'],
-  mastered_50: [Puzzle, 'cards'],
-  mastered_200: [KeyRound, 'cards'],
+  ten_cards: Layers, cards_100: GalleryVerticalEnd, polyglotte: Languages, mastered_50: Puzzle, deck_perfect: BookHeart,
+  qcm_30: ListChecks, cards_250: Album, cards_500: Archive, mastered_200: KeyRound, deck_perfect_5: Sparkles,
+  qcm_150: Target, mastered_500: Crown,
 
-  first_sr: [Repeat, 'memory'],
-  memoriste: [Brain, 'memory'],
-  sr_50: [BrainCircuit, 'memory'],
-  sr_100: [BrainCog, 'memory'],
+  first_sr: Repeat, memoriste: Brain, sr_50: BrainCircuit, sr_master_5: BookCheck, sr_clear: CircleCheckBig,
+  sr_100: BrainCog, sr_master_25: Landmark, sr_300: Crown,
 
-  journal_first: [NotebookPen, 'journal'],
-  journal_10: [Notebook, 'journal'],
-  journal_30: [ScrollText, 'journal'],
-  journal_50: [Feather, 'journal'],
+  quests_3: Backpack, pet_first: PawPrint, harvester: Axe, house_rooms_4: Sofa, house_garden_15: Flower2,
+  house_tower: Castle, house_collector_100: Armchair, pet_all: Dog,
 
-  todo_first: [SquareCheck, 'journal'],
-  todo_zero: [ListChecks, 'journal'],
+  together_5h: Users, grove_goal: Trees, podium_day: Medal, referral_1: UserPlus, together_20h: UsersRound,
+  podium_week: Trophy, ambassadeur: Megaphone, podium_week_win: Crown,
 
-  first_exam: [CalendarDays, 'progress'],
-  exam_ready: [GraduationCap, 'progress'],
-  exam_sprint: [Swords, 'progress'],
-  exams_3: [Pin, 'progress'],
-  grades_10: [PenLine, 'progress'],
+  level5: Bird, level10: Waves, level18: Bot, level25: Squirrel, level40: Dog, level70: PawPrint,
 
-  level5: [Gamepad2, 'level'],
-  level10: [Waves, 'level'],
-  level18: [Bot, 'level'],
-  level25: [Squirrel, 'level'],
-  level40: [Dog, 'level'],
-  level70: [PawPrint, 'level'],
-  theme_foret: [TreePine, 'level'],
-  theme_cyber: [Cpu, 'level'],
-  theme_abyssal: [Eye, 'level'],
-
-  groupe_actif: [Users, 'social'],
-  group_legend: [MessagesSquare, 'social'],
-  sondeur: [ChartColumn, 'social'],
-  pollster_pro: [ChartLine, 'social'],
-  first_dm: [Mail, 'social'],
-  social_butterfly: [HeartHandshake, 'social'],
-  blokly_fan: [Heart, 'social'],
-  ambassadeur: [Megaphone, 'social'],
-
-  soutien: [HandHeart, 'social'],
-  grand_mecene: [Crown, 'social'],
-
-  xp_1000: [Zap, 'xp'],
-  xp_5000: [Sparkle, 'xp'],
-  xp_10000: [Star, 'xp'],
-  xp_25000: [Rocket, 'xp'],
-  xp_50000: [Trophy, 'xp'],
-  xp_100000: [Crown, 'xp'],
+  welcome: Hand, soutien: HandHeart, grand_mecene: HeartHandshake,
 };
 
-/** The family colour of a badge. */
-function badgeColor(id) {
-  return FAMILY_COLOR[BADGE_ART[id]?.[1]] || 'var(--accent)';
+/** The rim: one ring in the colour of the tier, a second one when legendary. */
+function rim(tier, size) {
+  const w = Math.max(1.5, size / 22);
+  const metal = TIER_COLOR[tier] || 'var(--border-strong)';
+  return tier === 'legend'
+    ? `inset 0 0 0 ${w}px ${metal}, inset 0 0 0 ${w * 2}px var(--bg-modal), inset 0 0 0 ${w * 2.7}px ${metal}`
+    : `inset 0 0 0 ${w}px ${metal}`;
 }
 
-export default function BadgeIcon({ id, size = 40, locked = false }) {
-  const art = BADGE_ART[id];
-  const color = locked ? 'var(--text-muted)' : badgeColor(id);
-  const Icon = locked ? Lock : (art?.[0] || Award);
-
-  return (
+export default function BadgeIcon({ id, size = 40, locked = false, progress = 0 }) {
+  const badge = badgeById(id);
+  const color = FAMILY_COLOR[badge?.family] || 'var(--accent)';
+  const Icon = BADGE_ART[id] || Award;
+  const medal = (
     <span aria-hidden="true" style={{
       width: size, height: size, borderRadius: '50%', flexShrink: 0,
       display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-      color,
-      background: locked ? 'var(--bg-card-hover)' : `color-mix(in srgb, ${color} 15%, transparent)`,
-      boxShadow: locked ? 'none' : `inset 0 0 0 1.5px color-mix(in srgb, ${color} 35%, transparent)`,
+      color: locked ? 'var(--text-muted)' : color,
+      background: locked ? 'var(--bg-card-hover)' : `color-mix(in srgb, ${color} 17%, transparent)`,
+      boxShadow: locked ? 'none' : rim(badge?.tier, size),
     }}>
-      <Icon size={Math.round(size * 0.5)} strokeWidth={size >= 56 ? 1.8 : 2.1} />
+      <Icon size={Math.round(size * 0.48)} strokeWidth={size >= 56 ? 1.8 : 2.1} style={{ opacity: locked ? .6 : 1 }} />
+    </span>
+  );
+  if (!locked || !(progress > 0)) return medal;
+
+  // The progress, drawn over the rim the badge will have.
+  const stroke = Math.max(2, size / 18);
+  const r = (size - stroke) / 2;
+  return (
+    <span aria-hidden="true" style={{ position: 'relative', display: 'inline-flex', flexShrink: 0 }}>
+      {medal}
+      <svg width={size} height={size} style={{ position: 'absolute', inset: 0, transform: 'rotate(-90deg)' }}>
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={color} strokeWidth={stroke} strokeLinecap="round"
+          pathLength="100" strokeDasharray={`${Math.min(99, progress * 100)} 100`} />
+      </svg>
     </span>
   );
 }

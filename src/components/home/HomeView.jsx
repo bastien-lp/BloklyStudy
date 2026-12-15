@@ -121,6 +121,7 @@ export default function HomeView({
   house, coins = 0, purchasedCounts = {}, bamboo, bambooView, rules, subjects, species, harvester, tints,
   cutFx, cutting, harvest = null, note, refund = null, lookRefund = 0,
   onSaveHouse, onCut, onGoShop, onDismissNote, onDismissRefund, onDismissLookRefund, onHarvestStrike, onHarvestDone,
+  gift = null, // what waits in front of the house (HouseGift), seen from outside only
 }) {
   const { t, formatNumber } = useTranslation();
   const [view, setView] = useState({ type: 'home' });
@@ -588,6 +589,8 @@ export default function HomeView({
           </span>
         </div>
       )}
+
+      {current.type === 'home' && !dock && gift}
 
       {/* keyboard and screen readers: every room and the garden, as buttons */}
       {current.type === 'home' && (

@@ -27,6 +27,20 @@
  * the accounts that have notebooks (lib/notebookLinks): the notebooks tab,
  * filtered on the block's subject — and its chapter when it covers just one.
  *
+ * Spaced reviews (lib/reviewDays): a day that has reviews due shows one
+ * discreet marker in its header — week, mobile day and month views — with the
+ * count; tapping it lists them, with a link to the Rév. J page. Nothing is
+ * added to the grid and nothing is scheduled.
+ *
+ * The to-do list hangs above the planning on a cord (components/TodoCord):
+ * pulled or clicked, it comes down over the page. The cord shows the number of
+ * open tasks, read from the same `main` document. Gated by the "todo" flag.
+ *
+ * Under the planning, the exam timeline (components/ExamTimeline): the dated
+ * exams on a line, with the spaced reviews of the same days kept discreet (a
+ * dot per day, a marker per week), the subjects without a date named below
+ * it. Gated by the "exams" flag.
+ *
  * Props: { user, onNavigate(tab), onManageSubjects() }
  */
 
@@ -40,6 +54,7 @@ import {
   Plus, Pencil, BookOpen, Target, CheckSquare, Square, ArrowDown, Trash2,
   ClipboardList, Save, Printer, GraduationCap, Check, RotateCcw, Undo2, Redo2, Wand2,
   CalendarPlus, Gauge, ChevronLeft, ChevronRight, MoreHorizontal, Clock, X, NotebookPen, BookPlus,
+  CalendarRange,
 } from 'lucide-react';
 import { canUseNotebooks, setNotebooksIntent } from '../lib/notebookLinks';
 import { Button } from '../components/ui';
@@ -51,7 +66,13 @@ import { shortDayName, fullDayName } from '../lib/dayNames';
 import { pendingAutoBlocks } from '../lib/autoPlan';
 import { weekDateStrings } from '../lib/weeklyRecap';
 import AutoPlanModal from '../components/AutoPlanModal';
+import ReviewDayMarker from '../components/ReviewDayMarker';
+import ExamTimeline from '../components/ExamTimeline';
+import TodoCord from '../components/TodoCord';
+import { pendingReviews, reviewsByDay } from '../lib/reviewDays';
+import { dayKey } from '../lib/dayKeys';
 import { useFeature } from '../lib/appConfig';
+import { useMediaQuery } from '../lib/useMediaQuery';
 import { reportSaveError } from '../lib/notify';
 import { CalendarsModal, CalendarPromo, ExternalEventBlock, AllDayEventChips } from '../components/ExternalCalendars';
 import {
@@ -61,6 +82,7 @@ import {
 // ── Constants ──
 const PX_H     = 56;
 const HEAD_H   = 46;   // sticky day-header row of the desktop grid
+const HEAD_H_REVIEWS = 68; // the same row in a week with review chips under the dates
 const LOAD_H   = 22;   // sticky week-load row, right under the day headers
 const SLOT_H   = 0.25; // planner granularity: blocks snap to quarter hours
 const UNDO_MAX = 50;
@@ -69,6 +91,8 @@ const UNDO_MAX = 50;
 // One height and one shape for every toolbar control: the old header was a
 // row of 30 px icon squares that all looked alike and said nothing.
 const TOOL_H      = 34;
+/** The toolbar column the to-do cord hangs in (TodoCord's cord box is 72 px). */
+const CORD_SLOT   = 72;
 const ICON_BTN    = { width: TOOL_H, height: TOOL_H, padding: 0 };
 const TEXT_BTN    = { height: TOOL_H, padding: '0 14px' };
 const ACCENT_TINT = { background: 'var(--accent-subtle)', color: 'var(--accent)' };
@@ -813,6 +837,8 @@ export default function PagePlanning({ user, onNavigate, onManageSubjects }) {
   const { daysShort, daysFull } = useDayNames();
   const [subjects, setSubjects] = useState([]);
   const [blocks, setBlocks]     = useState([]);
+  const [srData, setSrData]     = useState({}); // spaced reviews, read for the day markers only
+  const [openTodos, setOpenTodos] = useState(0); // open to-do tasks, shown on the cord
   const [loading, setLoading]   = useState(true);
   const [wkOff, setWkOff]       = useState(0);
   const [monthOff, setMonthOff] = useState(0); // month view: months from the current one
@@ -842,6 +868,8 @@ export default function PagePlanning({ user, onNavigate, onManageSubjects }) {
   const [showAutoPlan, setShowAutoPlan]   = useState(false);
   // Tools an administrator can close from the console (lib/features.js).
   const autoPlanOpen = useFeature('autoPlan');
+  const todoOpen = useFeature('todo');   // the to-do cord above the planning
+  const examsOpen = useFeature('exams'); // the exam timeline under it
   const calendarOpen = useFeature('calendarImport');
 
   // Imported (.ics) calendars — read-only overlay, never merged into `blocks`.
@@ -861,9 +889,22 @@ export default function PagePlanning({ user, onNavigate, onManageSubjects }) {
 
   const tour = useGuidedTour('planning');
   const [isMobile, setIsMobile] = useState(window.innerWidth < 640);
+  // A phone held upright has no room for a row of subject names.
+  const portrait = useMediaQuery('(orientation: portrait)');
   const [mobileDay, setMobileDay] = useState(() => new Date().getDay() === 0 ? 6 : new Date().getDay() - 1);
 
   const fmtRange = d => formatDate(d, { day: 'numeric', month: 'short' });
+
+  // Spaced reviews per local day ("YYYY-MM-DD"), for the day markers. The
+  // clock is read once per open of the page: a marker is a day-level hint.
+  const [openedAt] = useState(() => Date.now());
+  const reviewDays = useMemo(() => reviewsByDay(
+    pendingReviews(subjects, srData, i => t('repetition.chapterFull', { count: i + 1 }), openedAt).items, openedAt,
+  ), [subjects, srData, t, openedAt]);
+  const openReviews = onNavigate ? () => onNavigate('repetition') : null;
+  const reviewMarker = (date, compact = false) => (
+    <ReviewDayMarker items={reviewDays.get(dayKey(date))} date={date} onReview={openReviews} compact={compact} />
+  );
 
   useEffect(() => {
     function onResize() { setIsMobile(window.innerWidth < 640); }
@@ -878,6 +919,8 @@ export default function PagePlanning({ user, onNavigate, onManageSubjects }) {
         const d = snap.data();
         setSubjects(d.subjects || []);
         setBlocks(d.blocks || []);
+        setSrData(d.srData || {});
+        setOpenTodos((d.todos || []).filter(x => !x.done).length);
         if (d.nid) nidRef.current = d.nid;
         if (typeof d.planningStartH === 'number') setStartH(d.planningStartH);
         if (typeof d.planningEndH === 'number') setEndH(d.planningEndH);
@@ -1140,18 +1183,38 @@ export default function PagePlanning({ user, onNavigate, onManageSubjects }) {
     { Icon: Printer, label: t('planning.printTitle'), onSelect: printPlanning },
   ];
 
+  // The week's day headers grow when one of them carries a review chip.
+  const weekHasReviews = Array.from({ length: 7 }, (_, i) =>
+    reviewDays.get(dayKey(new Date(weekStart.getFullYear(), weekStart.getMonth(), weekStart.getDate() + i)))?.length > 0,
+  ).some(Boolean);
+  const headH = weekHasReviews ? HEAD_H_REVIEWS : HEAD_H;
+
+  const datedExams = subjects.filter(s => s.date);
+  const undatedExams = subjects.filter(s => !s.date);
+
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 12, fontFamily: 'var(--font-family)', color: 'var(--text-primary)' }}>
+    <div data-todo-anchor="" style={{ position: 'relative', display: 'flex', flexDirection: 'column', gap: 12, fontFamily: 'var(--font-family)', color: 'var(--text-primary)' }}>
 
       {/* ── Toolbar ── */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
 
         {/* Row 1 — where you are: the period in the middle (between its
             arrows), "today" on the left, the view on the right. On a phone the
-            period takes a line of its own, centred, above the other two. */}
+            period takes a line of its own, centred, above the other two. The
+            to-do cord has a column of its own at the end of the first line,
+            so it never lies over a button. */}
         <div style={{ display: 'grid', alignItems: 'center', gap: 10,
-          gridTemplateColumns: isMobile ? '1fr auto' : '1fr auto 1fr',
-          gridTemplateAreas: isMobile ? '"nav nav" "today view"' : '"today nav view"' }}>
+          gridTemplateColumns: isMobile ? `1fr auto${todoOpen ? ` ${CORD_SLOT}px` : ''}` : `1fr auto 1fr${todoOpen ? ` ${CORD_SLOT}px` : ''}`,
+          gridTemplateAreas: isMobile
+            ? (todoOpen ? '"nav nav cord" "today view view"' : '"nav nav" "today view"')
+            : (todoOpen ? '"today nav view cord"' : '"today nav view"') }}>
+          {/* The to-do list, on a cord hanging from the page's top edge */}
+          {todoOpen && (
+            <div style={{ gridArea: 'cord', alignSelf: 'stretch', position: 'relative', minHeight: TOOL_H }}>
+              <TodoCord user={user} openCount={openTodos} />
+            </div>
+          )}
+
           <div style={{ gridArea: 'today', justifySelf: 'start' }}>
             <Button variant={atCurrentPeriod ? 'ghost' : 'secondary'} onClick={goToToday} style={TEXT_BTN}>
               {t('common.today')}
@@ -1272,6 +1335,7 @@ export default function PagePlanning({ user, onNavigate, onManageSubjects }) {
           }}
           onToggleBlock={toggleBlock}
           onDeleteBlock={deleteBlock}
+          dayMarker={day => reviewMarker(day, isMobile)}
         />
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -1308,9 +1372,12 @@ export default function PagePlanning({ user, onNavigate, onManageSubjects }) {
 
               {/* Subjects — tap to add */}
               {/* Wraps rather than scrolling: a row clipped at the right edge
-                  with no affordance simply hid the last subjects. */}
-              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', paddingBottom: 2 }}>
-                {subjects.map(s => (
+                  with no affordance simply hid the last subjects. Held upright,
+                  the phone keeps only "add a subject": the names took too much
+                  room, and a block is still added with the button under the
+                  day (its dialog picks the subject, or a custom block). */}
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', paddingBottom: 2, justifyContent: portrait ? 'flex-end' : 'flex-start' }}>
+                {!portrait && subjects.map(s => (
                   <button key={s.id}
                     onClick={() => addBlock({ type: 'rev', subj: s.id, dur: 1, task: '', notes: '', status: 'todo', day: mobileDay, hour: 9, chapters: [] })}
                     style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '6px 12px',
@@ -1320,6 +1387,7 @@ export default function PagePlanning({ user, onNavigate, onManageSubjects }) {
                     <span style={{ fontSize: '.72rem', fontWeight: 600, color: 'var(--text-primary)' }}>{s.name}</span>
                   </button>
                 ))}
+                {!portrait && (
                 <button
                   onClick={() => setAddModal({ day: mobileDay, hour: 9, isCustom: true })}
                   style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '6px 12px',
@@ -1329,6 +1397,7 @@ export default function PagePlanning({ user, onNavigate, onManageSubjects }) {
                     <Target size={12} strokeWidth={2.2} /> {t('planning.typeCustom')}
                   </span>
                 </button>
+                )}
                 {onManageSubjects && (
                   <button onClick={onManageSubjects}
                     style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '6px 12px', borderRadius: 20,
@@ -1347,15 +1416,15 @@ export default function PagePlanning({ user, onNavigate, onManageSubjects }) {
                     aria-label={t('planning.prevPeriod')} style={{ width: 30, height: 30, padding: 0 }} />
                   <div style={{ textAlign: 'center' }}>
                     <div style={{ fontSize: '.88rem', fontWeight: 700, color: 'var(--text-primary)' }}>{daysFull[mobileDay]}</div>
-                    <div style={{ fontSize: '.66rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
+                    <div style={{ fontSize: '.66rem', fontWeight: 600, color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
                       {fmtRange(new Date(weekStart.getTime() + mobileDay * 86400000))}
+                      {reviewMarker(new Date(weekStart.getFullYear(), weekStart.getMonth(), weekStart.getDate() + mobileDay))}
                     </div>
                   </div>
                   <Button icon={ChevronRight} onClick={() => setMobileDay(d => Math.min(6, d + 1))} disabled={mobileDay === 6}
                     aria-label={t('planning.nextPeriod')} style={{ width: 30, height: 30, padding: 0 }} />
                 </div>
-                <div style={{ display: 'grid', gridTemplateColumns: '32px 1fr', overflowY: 'auto', maxHeight: '62vh',
-                  paddingBottom: 'var(--dock-h, 92px)' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: '32px 1fr', overflowY: 'auto', maxHeight: '62vh' }}>
                   <div style={{ position: 'relative', borderRight: '1px solid var(--border)', background: 'var(--bg-card)' }}>
                     {Array.from({ length: TOTAL_H }, (_, i) => (
                       <div key={i} style={{ height: PX_H, display: 'flex', alignItems: 'flex-start', justifyContent: 'flex-end', paddingRight: 3, paddingTop: 2, borderTop: i > 0 ? '1px solid var(--border)' : 'none' }}>
@@ -1399,13 +1468,18 @@ export default function PagePlanning({ user, onNavigate, onManageSubjects }) {
 
           ) : (
             /* ── Desktop view: sidebar + 7 columns ── */
-            <div style={{ display: 'flex', flexDirection: sidebarInline ? 'row' : 'column', gap: 12, alignItems: 'start' }}>
-            {/* Sidebar */}
+            <div style={{ display: 'flex', flexDirection: sidebarInline ? 'row' : 'column', gap: 12, alignItems: sidebarInline ? 'stretch' : 'start' }}>
+            {/* Sidebar. Beside the grid it is exactly as tall as the grid: the
+                frame is laid over a stretched slot (absolute, inset 0), so its
+                top and bottom line up with the planning's and a long subject
+                list scrolls inside it instead of pushing the row taller. */}
+            <div style={sidebarInline ? { position: 'relative', width: 190, flexShrink: 0 } : { display: 'contents' }}>
             <div data-tour="tour-planning-sidebar" style={{
               display: 'flex', flexDirection: sidebarInline ? 'column' : 'row',
               flexWrap: sidebarInline ? 'nowrap' : 'wrap', gap: 6, flexShrink: 0,
-              width: sidebarInline ? 190 : '100%',
-              background: 'var(--bg-card)', border: '1px solid var(--border)', padding: '10px', borderRadius: 12,
+              width: sidebarInline ? 'auto' : '100%',
+              ...(sidebarInline ? { position: 'absolute', inset: 0, overflowY: 'auto', boxSizing: 'border-box' } : null),
+              background: 'var(--bg-card)', border: '1px solid var(--border-strong)', padding: '10px', borderRadius: 12,
             }}>
               {!sidebarInline && <div style={{ width: '100%', fontSize: '.65rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '.06em', marginBottom: 2 }}>{t('planning.dragDown')}</div>}
               {sidebarInline && <div style={{ fontSize: '.62rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '.06em', marginBottom: 4 }}>{t('planning.subjects')}</div>}
@@ -1451,15 +1525,15 @@ export default function PagePlanning({ user, onNavigate, onManageSubjects }) {
                 </button>
               )}
             </div>
+            </div>
 
             {/* Grid */}
             <div data-tour="tour-planning-grid" style={{ flex: 1, overflow: 'auto', maxHeight: '75vh',
-              background: 'var(--bg-card)', borderRadius: 12, border: '1px solid var(--border-strong)',
-              paddingBottom: 'var(--dock-h, 92px)' }}>
+              background: 'var(--bg-card)', borderRadius: 12, border: '1px solid var(--border-strong)' }}>
               <div ref={gridRef} style={{ display: 'grid', gridTemplateColumns: `40px repeat(7,minmax(88px,1fr))`, minWidth: 680 }}>
 
                 {/* Corner header — sticky top+left */}
-                <div style={{ borderRight: '1px solid var(--border)', borderBottom: '1px solid var(--border)', height: HEAD_H, background: 'var(--bg-nav)', position: 'sticky', top: 0, left: 0, zIndex: 10 }} />
+                <div style={{ borderRight: '1px solid var(--border)', borderBottom: '1px solid var(--border)', height: headH, background: 'var(--bg-nav)', position: 'sticky', top: 0, left: 0, zIndex: 10 }} />
 
                 {/* Day headers — sticky top */}
                 {daysShort.map((d, i) => {
@@ -1474,7 +1548,7 @@ export default function PagePlanning({ user, onNavigate, onManageSubjects }) {
                     <div key={i} style={{
                       background: examSubj ? EXAM_HEAD : isToday ? TODAY_HEAD : 'var(--bg-nav)',
                       borderRight: '1px solid var(--border)', borderBottom: '1px solid var(--border)',
-                      textAlign: 'center', padding: '6px 2px', height: HEAD_H,
+                      textAlign: 'center', padding: '4px 2px', height: headH,
                       display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
                       position: 'sticky', top: 0, zIndex: 9, backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)' }}>
                       <div style={{ fontSize: '.74rem', fontWeight: isToday ? 800 : 600, color: isToday ? 'var(--accent)' : examSubj ? EXAM_INK : 'var(--text-primary)' }}>
@@ -1490,6 +1564,12 @@ export default function PagePlanning({ user, onNavigate, onManageSubjects }) {
                           <GraduationCap size={9} strokeWidth={2.6} style={{ verticalAlign: '-1px' }} /> {examSubj.name.slice(0, 8)}
                         </div>
                       )}
+                      {/* A size container: the chip drops its label when the column is narrow. */}
+                      {reviewDays.get(dayKey(date))?.length > 0 && (
+                        <div style={{ containerType: 'inline-size', width: '100%', display: 'flex', justifyContent: 'center', marginTop: 4 }}>
+                          {reviewMarker(date)}
+                        </div>
+                      )}
                     </div>
                   );
                 })}
@@ -1499,13 +1579,13 @@ export default function PagePlanning({ user, onNavigate, onManageSubjects }) {
                     card below the 75vh grid, off-screen on shorter displays).
                     One element spans the 7 columns: the guided tour targets it. */}
                 <div title={t('planning.weekLoad')} aria-hidden="true"
-                  style={{ position: 'sticky', top: HEAD_H, left: 0, zIndex: 10, height: LOAD_H,
+                  style={{ position: 'sticky', top: headH, left: 0, zIndex: 10, height: LOAD_H,
                     background: 'var(--bg-nav)', borderRight: '1px solid var(--border)', borderBottom: '1px solid var(--border)',
                     display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)' }}>
                   <Gauge size={13} strokeWidth={2} />
                 </div>
                 <div data-tour="tour-planning-charge" role="group" aria-label={t('planning.weekLoad')}
-                  style={{ gridColumn: '2 / span 7', position: 'sticky', top: HEAD_H, zIndex: 9, height: LOAD_H,
+                  style={{ gridColumn: '2 / span 7', position: 'sticky', top: headH, zIndex: 9, height: LOAD_H,
                     display: 'grid', gridTemplateColumns: 'repeat(7,1fr)',
                     background: 'var(--bg-nav)', borderBottom: '1px solid var(--border)',
                     backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)' }}>
@@ -1639,6 +1719,24 @@ export default function PagePlanning({ user, onNavigate, onManageSubjects }) {
             </div>
           )}
         </div>
+      )}
+
+      {/* ── Exam timeline, under the planning ── */}
+      {examsOpen && subjects.length > 0 && (
+        <section data-tour="tour-planning-exams" aria-labelledby="planning-exams-title"
+          style={{ marginTop: 28, display: 'flex', flexDirection: 'column', gap: 16,
+            padding: 'clamp(14px, 2.5vw, 24px)', borderRadius: 20, background: 'var(--bg-card)' }}>
+          <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' }}>
+            <h2 id="planning-exams-title" style={{ display: 'flex', alignItems: 'center', gap: 8, margin: 0,
+              fontSize: '1.05rem', fontWeight: 800, color: 'var(--text-primary)' }}>
+              <CalendarRange size={18} strokeWidth={2.2} color="var(--accent)" aria-hidden="true" style={{ flexShrink: 0 }} />
+              {t('exams.timelineTitle')}
+            </h2>
+            <span style={{ fontSize: '.75rem', color: 'var(--text-muted)' }}>{t('exams.dateCount', { count: datedExams.length })}</span>
+          </div>
+          <ExamTimeline dated={datedExams} undated={undatedExams} onAddDates={onManageSubjects}
+            reviews={reviewDays} onReview={openReviews} />
+        </section>
       )}
 
       {/* Modals */}

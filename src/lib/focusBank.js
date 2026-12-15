@@ -9,7 +9,9 @@
  * Firestore writes (unchanged from the solo timer):
  *   users/{uid}/data/main    : xp, level, todayMins, todaySess, statsDay,
  *                              streak, lastStudyDay, totalFocusHours, leaves,
- *                              sessions (the log: see appendToSessionLog)
+ *                              sessions (the log: see appendToSessionLog),
+ *                              idleMins (minutes nobody was there for, since
+ *                              the beginning: the hour badges leave them out)
  *   groupGroves/{groupId}/{uid}  : the group grove, in the Realtime Database,
  *                              for a live group session only
  *   users/{uid}/data/reserve : bamboo (the garden), studyTime[subjId],
@@ -26,6 +28,9 @@
  * validate their referral. Nothing more is written here for it.
  *
  * XP rule: 10 XP per FULL minute focused (a 59-second session earns nothing).
+ * The minutes nobody was there for (lib/focusPresence) are credited like the
+ * others; the log keeps their number (`idle`) so the day and week rankings,
+ * which pay coins, can leave them out.
  */
 
 import { doc, getDoc, updateDoc, increment, runTransaction } from '../firebase/firestore';
@@ -40,6 +45,7 @@ import {
   settleGardenMigration,
 } from './bambooGarden';
 import { addGroveMinutes } from './groupGrove';
+import { unconfirmedSecs } from './focusPresence';
 
 /* ── The focus log (`main.sessions`) ─────────────────────────────────────────
    It used to keep the last 30 sessions only. A student who banks about ten
@@ -82,15 +88,20 @@ export function computeXP(secs) {
  * @param {string} uid    the signed-in user's id
  * @param {number} secs   seconds actually focused
  * @param {number} xp     XP to award (see computeXP)
- * @param {object} opts   { subjId, mode, groupId, context } — `groupId` is set
+ * @param {object} opts   { subjId, mode, groupId, endedAt, context } — `endedAt`
+ *                        (ms) is when the focus stopped, if not just now: a
+ *                        timer that ran out while the app was closed is only
+ *                        saved at the next visit. `groupId` is set
  *                        only by a live group session, and is what waters that
  *                        group's grove; `context` labels error reports, so
  *                        failures are traceable per caller.
  */
-export async function bankFocusSession(uid, secs, xp, { subjId = '', mode = 'free', groupId = '', context = 'Focus' } = {}) {
+export async function bankFocusSession(uid, secs, xp, { subjId = '', mode = 'free', groupId = '', endedAt = Date.now(), context = 'Focus' } = {}) {
   if (!uid) return;
   const mins = Math.floor(secs / 60);
   const today = dayKey();
+  // Asked now, before anything is awaited: it looks back from the session's end.
+  const idle = Math.min(mins, Math.floor(unconfirmedSecs(secs, endedAt) / 60));
   const mainRef = doc(db, 'users', uid, 'data', 'main');
   // Read from the main document and used further down, for the group groves.
   let myPseudo = '';
@@ -113,7 +124,9 @@ export async function bankFocusSession(uid, secs, xp, { subjId = '', mode = 'fre
     let streak = d.streak || 0;
     if (lastDay !== today) streak = gap === 1 ? streak + 1 : 1;
 
-    const entry = { at: new Date().toISOString(), mins, xp, subjId: subjId || '', mode };
+    const entry = {
+      at: new Date().toISOString(), mins, xp, subjId: subjId || '', mode, ...(idle > 0 ? { idle } : null),
+    };
     const sessions = appendToSessionLog(d.sessions, entry);
     const newXp = (d.xp || 0) + xp;
 
@@ -121,6 +134,7 @@ export async function bankFocusSession(uid, secs, xp, { subjId = '', mode = 'fre
       // Lifetime counters stay as increments: concurrency-safe, no rollover.
       xp: increment(xp),
       totalFocusHours: increment(secs / 3600),
+      ...(idle > 0 ? { idleMins: increment(idle) } : null),
       leaves: increment(Math.floor(xp / 100)),
       // Windowed counters are absolute, because they have to be able to drop.
       todaySess, todayMins, statsDay: today,
@@ -140,9 +154,9 @@ export async function bankFocusSession(uid, secs, xp, { subjId = '', mode = 'fre
   // With the auto-harvester, a bamboo that fills up is cut on the spot and its
   // coins are added to the balance in the same write; without it, the
   // minutes over capacity are lost, as they always were.
-  // `studyTime` keeps being written next to it: it is the history the old
-  // per-subject garden was built on, and nothing reads it as a live value any
-  // more, so it stays as a record rather than being dropped.
+  // `studyTime`, the history the old per-subject garden was built on, keeps
+  // being written next to it: the badges measure the work on a subject with it
+  // (lib/badgeFacts), so only the confirmed minutes are added.
   //
   // A transaction (read, compute, write as one): the balance it credits must
   // be the one it read. The function may run again if the document changed
@@ -171,7 +185,7 @@ export async function bankFocusSession(uid, secs, xp, { subjId = '', mode = 'fre
         } else {
           patch.bamboo = writeGarden(addMinutes(garden, mins, subjId, rules));
         }
-        if (subjId) patch.studyTime = { ...(d.studyTime || {}), [subjId]: (d.studyTime?.[subjId] || 0) + mins };
+        if (subjId) patch.studyTime = { ...(d.studyTime || {}), [subjId]: (d.studyTime?.[subjId] || 0) + mins - idle };
         tx.set(ref, patch, { merge: true });
         return gain;
       });

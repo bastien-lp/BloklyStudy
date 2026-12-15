@@ -8,7 +8,7 @@ import BadgeIcon from './BadgeIcon';
 import { doc, getDoc, deleteDoc, onSnapshot } from '../firebase/firestore';
 import { db } from '../firebase/config';
 import { sendFriendRequest } from '../lib/friends';
-import { BADGES } from '../data/badges';
+import { badgeById, knownBadges } from '../data/badges';
 import { useTranslation } from '../i18n';
 import { reportSaveError } from '../lib/notify';
 import { canVisitHouse, houseVisibility } from '../lib/houseVisit';
@@ -250,8 +250,8 @@ export default function UserProfileModal({ targetUid, targetPseudo, user, online
               )}
 
               {/* Badges */}
-              {privacy.badges !== false && data?.earnedBadges?.length > 0 && (() => {
-                const earned = data.earnedBadges;
+              {privacy.badges !== false && knownBadges(data?.earnedBadges).length > 0 && (() => {
+                const earned = knownBadges(data.earnedBadges);
                 const shown  = expandedBadges ? earned : earned.slice(0,12);
                 return (
                   <div>
@@ -262,7 +262,7 @@ export default function UserProfileModal({ targetUid, targetPseudo, user, online
                     </div>
                     <div style={{ display:'flex',gap:7,flexWrap:'wrap' }}>
                       {shown.map((bid,i)=>{
-                        const b = BADGES.find(x=>x.id===bid);
+                        const b = badgeById(bid);
                         return (
                           <button key={i}
                             onClick={()=>setSelectedBadge(b||{name:t('badges.generic_name'),desc:t('badges.generic_desc')})}

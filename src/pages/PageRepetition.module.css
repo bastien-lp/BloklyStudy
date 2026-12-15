@@ -1,0 +1,209 @@
+/* PageRepetition — the chapters under review, as journeys (see PageRepetition.jsx).
+   A journey is a line, not a boxed card: spacing and a hairline separate them,
+   and only the ones due now get a soft tint of their subject's colour. */
+
+.srOnly {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+
+/* ── Sections ─────────────────────────────────────────────────────────── */
+
+.dueSection,
+.upcomingSection { display: flex; flex-direction: column; gap: 10px; }
+
+.sectionTitle {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: .72rem;
+  font-weight: 800;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+.sectionTitle[data-tone='due'] { color: var(--text-primary); }
+.sectionTitle[data-tone='due'] svg { color: var(--accent); }
+.count {
+  min-width: 20px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: .64rem;
+  letter-spacing: 0;
+  text-align: center;
+}
+
+.listBar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.listBar .sectionTitle { margin-right: 6px; }
+
+.filter {
+  display: inline-flex; align-items: center; gap: 6px;
+  min-height: 30px; padding: 4px 13px;
+  border-radius: 999px; border: 1px solid var(--border);
+  background: transparent; color: var(--text-muted);
+  font: inherit; font-size: .74rem; cursor: pointer;
+  transition: background .15s, color .15s, border-color .15s;
+}
+.filter[aria-pressed='true'] { border-color: var(--accent); background: var(--accent-subtle); color: var(--accent); font-weight: 700; }
+.filter:focus-visible, .sortBtn:focus-visible, .iconBtn:focus-visible, .rateBtn:focus-visible, .deleteBtn:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 2px;
+}
+
+.sort {
+  margin-left: auto;
+  display: inline-flex; align-items: center; gap: 2px; padding: 2px;
+  border-radius: 999px; background: var(--bg-card);
+}
+.sortBtn {
+  padding: 4px 11px; border: none; border-radius: 999px; cursor: pointer;
+  background: transparent; color: var(--text-muted);
+  font: inherit; font-size: .72rem; font-weight: 500;
+}
+.sortBtn[aria-checked='true'] { background: var(--accent-subtle); color: var(--accent); font-weight: 700; }
+
+.journeys { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+
+.subjectHeading {
+  display: flex; align-items: center; gap: 7px;
+  padding: 10px 4px 2px;
+  font-size: .7rem; font-weight: 800; color: var(--text-secondary);
+}
+
+/* ── One journey ──────────────────────────────────────────────────────── */
+
+.journey {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 6px 14px;
+  border-bottom: 1px solid var(--border);
+}
+.journey:last-child { border-bottom: none; }
+
+/* Due now: lifted out of the list by a tint, not a frame. */
+.journey[data-due] {
+  padding: 14px 16px;
+  margin-bottom: 8px;
+  border-bottom: none;
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--c) 9%, var(--bg-card));
+  box-shadow: 0 10px 26px -20px color-mix(in srgb, var(--c) 80%, black);
+}
+
+.head { display: flex; align-items: flex-start; gap: 8px; }
+.names { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; row-gap: 2px; }
+.subject {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: .82rem; font-weight: 800; color: var(--text-primary);
+}
+.subjectDot { width: 8px; height: 8px; border-radius: 50%; background: var(--c); flex-shrink: 0; }
+.chapter { font-size: .76rem; color: var(--text-secondary); min-width: 0; overflow-wrap: anywhere; }
+
+.iconBtn {
+  flex-shrink: 0;
+  width: 30px; height: 30px;
+  display: inline-flex; align-items: center; justify-content: center;
+  border: none; border-radius: 50%; cursor: pointer;
+  background: transparent; color: var(--text-muted);
+  transition: background .15s, color .15s;
+}
+.iconBtn:hover, .iconBtn[aria-expanded='true'] { background: var(--bg-card-hover); color: var(--text-primary); }
+@media (pointer: coarse) { .iconBtn { width: 44px; height: 44px; margin: -7px -7px -7px 0; } }
+
+/* The line and its three stations. */
+.track { list-style: none; margin: 0; padding: 0 4px; display: flex; align-items: flex-start; }
+.station {
+  position: relative;
+  flex: 1;
+  display: flex; flex-direction: column; align-items: center; gap: 3px;
+  text-align: center;
+}
+/* The stretch of line arriving at a station. */
+.station + .station::before {
+  content: '';
+  position: absolute;
+  top: 7px;
+  right: 50%;
+  width: 100%;
+  height: 3px;
+  border-radius: 3px;
+  background: var(--border);
+}
+.station[data-state='done'] + .station[data-state='done']::before,
+.station[data-state='done'] + .station[data-state='next']::before { background: var(--c); }
+/* On the way to the next station: half travelled. */
+.station[data-state='done'] + .station[data-state='next']::before {
+  background: linear-gradient(90deg, var(--c) 55%, color-mix(in srgb, var(--c) 30%, var(--border)) 55%);
+}
+
+.stop {
+  position: relative; z-index: 1;
+  width: 17px; height: 17px; border-radius: 50%; box-sizing: border-box;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: var(--bg-card);
+  border: 2px solid var(--border-strong);
+  color: var(--ink-on-c);
+}
+.station[data-state='done'] .stop { background: var(--c); border-color: var(--c); }
+.station[data-state='next'] .stop { border: 3px solid var(--c); }
+.journey[data-due] .station[data-state='next'] .stop {
+  background: var(--c);
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--c) 22%, transparent);
+  animation: stop-glow 2.4s ease-in-out infinite;
+}
+@keyframes stop-glow {
+  50% { box-shadow: 0 0 0 8px color-mix(in srgb, var(--c) 10%, transparent); }
+}
+
+.stopLabel { font-size: .62rem; font-weight: 700; color: var(--text-muted); }
+.station[data-state='done'] .stopLabel { color: var(--text-secondary); }
+.station[data-state='next'] .stopLabel { color: var(--text-primary); font-weight: 800; }
+
+.when {
+  font-size: .66rem; font-weight: 800;
+  padding: 1px 8px; border-radius: 999px;
+  color: var(--text-primary);
+  background: color-mix(in srgb, var(--c) 16%, transparent);
+  white-space: nowrap;
+}
+.when[data-when='late'] { color: var(--danger); background: color-mix(in srgb, var(--danger) 14%, transparent); }
+
+/* The review, and how it went. */
+.actions { display: flex; justify-content: flex-end; }
+.rate { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.rateQuestion { font-size: .7rem; font-weight: 700; color: var(--text-secondary); margin-right: 2px; }
+.rateBtn {
+  min-height: 32px; padding: 5px 13px;
+  border-radius: 999px; border: none; cursor: pointer;
+  font: inherit; font-size: .72rem; font-weight: 800;
+  transition: transform .12s;
+}
+.rateBtn:active { transform: scale(.96); }
+.rateBtn:disabled { opacity: .6; cursor: default; }
+.rateBtn[data-d='hard']   { background: color-mix(in srgb, var(--danger) 16%, transparent);  color: color-mix(in srgb, var(--danger) 75%, var(--text-primary)); }
+.rateBtn[data-d='normal'] { background: color-mix(in srgb, var(--warning) 20%, transparent); color: color-mix(in srgb, var(--warning) 45%, var(--text-primary)); }
+.rateBtn[data-d='easy']   { background: color-mix(in srgb, var(--success) 18%, transparent); color: color-mix(in srgb, var(--success) 60%, var(--text-primary)); }
+@media (pointer: coarse) { .rateBtn { min-height: 44px; } }
+
+/* The chapter's own rhythm, and removing it from the cycle. */
+.options { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; overflow: hidden; }
+.optionsLabel { font-size: .64rem; color: var(--text-muted); }
+.deleteBtn {
+  margin-left: auto;
+  display: inline-flex; align-items: center; gap: 5px;
+  min-height: 30px; padding: 4px 11px;
+  border: none; border-radius: 999px; cursor: pointer;
+  background: transparent; color: var(--danger);
+  font: inherit; font-size: .7rem; font-weight: 700;
+}
+.deleteBtn:hover { background: color-mix(in srgb, var(--danger) 10%, transparent); }
+@media (pointer: coarse) { .deleteBtn { min-height: 44px; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .journey[data-due] .station[data-state='next'] .stop { animation: none; }
+  .rateBtn { transition: none; }
+}

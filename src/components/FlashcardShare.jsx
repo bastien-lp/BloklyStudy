@@ -323,7 +323,12 @@ export function ShareDeckModal({ user, onSend, onClose }) {
 // ── Deck bubble ─────────────────────────────────────────────────────────────
 
 /** A shared deck in the conversation: browsable, flippable, importable. */
-export function DeckBubble({ msg, onImport }) {
+/**
+ * A shared deck in the conversation: flip through it, import it.
+ * `bare` leaves out the heading line, for when the deck sits inside a card
+ * (components/social/ChatCards) that already says what it is.
+ */
+export function DeckBubble({ msg, onImport, bare = false }) {
   const { t } = useTranslation();
   const cards = Array.isArray(msg.cards) ? msg.cards : [];
   const [index, setIndex] = useState(0);
@@ -339,7 +344,7 @@ export function DeckBubble({ msg, onImport }) {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8, minWidth: 210 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+      {!bare && <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
         <Layers size={14} strokeWidth={2.2} style={{ color: 'var(--accent)', flexShrink: 0 }} />
         <div style={{ minWidth: 0, flex: 1 }}>
           <div style={{ fontSize: '.74rem', fontWeight: 700, color: 'var(--text-primary)' }}>
@@ -354,7 +359,7 @@ export function DeckBubble({ msg, onImport }) {
             </div>
           )}
         </div>
-      </div>
+      </div>}
 
       {/* Preview — tap to flip */}
       <div onClick={() => setFlipped(f => !f)}
@@ -391,7 +396,7 @@ export function DeckBubble({ msg, onImport }) {
         style={{
           display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6,
           alignSelf: 'flex-start', padding: '6px 13px', borderRadius: 9, border: 'none',
-          cursor: 'pointer', background: '#27AE60', color: '#fff', fontSize: '.73rem', fontWeight: 700,
+          cursor: 'pointer', background: 'var(--success)', color: 'var(--bg-base)', fontSize: '.73rem', fontWeight: 700,
         }}>
         <Download size={12} strokeWidth={2.4} />
         {t('groups.deckImport', { count: cards.length })}

@@ -300,7 +300,7 @@ export function computeSchedule(main, prefsIn, t, now = new Date(), timer = null
 
     // Weekly recap.
     if (prefs.weekly.on && weekday(day) === prefs.weekly.day) {
-      push({ sendAt: at(day, prefs.weekly.time), kind: 'weekly', tag: 'weekly', title: t('notify.weeklyTitle'), body: t('notify.weeklyBody'), tab: 'stats' });
+      push({ sendAt: at(day, prefs.weekly.time), kind: 'weekly', tag: 'weekly', title: t('notify.weeklyTitle'), body: t('notify.weeklyBody'), tab: 'progress' });
     }
   }
 
@@ -315,7 +315,7 @@ export function computeSchedule(main, prefsIn, t, now = new Date(), timer = null
         if (day - today >= SCHEDULE_DAYS * DAY_MS || day < today) continue;
         push({
           sendAt: at(day, prefs.exams.time), kind: 'exam', tag: `exam-${s.id}`,
-          title: t('notify.examTitle', { name: s.name }), body: t('notify.examBody', { count: d }), tab: 'exams',
+          title: t('notify.examTitle', { name: s.name }), body: t('notify.examBody', { count: d }), tab: 'planning',
         });
       }
     }

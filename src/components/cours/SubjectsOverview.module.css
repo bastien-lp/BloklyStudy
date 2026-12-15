@@ -1,0 +1,279 @@
+/* SubjectsOverview — the Cours tab's subjects (see the .jsx header).
+   One surface per subject, drawn like a notebook cover: the subject's colour
+   is the spine, the chapters are beads. No box inside a box: the band of
+   reviews due is a tint, the links at the end are quiet lines. */
+
+.root { display: flex; flex-direction: column; gap: 26px; }
+
+/* ── Due today: a warm tint, chips inside ─────────────────────────────── */
+
+.due {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 18px 18px;
+  border-radius: 22px;
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+}
+.dueHead { display: flex; align-items: center; justify-content: space-between; gap: 8px 14px; flex-wrap: wrap; }
+.dueTitle {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: .95rem;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+.dueTitle > svg { color: var(--accent); }
+.dueCount {
+  min-width: 22px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--bg-base);
+  font-size: .7rem;
+  font-weight: 800;
+  text-align: center;
+}
+.dueAll {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 2px;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-size: .78rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+.dueAll:hover { text-decoration: underline; }
+.dueList { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 8px; }
+.dueChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  min-height: 38px;
+  padding: 7px 14px 7px 12px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--bg-modal);
+  box-shadow: var(--card-shadow);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: .78rem;
+  cursor: pointer;
+  text-align: left;
+  transition: transform .15s ease;
+}
+.dueChip:hover { transform: translateY(-1px); }
+.dot { width: 9px; height: 9px; border-radius: 50%; background: var(--c); flex-shrink: 0; }
+.dueIcon { color: var(--c); flex-shrink: 0; }
+.dueSubject { font-weight: 800; white-space: nowrap; }
+.dueChapter { color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.late {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--danger) 16%, transparent);
+  color: var(--danger);
+  font-size: .64rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+/* ── The subjects ───────────────────────────────────────────────────────── */
+
+.lead {
+  margin: 0 0 14px;
+  font-size: .82rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.grid {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 18px;
+}
+.cardItem { display: flex; min-width: 0; }
+
+.card {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px 18px 16px 28px;
+  border: 0;
+  border-radius: 22px;
+  overflow: hidden;
+  background: var(--bg-modal);
+  box-shadow: var(--card-shadow);
+  color: var(--text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: transform .2s ease, box-shadow .2s ease;
+}
+/* The spine, in the subject's colour, with its stitches. */
+.card::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 10px;
+  background: var(--c);
+}
+.card::after {
+  content: '';
+  position: absolute;
+  inset: 12px auto 12px 14px;
+  width: 0;
+  border-left: 2px dotted color-mix(in srgb, var(--c) 45%, transparent);
+}
+.card:hover { transform: translateY(-3px); box-shadow: var(--card-shadow), 0 12px 26px -18px var(--c); }
+.card:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+.cardTop { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.cardName {
+  font-size: 1.05rem;
+  font-weight: 900;
+  letter-spacing: -.01em;
+  line-height: 1.25;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.countdown {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: .68rem;
+  font-weight: 800;
+  white-space: nowrap;
+  background: var(--bg-card-hover);
+  color: var(--text-muted);
+}
+.countdown[data-urgency='low'] { background: color-mix(in srgb, var(--success) 14%, transparent); color: var(--success); }
+.countdown[data-urgency='mid'] { background: color-mix(in srgb, var(--warning) 16%, transparent); color: var(--warning); }
+.countdown[data-urgency='high'] { background: color-mix(in srgb, var(--danger) 15%, transparent); color: var(--danger); }
+
+.beads { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; min-height: 10px; }
+.bead { width: 10px; height: 10px; border-radius: 50%; background: var(--border); }
+.bead[data-status='wip'] { background: color-mix(in srgb, var(--c) 45%, var(--border)); }
+.bead[data-status='done'] { background: var(--c); }
+.beadMore { font-size: .64rem; font-weight: 700; color: var(--text-muted); }
+.noChapters { font-size: .72rem; color: var(--text-muted); font-style: italic; }
+
+.figures { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-top: auto; }
+.figure {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: .72rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+.figure > svg { color: var(--text-muted); }
+.figure[data-tone='due'] { color: var(--accent); font-weight: 800; }
+.figure[data-tone='due'] > svg { color: var(--accent); }
+.go { margin-left: auto; color: var(--text-muted); transition: transform .2s ease, color .2s; }
+.card:hover .go { color: var(--c); transform: translateX(3px); }
+
+/* "Sans matière": a subject with no colour of its own — a hatched spine, a
+   paler surface, an inbox. */
+.unfiled { --c: var(--text-muted); background: color-mix(in srgb, var(--bg-modal) 55%, transparent); }
+.unfiled::before { background: repeating-linear-gradient(135deg, var(--border-strong) 0 4px, transparent 4px 9px); }
+.unfiled::after { display: none; }
+.unfiled .cardName { color: var(--text-secondary); }
+.unfiledIcon { flex-shrink: 0; color: var(--text-muted); }
+.unfiledText { font-size: .74rem; line-height: 1.45; color: var(--text-muted); }
+.figure[data-tone='some'] { color: var(--text-primary); font-weight: 800; }
+.unfiled:hover { box-shadow: var(--card-shadow), 0 12px 26px -18px rgba(0, 0, 0, .35); }
+
+/* "Add a subject": the same footprint, only drawn. */
+.addCard {
+  flex: 1;
+  min-height: 132px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 18px;
+  border: 2px dashed var(--border);
+  border-radius: 22px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: .84rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition: border-color .2s, color .2s;
+}
+.addCard:hover { border-color: var(--accent); color: var(--accent); }
+.addCard:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.addIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--accent-subtle);
+  color: var(--accent);
+}
+
+/* ── What spans every subject: two quiet lines ──────────────────────────── */
+
+.tools {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 4px 22px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+.tool {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 6px;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background .15s;
+}
+.tool:hover { background: var(--bg-card); }
+.tool > svg:first-child { color: var(--accent); flex-shrink: 0; }
+.tool > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.tool strong { font-size: .84rem; font-weight: 800; }
+.tool small { font-size: .7rem; color: var(--text-muted); }
+.toolGo { color: var(--text-muted); flex-shrink: 0; }
+
+@media (max-width: 599px) {
+  .grid { grid-template-columns: 1fr; gap: 12px; }
+  .card { padding: 15px 15px 14px 24px; gap: 11px; }
+  .addCard { min-height: 0; flex-direction: row; padding: 14px; }
+  .addIcon { width: 32px; height: 32px; }
+  .due { padding: 14px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card, .card:hover, .dueChip:hover, .card:hover .go { transform: none; transition: none; }
+}

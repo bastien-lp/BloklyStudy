@@ -8,10 +8,13 @@
  * The XP is pro-rata: only the work time I was actually present for, run
  * through the ordinary `bankFocusSession` path so streak, level, leaves and
  * leaderboard all behave exactly as they do after a solo session.
+ *
+ * An open session (no group: lib/groupSession isOpenRoom) banks the same way
+ * but with no group id, so no group grove is credited.
  */
 
 import { bankFocusSession, computeXP } from './focusBank';
-import { leaveSession } from './groupSession';
+import { leaveSession, isOpenRoom } from './groupSession';
 import { setMembership, wasCredited, markCredited } from '../focus/groupFocus';
 import { playChime } from './chime';
 import { notify } from './notify';
@@ -39,7 +42,8 @@ export async function bankMyGroupSession(uid, membership, { chime = true } = {})
   try {
     if (xp > 0) {
       await bankFocusSession(uid, secs, xp, {
-        subjId: '', mode: 'group', groupId: membership.groupId, context: 'Group session',
+        subjId: '', mode: 'group', groupId: isOpenRoom(membership.groupId) ? '' : membership.groupId,
+        context: 'Group session',
       });
       if (chime) playChime(0.6);
       notify('groups.sessionBanked', 'success');

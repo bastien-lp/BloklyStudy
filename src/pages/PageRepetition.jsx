@@ -10,24 +10,33 @@
  *   - firstStudy : timestamp (ms) of the initial study
  *   - reviews    : timestamps (ms) of each completed review
  *
+ * Each chapter under review is drawn as a small journey: a line with its three
+ * stations (J+1, J+7, J+30, in the subject's colour), the stations reached
+ * filled, and the next one telling when it is due ("in 3 d", "today",
+ * "overdue"). The chapters due now come first, set apart, with a "Review"
+ * action that asks how it went (Hard / OK / Easy). The upcoming reviews by day
+ * are shown in the planner (one marker per day, lib/reviewDays), not here.
+ *
  * What it is for is shown, not just stated: a forgetting curve with and
  * without the reviews (open on a first visit, folded once the student has
- * chapters scheduled — the choice is kept on this device), and the next four
- * weeks as a calendar with a dot per review (a day can be picked to list only
- * its reviews).
+ * chapters scheduled — the choice is kept on this device).
  *
  * The rhythm is the student's: the chapters they schedule start "more often",
  * "normal" or "more spaced" (the entry's optional `ease`: 0.7, 1, 1.35 — the
  * choice for new chapters is kept on this device), and each scheduled chapter
- * can change its own rhythm; Hard / OK / Easy still nudge it after a review.
- * The list can be ordered by date or grouped by subject.
+ * can change its own rhythm (its options); Hard / OK / Easy still nudge it
+ * after a review. The upcoming list can be ordered by date or grouped by subject.
  *
  * Notebook pages marked "to review" follow the same J+1 / J+7 / J+30 cycle
  * (lib/notebookReview), stored with the notebooks on this device: for the
  * accounts that have notebooks, the ones due are listed here and open the
  * notebook at that page.
  *
- * Props: { user, onNavigate(tab) }
+ * ONE SUBJECT (`subjectId`, the subject page of the Cours tab): only that
+ * subject's chapters, to schedule and to review; the notebook pages are left
+ * to the Cours overview, which lists everything due across subjects.
+ *
+ * Props: { user, onNavigate(tab), subjectId? }
  */
 
 import { useState, useEffect } from 'react';
@@ -35,40 +44,39 @@ import { motion, AnimatePresence } from 'motion/react';
 import { doc, onSnapshot, updateDoc } from '../firebase/firestore';
 import { db } from '../firebase/config';
 import { useTranslation } from '../i18n';
-import { SR_INTERVALS, nextDueMs, isMastered, nextEase } from '../data/repetition';
+import { SR_INTERVALS, nextEase } from '../data/repetition';
 import { bumpChapter, askMode } from '../data/revTracker';
 import { GuidedTour, useGuidedTour, TourButton } from '../components/GuidedTour';
-import { EmptyState } from '../components/ui';
-import { PartyPopper, Repeat, Trash2, Pin, BellRing, NotebookPen, Lightbulb, ChevronDown, CalendarDays, Check, X, ArrowDownUp } from 'lucide-react';
-import { ForgettingCurve, ReviewCalendar } from '../components/RepetitionVisuals';
-import { localDayStart } from '../lib/dayKeys';
+import { EmptyState, Button } from '../components/ui';
+import { PartyPopper, Repeat, Trash2, Pin, NotebookPen, Lightbulb, ChevronDown, Check, ArrowDownUp, SlidersHorizontal } from 'lucide-react';
+import { ForgettingCurve } from '../components/RepetitionVisuals';
+import { pendingReviews } from '../lib/reviewDays';
 import { inkOn } from '../lib/contrast';
 import { canUseNotebooks, setNotebookPageIntent } from '../lib/notebookLinks';
 import { listNotebooks } from '../lib/notebookStore';
 import { duePages } from '../lib/notebookReview';
+import { reportSaveError } from '../lib/notify';
+import { RHYTHMS, nearestRhythm, rhythmKey, newReviewEntry } from '../lib/srRhythm';
+import { PAGE_MAX_W } from '../components/ui/scale';
+import styles from './PageRepetition.module.css';
 
 /** A coloured dot, where the filters used to show an emoji circle. */
 function Dot({ color }) {
   return <span aria-hidden="true" style={{ width: 7, height: 7, borderRadius: '50%', background: color, flexShrink: 0 }} />;
 }
-import { reportSaveError } from '../lib/notify';
-import { PAGE_MAX_W } from '../components/ui/scale';
 
-/** The rhythms a chapter can follow: a factor on every interval (the entry's `ease`). */
-const RHYTHMS = [
-  { id: 'often', ease: 0.7 },
-  { id: 'normal', ease: 1 },
-  { id: 'spaced', ease: 1.35 },
-];
-/** The rhythm closest to an ease (Hard / Easy move it between the three). */
-const nearestRhythm = ease => RHYTHMS.reduce((best, r) => (Math.abs(r.ease - (ease ?? 1)) < Math.abs(best.ease - (ease ?? 1)) ? r : best), RHYTHMS[1]);
+/** The colour a subject's journey is drawn in (a hex, so inkOn can read it). */
+const subjectColor = s => s.color || '#4A90D9';
+
+/** Ask the clock again every minute, so a review becomes "due" while the page is open. */
+const CLOCK_TICK_MS = 60_000;
+
 /** An interval in days under an ease, as the schedule counts it (rounded for display). */
 const scaledDays = (interval, ease) => Math.max(1, Math.round(interval * (ease ?? 1)));
 
 // Display choices kept on this device only (not account data).
 const EXPLAIN_KEY = 'blokly-sr-explain';            // 'open' | 'closed'
 const SORT_KEY = 'blokly-sr-sort';                  // 'date' | 'subject'
-const rhythmKey = uid => `blokly-sr-rhythm:${uid}`; // rhythm id for newly scheduled chapters
 const readLocal = (key, fallback) => { try { return localStorage.getItem(key) || fallback; } catch { return fallback; } };
 const writeLocal = (key, value) => { try { localStorage.setItem(key, value); } catch { /* private mode */ } };
 
@@ -94,144 +102,106 @@ function RhythmPicker({ value, onChange, size = 'sm' }) {
   );
 }
 
-// ── The three reviews of a chapter, on a track ───────────────────────────────
-function StepTrack({ ni, ease, color, statusColor }) {
-  const { t } = useTranslation();
-  return (
-    <ol aria-label={t('repetition.steps')} style={{ listStyle: 'none', margin: 0, padding: '0 6px', display: 'flex', alignItems: 'flex-start' }}>
-      {SR_INTERVALS.map((interval, i) => {
-        const done = i < ni, current = i === ni;
-        return (
-          <li key={i} aria-current={current ? 'step' : undefined}
-            style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3, position: 'relative' }}>
-            {i > 0 && (
-              <span aria-hidden="true" style={{ position: 'absolute', top: 7, right: '50%', width: '100%', height: 2,
-                background: i <= ni ? color : 'var(--border)' }} />
-            )}
-            <span aria-hidden="true" style={{ position: 'relative', width: 16, height: 16, borderRadius: '50%', boxSizing: 'border-box',
-              background: done ? color : 'var(--bg-card)', border: `2px solid ${done ? color : current ? statusColor : 'var(--border-strong)'}`,
-              display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: inkOn(color) }}>
-              {done && <Check size={10} strokeWidth={3.4} />}
-            </span>
-            <span style={{ fontSize: '.58rem', fontWeight: current ? 800 : 600,
-              color: current ? statusColor : done ? 'var(--text-secondary)' : 'var(--text-muted)' }}>
-              {t('repetition.dayPlus', { count: scaledDays(interval, ease) })}
-            </span>
-          </li>
-        );
-      })}
-    </ol>
-  );
-}
+// ── One chapter under review: a journey with three stations ──────────────────
+/**
+ * The chapter's line: J+1, J+7 and J+30 (scaled by its rhythm), the stations
+ * reached filled in the subject's colour, the next one saying when it is due.
+ * A chapter due now gets the "Review" action, which asks how it went before
+ * validating (the Hard / OK / Easy flow). Its rhythm and its removal sit in a
+ * small options row, folded by default.
+ */
+function ReviewJourney({ item, onValidate, onDelete, onRhythm }) {
+  const { t, formatDate } = useTranslation();
+  const [rating, setRating] = useState(false);     // the Hard / OK / Easy choice is showing
+  const [busy, setBusy] = useState(false);
+  const [optionsOpen, setOptionsOpen] = useState(false);
+  const color = subjectColor(item.s);
+  const when = item.dayDiff < 0 ? 'late' : item.dayDiff === 0 ? 'today' : 'later';
+  const whenText = when === 'late'
+    ? t('repetition.whenLate')
+    : when === 'today'
+      ? (item.due ? t('repetition.whenToday') : t('repetition.whenLaterToday', { time: formatDate(item.dueMs, { hour: '2-digit', minute: '2-digit' }) }))
+      : t('repetition.inDays', { count: item.dayDiff });
+  const dueDate = formatDate(item.dueMs, { weekday: 'long', day: 'numeric', month: 'long' });
 
-// ── Mini countdown ring ──────────────────────────────────────────────────────
-function MiniRing({ daysLeft, maxDays = 30, color }) {
-  const pct = Math.max(0, Math.min(1, 1 - daysLeft / maxDays));
-  const r = 16, stroke = 3;
-  const circ = 2 * Math.PI * r;
-  return (
-    <div style={{ position: 'relative', width: 38, height: 38, flexShrink: 0 }}>
-      <svg width="38" height="38" viewBox="0 0 38 38" style={{ transform: 'rotate(-90deg)', position: 'absolute', inset: 0 }}>
-        <circle cx="19" cy="19" r={r} fill="none" stroke="var(--border)" strokeWidth={stroke} />
-        <motion.circle cx="19" cy="19" r={r} fill="none" stroke={color} strokeWidth={stroke}
-          strokeDasharray={circ}
-          animate={{ strokeDashoffset: circ * (1 - pct) }}
-          transition={{ duration: .6, ease: 'easeOut' }}
-          strokeLinecap="round" />
-      </svg>
-      <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center',
-        fontSize: '.52rem', fontWeight: 800, color }}>
-        {daysLeft <= 0 ? '!' : daysLeft}
-      </div>
-    </div>
-  );
-}
-
-// ── Spaced-repetition card ───────────────────────────────────────────────────
-function SRCard({ item, onValidate, onDelete, onRhythm }) {
-  const { t } = useTranslation();
-  const { s, chapName, key, ni, daysLeft } = item;
-  const color = s.color || '#4A90D9';
-  const isDue = daysLeft <= 0;
-  const isSoon = daysLeft > 0 && daysLeft <= 3;
-  const statusColor = isDue ? '#E74C3C' : isSoon ? '#F1C40F' : '#27AE60';
-  const [validating, setValidating] = useState(false);
-
-  const nextInterval = SR_INTERVALS[ni + 1];
-  const nextLabel = nextInterval != null
-    ? `→ ${t('repetition.dayPlus', { count: scaledDays(nextInterval, item.ease) })}`
-    : `→ ${t('repetition.finished')}`;
-
-  async function handleValidate(difficulty) {
-    setValidating(true);
+  async function rate(difficulty) {
+    setBusy(true);
     await onValidate(item, difficulty);
-    setValidating(false);
+    setBusy(false);
+    setRating(false);
   }
 
-  return (
-    <motion.div layout initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, x: -20, scale: .95 }}
-      style={{
-        display: 'flex', flexDirection: 'column', gap: 8, padding: '10px 12px',
-        background: isDue ? 'rgba(231,76,60,.06)' : 'var(--bg-card)',
-        border: `1px solid ${isDue ? 'rgba(231,76,60,.2)' : 'var(--border)'}`,
-        borderLeft: `3px solid ${color}`, borderRadius: 12,
-        boxShadow: isDue ? `0 0 20px rgba(231,76,60,.08)` : 'none',
-        transition: 'box-shadow .3s',
-      }}>
+  const ratings = [
+    { d: 'hard', label: t('repetition.hard') },
+    { d: 'normal', label: t('repetition.normal') },
+    { d: 'easy', label: t('repetition.easy') },
+  ];
 
-      {/* Row 1: ring + name + delete */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-        <MiniRing daysLeft={Math.max(0, daysLeft)} maxDays={SR_INTERVALS[ni] || 30} color={statusColor} />
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontSize: '.82rem', fontWeight: 700, color: 'var(--text-primary)',
-            display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
-            <div style={{ width: 7, height: 7, borderRadius: '50%', background: color, flexShrink: 0 }} />
-            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 120 }}>{s.name}</span>
-            <span style={{ color: 'var(--text-muted)', fontSize: '.72rem', fontWeight: 400,
-              overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{chapName}</span>
-          </div>
-          <div style={{ fontSize: '.75rem', fontWeight: 800, color: statusColor, marginTop: 2 }}>
-            {isDue ? t('repetition.today') : t('repetition.daysLeft', { count: daysLeft })}
-            <span style={{ fontSize: '.58rem', color: 'var(--text-muted)', fontWeight: 400, marginLeft: 6 }}>
-              {nextLabel}
-            </span>
-          </div>
-        </div>
-        <button onClick={() => onDelete(key)}
-          aria-label={t('common.delete')} title={t('common.delete')}
-          style={{ width: 26, height: 26, padding: 0, borderRadius: 8, border: '1px solid rgba(231,76,60,.2)',
-            background: 'rgba(231,76,60,.06)', color: '#E74C3C',
-            cursor: 'pointer', flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
-          <Trash2 size={13} strokeWidth={2.2} aria-hidden="true" />
+  return (
+    <motion.li layout initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, x: -16 }}
+      className={styles.journey} data-due={item.due ? 'true' : undefined}
+      style={{ '--c': color, '--ink-on-c': inkOn(color) }}
+      aria-label={`${item.s.name} — ${item.chapName}`}>
+
+      <div className={styles.head}>
+        <span className={styles.names}>
+          <span className={styles.subject}><span className={styles.subjectDot} aria-hidden="true" />{item.s.name}</span>
+          <span className={styles.chapter}>{item.chapName}</span>
+        </span>
+        <button type="button" className={styles.iconBtn} onClick={() => setOptionsOpen(o => !o)}
+          aria-expanded={optionsOpen} aria-label={t('repetition.options')} title={t('repetition.options')}>
+          <SlidersHorizontal size={14} strokeWidth={2.2} aria-hidden="true" />
         </button>
       </div>
 
-      {/* Row 2: the three reviews on a track */}
-      <StepTrack ni={ni} ease={item.ease} color={color} statusColor={statusColor} />
+      <ol className={styles.track} aria-label={t('repetition.steps')}>
+        {SR_INTERVALS.map((interval, i) => {
+          const state = i < item.ni ? 'done' : i === item.ni ? 'next' : 'later';
+          return (
+            <li key={i} className={styles.station} data-state={state} aria-current={state === 'next' ? 'step' : undefined}>
+              <span className={styles.stop} aria-hidden="true">
+                {state === 'done' && <Check size={10} strokeWidth={3.4} />}
+              </span>
+              <span className={styles.stopLabel}>{t('repetition.dayPlus', { count: scaledDays(interval, item.ease) })}</span>
+              {state === 'next'
+                ? <span className={styles.when} data-when={when} title={dueDate}>{whenText}</span>
+                : <span className={styles.srOnly}>{t(state === 'done' ? 'repetition.stationDone' : 'repetition.stationLater')}</span>}
+            </li>
+          );
+        })}
+      </ol>
 
-      {/* Row 3: this chapter's rhythm, and the review buttons when it is due */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-        <span style={{ fontSize: '.6rem', color: 'var(--text-muted)' }}>{t('repetition.rhythm')}</span>
-        <RhythmPicker value={item.ease} onChange={ease => onRhythm(item, ease)} />
-        {isDue && (
-          <div style={{ marginLeft: 'auto', display: 'flex', gap: 5 }}>
-            {[
-              { d: 'hard',   label: t('repetition.hard'),   c: '#E74C3C', bg: 'rgba(231,76,60,.12)' },
-              { d: 'normal', label: t('repetition.normal'), c: '#F1C40F', bg: 'rgba(241,196,15,.12)' },
-              { d: 'easy',   label: t('repetition.easy'),   c: '#27AE60', bg: 'rgba(39,174,96,.12)' },
-            ].map(opt => (
-              <motion.button key={opt.d} whileHover={{ scale: 1.05 }} whileTap={{ scale: .95 }}
-                onClick={() => handleValidate(opt.d)} disabled={validating}
-                title={t('repetition.validate')}
-                style={{ padding: '5px 10px', borderRadius: 9, border: `1px solid ${opt.c}55`,
-                  background: opt.bg, color: opt.c, fontSize: '.68rem', fontWeight: 700, cursor: 'pointer' }}>
-                {validating ? '…' : opt.label}
-              </motion.button>
-            ))}
-          </div>
+      {item.due && (
+        <div className={styles.actions}>
+          {!rating ? (
+            <Button variant="primary" size="sm" icon={Repeat} onClick={() => setRating(true)}>{t('repetition.review')}</Button>
+          ) : (
+            <div role="group" aria-label={t('repetition.howWasIt')} className={styles.rate}>
+              <span className={styles.rateQuestion}>{t('repetition.howWasIt')}</span>
+              {ratings.map(r => (
+                <button key={r.d} type="button" className={styles.rateBtn} data-d={r.d} disabled={busy} onClick={() => rate(r.d)}>
+                  {busy ? '…' : r.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      <AnimatePresence initial={false}>
+        {optionsOpen && (
+          <motion.div className={styles.options}
+            initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: .18 }}>
+            <span className={styles.optionsLabel}>{t('repetition.rhythm')}</span>
+            <RhythmPicker value={item.ease} onChange={ease => onRhythm(item, ease)} />
+            <button type="button" className={styles.deleteBtn} onClick={() => onDelete(item.key)}>
+              <Trash2 size={13} strokeWidth={2.2} aria-hidden="true" /> {t('common.delete')}
+            </button>
+          </motion.div>
         )}
-      </div>
-    </motion.div>
+      </AnimatePresence>
+    </motion.li>
   );
 }
 
@@ -378,25 +348,32 @@ function LogRevisionModal({ subjectName, chapterName, color, onAnswer }) {
   );
 }
 
+
 // ── Page ─────────────────────────────────────────────────────────────────────
-export default function PageRepetition({ user, onNavigate }) {
-  const { t, formatDate } = useTranslation();
+export default function PageRepetition({ user, onNavigate, subjectId = null }) {
+  const scoped = subjectId != null;
+  const { t } = useTranslation();
   const tour = useGuidedTour('repetition');
   const [subjects, setSubjects] = useState([]);
   const [srData, setSrData]     = useState({});
   const [loading, setLoading]   = useState(true);
-  const [filter, setFilter]     = useState('all'); // 'all' | 'due' | 'soon'
+  const [filter, setFilter]     = useState('all'); // upcoming list: 'all' | 'soon'
   const [revCounts, setRevCounts]    = useState({});   // manual revision counters (see PageProgress)
   const [ask, setAsk]                = useState('ask'); // what a finished review does to them
   const [pendingLog, setPendingLog]  = useState(null); // chapter awaiting the +1 answer
   const [notePages, setNotePages]    = useState([]);   // notebook pages due: [{ nb, page, index }]
   const [explain, setExplain]        = useState(() => readLocal(EXPLAIN_KEY, ''));  // '' (not chosen) | 'open' | 'closed'
   const [sortBy, setSortBy]          = useState(() => readLocal(SORT_KEY, 'date')); // 'date' | 'subject'
-  const [dayFilter, setDayFilter]    = useState(null); // a calendar day (0 = today) whose reviews are listed
   const [rhythmEase, setRhythmEase]  = useState(() => RHYTHMS.find(r => r.id === readLocal(rhythmKey(user?.uid), 'normal'))?.ease ?? 1);
+  const [now, setNow]                = useState(() => Date.now());
+
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), CLOCK_TICK_MS);
+    return () => clearInterval(id);
+  }, []);
 
   // Notebook pages due for review (local to this device, lib/notebookStore).
-  const notebooksOn = Boolean(onNavigate) && canUseNotebooks(user);
+  const notebooksOn = !scoped && Boolean(onNavigate) && canUseNotebooks(user);
   useEffect(() => {
     if (!notebooksOn) return undefined;
     let live = true;
@@ -434,8 +411,8 @@ export default function PageRepetition({ user, onNavigate }) {
   function markFirst(sid, ci) {
     const key = `${sid}_${ci}`;
     if (srData[key]?.firstStudy) return;
-    // `ease` only when the rhythm is not the normal one: the entry stays as it always was otherwise.
-    const entry = { firstStudy: Date.now(), reviews: [], ...(rhythmEase !== 1 ? { ease: rhythmEase } : {}) };
+    // `ease` only when the rhythm is not the normal one (lib/srRhythm).
+    const entry = newReviewEntry(rhythmEase);
     const updated = { ...srData, [key]: entry };
     setSrData(updated); save(updated);
   }
@@ -526,58 +503,36 @@ export default function PageRepetition({ user, onNavigate }) {
     setSrData(updated); save(updated);
   }
 
-  // Build the list of pending reviews, and the global counters in the same
-  // pass. Walking `srData` on its own counted entries whose subject or chapter
-  // has since been deleted, which is how the card could claim "3/3 mastered,
-  // 100 %" while the list below it was empty.
-  const now = Date.now();
-  const items = [];
-  let scheduled = 0;   // chapters that exist AND are in the review cycle
-  let mastered = 0;    // of those, the ones that finished every review
-  subjects.forEach(s => {
-    const chaps = s.chapters || Array.from({ length: s.chaps }, (_, i) => ({ name: t('repetition.chapterFull', { count: i + 1 }) }));
-    chaps.forEach((c, i) => {
-      const key = `${s.id}_${i}`;
-      const sr = srData[key];
-      if (!sr) return;
-      scheduled++;
-      const ni = (sr.reviews || []).length;
-      if (isMastered(sr)) { mastered++; return; }
-      const dl = Math.ceil((nextDueMs(sr) - now) / 86400000);
-      items.push({ s, ci: i, chapName: c.name || t('repetition.chapterFull', { count: i + 1 }), key, ni, daysLeft: dl, ease: sr.ease });
-    });
-  });
-  items.sort((a, b) => a.daysLeft - b.daysLeft);
+  // The chapters in their cycle (lib/reviewDays, the reading the planner's day
+  // markers use too). Entries whose subject or chapter was deleted are skipped.
+  // One subject, or all of them (saving always writes the whole srData).
+  const shown = scoped ? subjects.filter(s => String(s.id) === String(subjectId)) : subjects;
+  const { items } = pendingReviews(shown, srData, i => t('repetition.chapterFull', { count: i + 1 }), now);
+  const bySubject = list => [...list].sort((a, b) => a.s.name.localeCompare(b.s.name) || a.dueMs - b.dueMs);
+  const order = list => (sortBy === 'subject' ? bySubject(list) : list);
 
-  const due   = items.filter(i => i.daysLeft <= 0);
-  const soon  = items.filter(i => i.daysLeft > 0 && i.daysLeft <= 7);
-  const later = items.filter(i => i.daysLeft > 7);
-
-  // The list: the filter (or the calendar day picked), by date or grouped by subject.
-  const byFilter = filter === 'due' ? due : filter === 'soon' ? [...due, ...soon] : items;
-  const inDay = dayFilter === null ? byFilter : items.filter(i => Math.max(0, i.daysLeft) === dayFilter);
-  const displayed = sortBy === 'subject'
-    ? [...inDay].sort((a, b) => a.s.name.localeCompare(b.s.name) || a.daysLeft - b.daysLeft)
-    : inDay;
-  const today = localDayStart(now);
+  const due = order(items.filter(i => i.due));
+  const upcomingAll = items.filter(i => !i.due);
+  const soon = upcomingAll.filter(i => i.dayDiff <= 7);
+  const upcoming = order(filter === 'soon' ? soon : upcomingAll);
   const explainOpen = explain === 'open' || (explain === '' && items.length === 0);
 
-  // Global progress — nothing scheduled means nothing mastered, so 0 %, never
-  // the 100 % that 0/0 used to round to.
-  const totalPlanned  = scheduled;
-  const totalFinished = mastered;
-  const globalPct     = totalPlanned > 0 ? Math.round(totalFinished / totalPlanned * 100) : 0;
-
-  const stats = [
-    { v: due.length,   l: t('repetition.statDue'),    c: '#E74C3C', bg: 'rgba(231,76,60,.08)'  },
-    { v: soon.length,  l: t('repetition.stat7days'),  c: '#F1C40F', bg: 'rgba(241,196,15,.08)' },
-    { v: later.length, l: t('repetition.statLater'),  c: '#27AE60', bg: 'rgba(39,174,96,.08)'  },
-  ];
   const filters = [
-    { v: 'all',  l: t('repetition.filterAll',  { count: items.length }) },
-    { v: 'due',  l: t('repetition.filterDue',  { count: due.length }), dot: '#E74C3C' },
-    { v: 'soon', l: t('repetition.filterSoon', { count: due.length + soon.length }), dot: '#F1C40F' },
+    { v: 'all',  l: t('repetition.filterAll',  { count: upcomingAll.length }) },
+    { v: 'soon', l: t('repetition.filterSoon', { count: soon.length }), dot: '#F1C40F' },
   ];
+
+  /** A list of journeys; grouped by subject, each subject's name heads its first chapter. */
+  const journeys = list => list.flatMap((item, i) => {
+    const line = <ReviewJourney key={item.key} item={item} onValidate={validate} onDelete={deleteEntry} onRhythm={setRhythm} />;
+    if (sortBy !== 'subject' || list[i - 1]?.s.id === item.s.id) return [line];
+    return [
+      <motion.li key={`subject-${item.s.id}`} layout className={styles.subjectHeading}>
+        <Dot color={subjectColor(item.s)} /> {item.s.name}
+      </motion.li>,
+      line,
+    ];
+  });
 
   if (loading) return (
     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '50vh' }}>
@@ -589,32 +544,6 @@ export default function PageRepetition({ user, onNavigate }) {
     <div style={{ maxWidth: PAGE_MAX_W, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 16 }}>
 
       <TourButton onClick={tour.start} label={t('common.guidedTour')} />
-
-      {/* Header + progress */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: 16, alignItems: 'center',
-        background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 14, padding: '1rem 1.2rem' }}>
-        <div style={{ textAlign: 'center' }}>
-          <div style={{ fontSize: '1.8rem', fontWeight: 900, color: 'var(--accent)' }}>{globalPct}%</div>
-          <div style={{ fontSize: '.6rem', color: 'var(--text-muted)' }}>{t('repetition.mastered')}</div>
-        </div>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontSize: '.8rem', color: 'var(--text-secondary)' }}>{t('repetition.globalProgress')}</span>
-            <span style={{ fontSize: '.75rem', color: '#4A90D9', fontWeight: 700 }}>{totalFinished}/{totalPlanned}</span>
-          </div>
-          <div style={{ height: 6, background: 'var(--border)', borderRadius: 10, overflow: 'hidden' }}>
-            <motion.div initial={{ width: 0 }} animate={{ width: `${globalPct}%` }} transition={{ duration: .8, ease: 'easeOut' }}
-              style={{ height: '100%', background: 'linear-gradient(90deg,#4A90D9,#6366f1)', borderRadius: 10 }} />
-          </div>
-          <div style={{ fontSize: '.65rem', color: 'var(--text-muted)', lineHeight: 1.5 }}>
-            {t('repetition.hintReview')}{' '}
-            <strong style={{ color: '#4A90D9' }}>{t('repetition.dayPlus', { count: 1 })}</strong>,{' '}
-            <strong style={{ color: '#4A90D9' }}>{t('repetition.dayPlus', { count: 7 })}</strong> {t('repetition.hintAnd')}{' '}
-            <strong style={{ color: '#4A90D9' }}>{t('repetition.dayPlus', { count: 30 })}</strong>{' '}
-            {t('repetition.hintAnchor')}
-          </div>
-        </div>
-      </div>
 
       {/* What spaced repetition is for: the forgetting curve, and how to use it */}
       <section aria-labelledby="sr-explain-title"
@@ -653,37 +582,6 @@ export default function PageRepetition({ user, onNavigate }) {
         </AnimatePresence>
       </section>
 
-      {/* Due-reviews reminder banner */}
-      {due.length > 0 && (
-        <div data-tour="tour-rep-due">
-        <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }}
-          style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 16px',
-            background: 'linear-gradient(135deg,rgba(231,76,60,.12),rgba(231,76,60,.06))',
-            border: '1px solid rgba(231,76,60,.3)', borderRadius: 12 }}>
-          <motion.div animate={{ scale: [1, 1.2, 1] }} transition={{ duration: 1.5, repeat: Infinity }}
-            style={{ flexShrink: 0, display: 'flex', color: '#E74C3C' }}>
-            <BellRing size={22} strokeWidth={2} aria-hidden="true" />
-          </motion.div>
-          <div style={{ flex: 1 }}>
-            <div style={{ fontSize: '.85rem', fontWeight: 700, color: '#E74C3C', marginBottom: 2 }}>
-              {t('repetition.dueBanner', { count: due.length })}
-            </div>
-            <div style={{ fontSize: '.7rem', color: 'var(--text-secondary)' }}>
-              {due.map(d => `${d.s.name} · ${d.chapName}`).slice(0, 3).join(' — ')}
-              {due.length > 3 ? ` ${t('repetition.andMore', { count: due.length - 3 })}` : ''}
-            </div>
-          </div>
-          <motion.button whileHover={{ scale: 1.03 }} whileTap={{ scale: .97 }}
-            onClick={() => setFilter('due')}
-            style={{ padding: '6px 14px', borderRadius: 9, border: '1px solid var(--danger)',
-              background: 'transparent', color: 'var(--danger)',
-              fontSize: '.75rem', fontWeight: 700, cursor: 'pointer', flexShrink: 0 }}>
-            {t('repetition.see')} →
-          </motion.button>
-        </motion.div>
-        </div>
-      )}
-
       {/* Notebook pages due for review */}
       {notePages.length > 0 && (
         <section aria-label={t('repetition.notebookPages', { count: notePages.length })}
@@ -708,105 +606,62 @@ export default function PageRepetition({ user, onNavigate }) {
         </section>
       )}
 
-      {/* Stats */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: 8 }}>
-        {stats.map((s, i) => (
-          <motion.div key={i} whileHover={{ scale: 1.02 }}
-            style={{ textAlign: 'center', padding: '12px', background: s.bg, border: `1px solid ${s.c}20`, borderRadius: 12, cursor: 'pointer' }}
-            onClick={() => setFilter(i === 0 ? 'due' : i === 1 ? 'soon' : 'all')}>
-            <div style={{ fontSize: '1.8rem', fontWeight: 900, color: s.c, lineHeight: 1 }}>{s.v}</div>
-            <div style={{ fontSize: '.62rem', color: 'var(--text-muted)', marginTop: 3 }}>{s.l}</div>
-          </motion.div>
-        ))}
-      </div>
-
-      {/* The next four weeks */}
-      {items.length > 0 && (
-        <section aria-labelledby="sr-calendar-title"
-          style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 14, padding: '1rem 1.2rem', display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <h2 id="sr-calendar-title" style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 7, fontSize: '.85rem', fontWeight: 700, color: 'var(--text-primary)' }}>
-            <CalendarDays size={15} strokeWidth={2.2} color="var(--accent)" aria-hidden="true" /> {t('repetition.calendarTitle')}
-            <span style={{ marginLeft: 'auto', fontSize: '.64rem', fontWeight: 500, color: 'var(--text-muted)' }}>{t('repetition.calendarHint')}</span>
+      {/* Due now: first, set apart, each with its "Review" action */}
+      {due.length > 0 && (
+        <section data-tour="tour-rep-due" aria-labelledby="sr-due-title" className={styles.dueSection}>
+          <h2 id="sr-due-title" className={styles.sectionTitle} data-tone="due">
+            <Repeat size={14} strokeWidth={2.4} aria-hidden="true" /> {t('repetition.dueToday')}
+            <span className={styles.count}>{due.length}</span>
           </h2>
-          <ReviewCalendar items={items} today={today} selected={dayFilter} onSelect={setDayFilter} />
+          <ul className={styles.journeys}>
+            <AnimatePresence initial={false}>{journeys(due)}</AnimatePresence>
+          </ul>
         </section>
       )}
 
-      {/* Chapter grid */}
-      {subjects.length > 0 && (
+      {/* Schedule a first study */}
+      {shown.length > 0 && (
         <div data-tour="tour-rep-mark">
-          <ChapterGrid subjects={subjects} srData={srData} onMark={markFirst} rhythm={rhythmEase} onRhythm={chooseNewRhythm} />
+          <ChapterGrid subjects={shown} srData={srData} onMark={markFirst} rhythm={rhythmEase} onRhythm={chooseNewRhythm} />
         </div>
       )}
 
-      {/* Filter pills */}
-      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-        {dayFilter !== null && (
-          <button onClick={() => setDayFilter(null)}
-            style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '5px 12px', borderRadius: 20, border: '1px solid var(--accent)',
-              background: 'var(--accent-subtle)', color: 'var(--accent)', fontSize: '.75rem', fontWeight: 600, cursor: 'pointer' }}>
-            <CalendarDays size={12} strokeWidth={2.4} aria-hidden="true" />
-            {formatDate(today + dayFilter * 86400000, { weekday: 'long', day: 'numeric', month: 'long' })}
-            <X size={12} strokeWidth={2.6} aria-label={t('common.close')} />
-          </button>
-        )}
-        {filters.map(f => (
-          <button key={f.v} onClick={() => { setFilter(f.v); setDayFilter(null); }}
-            style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '5px 14px', borderRadius: 20,
-              border: `1px solid ${filter === f.v ? 'var(--accent)' : 'var(--border)'}`,
-              background: filter === f.v ? 'var(--accent-subtle)' : 'transparent',
-              color: filter === f.v ? 'var(--accent)' : 'var(--text-muted)', fontSize: '.75rem', cursor: 'pointer' }}>
-            {f.dot && <Dot color={f.dot} />}
-            {f.l}
-          </button>
-        ))}
-        {/* Order: by date, or grouped by subject */}
-        <div role="radiogroup" aria-label={t('repetition.sortLabel')}
-          style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 2, padding: 2, borderRadius: 20, background: 'var(--bg-card)' }}>
-          <ArrowDownUp size={12} strokeWidth={2.2} color="var(--text-muted)" aria-hidden="true" style={{ margin: '0 4px 0 6px' }} />
-          {[{ v: 'date', l: t('repetition.sortDate') }, { v: 'subject', l: t('repetition.sortSubject') }].map(o => (
-            <button key={o.v} role="radio" aria-checked={sortBy === o.v} onClick={() => chooseSort(o.v)}
-              style={{ padding: '4px 11px', borderRadius: 16, border: 'none', cursor: 'pointer', fontSize: '.72rem', fontWeight: sortBy === o.v ? 700 : 500,
-                background: sortBy === o.v ? 'var(--accent-subtle)' : 'transparent', color: sortBy === o.v ? 'var(--accent)' : 'var(--text-muted)' }}>
-              {o.l}
+      {/* Upcoming: filter and order */}
+      <section aria-labelledby="sr-upcoming-title" data-tour="tour-rep-list" className={styles.upcomingSection}>
+        <div className={styles.listBar}>
+          <h2 id="sr-upcoming-title" className={styles.sectionTitle}>{t('repetition.upcoming')}</h2>
+          {filters.map(f => (
+            <button key={f.v} type="button" onClick={() => setFilter(f.v)} aria-pressed={filter === f.v}
+              className={styles.filter}>
+              {f.dot && <Dot color={f.dot} />}
+              {f.l}
             </button>
           ))}
+          {/* Order: by date, or grouped by subject */}
+          <div role="radiogroup" aria-label={t('repetition.sortLabel')} className={styles.sort}>
+            <ArrowDownUp size={12} strokeWidth={2.2} color="var(--text-muted)" aria-hidden="true" style={{ margin: '0 4px 0 6px' }} />
+            {[{ v: 'date', l: t('repetition.sortDate') }, { v: 'subject', l: t('repetition.sortSubject') }].map(o => (
+              <button key={o.v} type="button" role="radio" aria-checked={sortBy === o.v} onClick={() => chooseSort(o.v)}
+                className={styles.sortBtn}>
+                {o.l}
+              </button>
+            ))}
+          </div>
         </div>
-      </div>
 
-      {/* SR list */}
-      <div data-tour="tour-rep-list">
-      {displayed.length === 0 ? (
-        <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-          <EmptyState
-            icon={PartyPopper}
-            description={items.length === 0 ? t('repetition.emptyAll') : t('repetition.emptyFiltered')}
-          />
-        </motion.div>
-      ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          {filter === 'all' && dayFilter === null && sortBy === 'date' && due.length > 0 && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '.65rem', fontWeight: 700, color: '#E74C3C', textTransform: 'uppercase', letterSpacing: '.08em' }}>
-              <Dot color="#E74C3C" /> {t('repetition.dueToday')}
-            </div>
-          )}
-          <AnimatePresence>
-            {displayed.flatMap((item, i) => {
-              const card = <SRCard key={item.key} item={item} onValidate={validate} onDelete={deleteEntry} onRhythm={setRhythm} />;
-              // Grouped by subject: the subject's name above its first chapter.
-              if (sortBy !== 'subject' || displayed[i - 1]?.s.id === item.s.id) return [card];
-              return [
-                <motion.div key={`subject-${item.s.id}`} layout
-                  style={{ display: 'flex', alignItems: 'center', gap: 7, marginTop: i ? 6 : 0, fontSize: '.7rem', fontWeight: 800, color: 'var(--text-secondary)' }}>
-                  <Dot color={item.s.color || 'var(--accent)'} /> {item.s.name}
-                </motion.div>,
-                card,
-              ];
-            })}
-          </AnimatePresence>
-        </div>
-      )}
-      </div>
+        {upcoming.length === 0 ? (
+          due.length === 0 && (
+            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
+              <EmptyState icon={PartyPopper}
+                description={items.length === 0 ? t('repetition.emptyAll') : t('repetition.emptyFiltered')} />
+            </motion.div>
+          )
+        ) : (
+          <ul className={styles.journeys}>
+            <AnimatePresence initial={false}>{journeys(upcoming)}</AnimatePresence>
+          </ul>
+        )}
+      </section>
 
       <AnimatePresence>
         {pendingLog && (

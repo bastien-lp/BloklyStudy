@@ -1,5 +1,5 @@
 /**
- * DocLibrary — the "Documents" view of the Syntheses page.
+ * DocLibrary — the student's documents (Cours: one subject's, or all of them).
  * --------------------------------------------------------------------------
  * Upload (drop anywhere on the library, or browse), see how much space is
  * left, filter by subject / search, and act on each document: open, rename,
@@ -13,11 +13,23 @@
  * "Publish to the library" opens PublishModal; published cards carry a
  * "Public" badge (or "Hidden" when moderation took them down).
  *
- * Props: { user, subjects, pseudo, profile, lib, focus, onFocusChange }
+ * SCOPED to one subject (`scopeSubjectId`, the subject page of the Cours
+ * tab): only that subject's documents; the chips are its chapters (plus "no
+ * chapter"), uploads go to the subject (and to a chapter when one is picked),
+ * a card dragged onto a chapter chip is filed under that chapter.
+ *
+ * UNFILED ONLY (`unfiledOnly`, the "Sans matière" view of the Cours tab): the
+ * documents filed under no subject, or under a subject that was deleted
+ * since. Uploads go there too; the subjects are drop targets that file a card
+ * (or upload files) into them, and each card's menu can still move it.
+ *
+ * Everywhere, a document whose subject no longer exists counts as unfiled.
+ *
+ * Props: { user, subjects, pseudo, profile, lib, focus, onFocusChange, scopeSubjectId?, unfiledOnly? }
  *   focus = { subjectId, chapterIdx } | null — narrows the view to a chapter
  */
 
-import { useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   CloudUpload, Search, X, Pencil, FolderInput, Share2, Trash2, Users, Check,
@@ -36,7 +48,9 @@ import { docErrorKey } from './docErrors';
 const DRAG_TYPE = 'application/x-blokly-doc';
 const UNFILED = '__unfiled';
 
-const subjectKey = doc => (doc.subjectId == null ? UNFILED : String(doc.subjectId));
+/** In a subject's own library, documents are grouped by chapter instead. */
+const NO_CHAPTER = '__nochapter';
+const chapterKey = doc => (doc.chapterIdx == null ? NO_CHAPTER : String(doc.chapterIdx));
 const hasFiles = e => [...(e.dataTransfer?.types || [])].includes('Files');
 
 // ── Storage meter ────────────────────────────────────────────────────────────
@@ -107,7 +121,7 @@ function UploadQueue({ queue, onDismiss, maxFileBytes }) {
 }
 
 // ── Subject + chapter picker (upload destination, "move to") ────────────────
-function DestinationPicker({ subjects, value, onChange, compact = false }) {
+function DestinationPicker({ subjects, value, onChange, compact = false, lockSubject = false }) {
   const { t } = useTranslation();
   const subject = subjects.find(s => String(s.id) === String(value.subjectId));
   const chapters = subject?.chapters || [];
@@ -117,11 +131,14 @@ function DestinationPicker({ subjects, value, onChange, compact = false }) {
   };
   return (
     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', flex: 1 }}>
-      <select aria-label={t('common.subject')} style={{ ...sel, flex: '1 1 120px' }} value={value.subjectId ?? ''}
-        onChange={e => onChange({ subjectId: e.target.value || null, chapterIdx: null })}>
-        <option value="">{t('docs.unfiled')}</option>
-        {subjects.map(s => <option key={s.id} value={String(s.id)}>{s.name}</option>)}
-      </select>
+      {/* In a subject's own library the subject is given: only the chapter is picked. */}
+      {!lockSubject && (
+        <select aria-label={t('common.subject')} style={{ ...sel, flex: '1 1 120px' }} value={value.subjectId ?? ''}
+          onChange={e => onChange({ subjectId: e.target.value || null, chapterIdx: null })}>
+          <option value="">{t('docs.unfiled')}</option>
+          {subjects.map(s => <option key={s.id} value={String(s.id)}>{s.name}</option>)}
+        </select>
+      )}
       {chapters.length > 0 && (
         <select aria-label={t('common.chapter')} style={{ ...sel, flex: '1 1 120px' }} value={value.chapterIdx ?? ''}
           onChange={e => onChange({ ...value, chapterIdx: e.target.value === '' ? null : Number(e.target.value) })}>
@@ -138,14 +155,17 @@ function DocCard({ user, doc, subjects, onOpen, onShare, onPublish, lib, index }
   const { t, formatNumber } = useTranslation();
   const [mode, setMode] = useState(null); // null | 'menu' | 'rename' | 'move' | 'delete'
   const [name, setName] = useState('');
-  const [dest, setDest] = useState({ subjectId: doc.subjectId, chapterIdx: doc.chapterIdx });
+  const subject = subjects.find(s => String(s.id) === String(doc.subjectId));
+  // Where "move" starts from: the document's place, or "no subject" when its subject is gone.
+  const here = subject ? { subjectId: doc.subjectId, chapterIdx: doc.chapterIdx } : { subjectId: null, chapterIdx: null };
+  const [dest, setDest] = useState(here);
   const [error, setError] = useState('');
   const { icon: KindIcon, tint } = visualFor(doc.kind);
 
-  const subject = subjects.find(s => String(s.id) === String(doc.subjectId));
   const chapterName = subject && doc.chapterIdx != null
     ? subject.chapters?.[doc.chapterIdx]?.name || t('docs.chapterShort', { count: doc.chapterIdx + 1 })
     : null;
+  const orphan = doc.subjectId != null && !subject; // filed under a subject that was deleted
   const sharedCount = doc.sharedGroups?.length || 0;
 
   async function run(action) {
@@ -156,7 +176,7 @@ function DocCard({ user, doc, subjects, onOpen, onShare, onPublish, lib, index }
 
   const menuItems = [
     { icon: Pencil, label: t('docs.rename'), onClick: () => { setName(doc.name.replace(/\.[^.]+$/, '')); setMode('rename'); } },
-    { icon: FolderInput, label: t('docs.move'), onClick: () => { setDest({ subjectId: doc.subjectId, chapterIdx: doc.chapterIdx }); setMode('move'); } },
+    { icon: FolderInput, label: t('docs.move'), onClick: () => { setDest(here); setMode('move'); } },
     { icon: Share2, label: t('docs.share'), onClick: () => { setMode(null); onShare(doc); } },
     { icon: Globe, label: doc.library ? t('library.editPublication') : t('library.publishAction'), onClick: () => { setMode(null); onPublish(doc); } },
     { icon: Trash2, label: t('docs.delete'), danger: true, onClick: () => setMode('delete') },
@@ -224,6 +244,11 @@ function DocCard({ user, doc, subjects, onOpen, onShare, onPublish, lib, index }
           <div style={{ fontSize: '.62rem', color: subject?.color || 'var(--text-muted)', fontWeight: 600,
             overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{chapterName}</div>
         )}
+        {orphan && (
+          <div title={t('docs.orphanHint')} style={{ fontSize: '.62rem', color: 'var(--text-muted)', fontWeight: 600, fontStyle: 'italic' }}>
+            {t('docs.orphanSubject')}
+          </div>
+        )}
 
         {mode === 'move' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 2 }}>
@@ -272,11 +297,16 @@ function DocCard({ user, doc, subjects, onOpen, onShare, onPublish, lib, index }
 }
 
 // ── Library ─────────────────────────────────────────────────────────────────
-export default function DocLibrary({ user, subjects, pseudo, profile, lib, focus, onFocusChange }) {
+export default function DocLibrary({
+  user, subjects, pseudo, profile, lib, focus, onFocusChange, scopeSubjectId = null, unfiledOnly = false,
+}) {
   const { t, formatNumber } = useTranslation();
-  const [filter, setFilter] = useState('all');      // 'all' | subject key | UNFILED
+  const scoped = scopeSubjectId != null;
+  const scopeKey = scoped ? String(scopeSubjectId) : null;
+  const scopeSubject = scoped ? subjects.find(s => String(s.id) === scopeKey) : null;
+  const [filter, setFilter] = useState('all');      // 'all' | subject key | UNFILED — scoped: chapter key | NO_CHAPTER
   const [search, setSearch] = useState('');
-  const [dest, setDest] = useState({ subjectId: null, chapterIdx: null });
+  const [dest, setDest] = useState({ subjectId: scopeKey, chapterIdx: null });
   const [dragOver, setDragOver] = useState(false);  // files over the library
   const [chipOver, setChipOver] = useState(null);   // chip key under a drag
   const [viewer, setViewer] = useState(null);       // index in `visible`
@@ -285,7 +315,18 @@ export default function DocLibrary({ user, subjects, pseudo, profile, lib, focus
   const inputRef = useRef(null);
   const dragDepth = useRef(0);
 
-  const { docs, usage, queue } = lib;
+  // A document's subject key: its subject, or UNFILED (no subject, or one deleted since).
+  const knownIds = useMemo(() => new Set(subjects.map(s => String(s.id))), [subjects]);
+  const subjectKey = useCallback(d => (d.subjectId != null && knownIds.has(String(d.subjectId)) ? String(d.subjectId) : UNFILED),
+    [knownIds]);
+
+  // Scoped: only this subject's documents, everywhere below; unfiled only: only those.
+  const docs = useMemo(() => {
+    if (scoped) return lib.docs.filter(d => subjectKey(d) === scopeKey);
+    if (unfiledOnly) return lib.docs.filter(d => subjectKey(d) === UNFILED);
+    return lib.docs;
+  }, [lib.docs, scoped, scopeKey, unfiledOnly, subjectKey]);
+  const { usage, queue } = lib;
   const uploadsBlocked = usage?.storageFull;
 
   // Upload destination: the focused chapter when there is one.
@@ -295,14 +336,19 @@ export default function DocLibrary({ user, subjects, pseudo, profile, lib, focus
     const q = search.trim().toLowerCase();
     return docs.filter(d => {
       if (focus) return String(d.subjectId) === String(focus.subjectId) && d.chapterIdx === focus.chapterIdx;
-      if (filter !== 'all' && subjectKey(d) !== filter) return false;
+      if (filter !== 'all' && (scoped ? chapterKey(d) : subjectKey(d)) !== filter) return false;
       return !q || d.name.toLowerCase().includes(q);
     });
-  }, [docs, filter, search, focus]);
+  }, [docs, filter, search, focus, scoped, subjectKey]);
 
   const countBySubject = useMemo(() => {
     const counts = {};
     docs.forEach(d => { counts[subjectKey(d)] = (counts[subjectKey(d)] || 0) + 1; });
+    return counts;
+  }, [docs, subjectKey]);
+  const countByChapter = useMemo(() => {
+    const counts = {};
+    docs.forEach(d => { counts[chapterKey(d)] = (counts[chapterKey(d)] || 0) + 1; });
     return counts;
   }, [docs]);
 
@@ -329,8 +375,22 @@ export default function DocLibrary({ user, subjects, pseudo, profile, lib, focus
   };
 
   // Subject chips accept both dragged cards (move) and dropped files (upload there).
+  // Scoped, the chips are chapters of the one subject.
   function chipDropProps(key) {
     if (key === 'all') return {};
+    if (scoped) {
+      const chapterIdx = key === NO_CHAPTER ? null : Number(key);
+      return {
+        onDragOver: e => { e.preventDefault(); e.stopPropagation(); setChipOver(key); },
+        onDragLeave: () => setChipOver(c => (c === key ? null : c)),
+        onDrop: e => {
+          e.preventDefault(); e.stopPropagation(); setChipOver(null); dragDepth.current = 0; setDragOver(false);
+          const docId = e.dataTransfer.getData(DRAG_TYPE);
+          if (docId) lib.move(docId, scopeKey, chapterIdx).catch(() => {});
+          else if (hasFiles(e)) startUpload(e.dataTransfer.files, { subjectId: scopeKey, chapterIdx });
+        },
+      };
+    }
     const subjectId = key === UNFILED ? null : key;
     return {
       onDragOver: e => { e.preventDefault(); e.stopPropagation(); setChipOver(key); },
@@ -344,7 +404,13 @@ export default function DocLibrary({ user, subjects, pseudo, profile, lib, focus
     };
   }
 
-  const chips = [
+  const chips = scoped ? [
+    { key: 'all', label: t('docs.wholeSubject'), count: docs.length },
+    ...(scopeSubject?.chapters || []).map((c, i) => ({
+      key: String(i), label: c.name || t('docs.chapterShort', { count: i + 1 }), count: countByChapter[String(i)] || 0,
+    })),
+    ...(countByChapter[NO_CHAPTER] && scopeSubject?.chapters?.length ? [{ key: NO_CHAPTER, label: t('docs.noChapter'), count: countByChapter[NO_CHAPTER] }] : []),
+  ] : [
     { key: 'all', label: t('docs.allSubjects'), count: docs.length },
     ...subjects.map(s => ({ key: String(s.id), label: s.name, color: s.color, count: countBySubject[String(s.id)] || 0 })),
     ...(countBySubject[UNFILED] ? [{ key: UNFILED, label: t('docs.unfiled'), count: countBySubject[UNFILED] }] : []),
@@ -401,10 +467,10 @@ export default function DocLibrary({ user, subjects, pseudo, profile, lib, focus
         <input ref={inputRef} type="file" multiple accept={DOC_ACCEPT} hidden
           onChange={e => { startUpload(e.target.files); e.target.value = ''; }} />
 
-        {!focus && !uploadsBlocked && (
+        {!focus && !uploadsBlocked && !unfiledOnly && (!scoped || scopeSubject?.chapters?.length > 0) && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <span style={{ fontSize: '.7rem', color: 'var(--text-muted)' }}>{t('docs.destination')}</span>
-            <DestinationPicker subjects={subjects} value={dest} onChange={setDest} />
+            <DestinationPicker subjects={scoped ? (scopeSubject ? [scopeSubject] : []) : subjects} value={dest} onChange={setDest} lockSubject={scoped} />
           </div>
         )}
         <UploadQueue queue={queue} onDismiss={lib.dismiss} maxFileBytes={usage?.maxFileBytes} />
@@ -431,6 +497,34 @@ export default function DocLibrary({ user, subjects, pseudo, profile, lib, focus
               style={{ width: '100%', boxSizing: 'border-box', padding: '9px 12px 9px 34px', borderRadius: 99, border: '1px solid var(--border)',
                 background: 'var(--bg-input)', color: 'var(--text-primary)', fontSize: '.8rem', fontFamily: 'var(--font-family)' }} />
           </div>
+          {unfiledOnly ? (
+            // No filters here: the subjects are where the documents can go.
+            docs.length > 0 && subjects.length > 0 && (
+              <>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                  <span style={{ fontSize: '.7rem', fontWeight: 700, color: 'var(--text-muted)', marginRight: 2 }}>{t('docs.fileInto')}</span>
+                  {subjects.map(s => {
+                    const key = String(s.id);
+                    const over = chipOver === key;
+                    return (
+                      <span key={key} {...chipDropProps(key)}
+                        style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '5px 11px', borderRadius: 99,
+                          fontSize: '.72rem', fontWeight: 600, transition: 'all .15s',
+                          border: `1px dashed ${over ? 'transparent' : 'var(--border-strong)'}`,
+                          background: over ? 'var(--accent)' : 'transparent',
+                          color: over ? 'var(--bg-base)' : 'var(--text-secondary)',
+                          transform: over ? 'scale(1.06)' : 'none' }}>
+                        <span style={{ width: 7, height: 7, borderRadius: '50%', background: s.color || 'var(--accent)' }} aria-hidden="true" />
+                        {s.name}
+                      </span>
+                    );
+                  })}
+                </div>
+                <div style={{ fontSize: '.66rem', color: 'var(--text-muted)' }}>{t('docs.unfiledDragHint')}</div>
+              </>
+            )
+          ) : (
+          <>
           <div style={{ display: 'flex', gap: 6, overflowX: 'auto', paddingBottom: 2 }} role="tablist" aria-label={t('docs.filterLabel')}>
             {chips.map(c => {
               const active = filter === c.key;
@@ -440,7 +534,7 @@ export default function DocLibrary({ user, subjects, pseudo, profile, lib, focus
                   style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '6px 12px', borderRadius: 99, flexShrink: 0,
                     border: 'none', cursor: 'pointer', fontSize: '.74rem', fontWeight: active ? 700 : 500, transition: 'all .15s',
                     background: over ? 'var(--accent)' : active ? 'var(--accent-subtle)' : 'var(--bg-card)',
-                    color: over ? '#fff' : active ? 'var(--text-primary)' : 'var(--text-muted)',
+                    color: over ? 'var(--bg-base)' : active ? 'var(--text-primary)' : 'var(--text-muted)',
                     transform: over ? 'scale(1.06)' : 'none' }}>
                   {c.color && <span style={{ width: 7, height: 7, borderRadius: '50%', background: c.color }} aria-hidden="true" />}
                   {c.label}
@@ -450,11 +544,15 @@ export default function DocLibrary({ user, subjects, pseudo, profile, lib, focus
             })}
           </div>
           {docs.length > 1 && <div style={{ fontSize: '.66rem', color: 'var(--text-muted)' }}>{t('docs.dragHint')}</div>}
+          </>
+          )}
         </div>
       )}
 
       {/* Grid */}
-      {visible.length === 0 ? (
+      {unfiledOnly && docs.length === 0 ? (
+        <EmptyState icon={Inbox} title={t('docs.unfiledEmptyTitle')} description={t('docs.unfiledEmptyText')} />
+      ) : visible.length === 0 ? (
         <EmptyState icon={Inbox}
           title={docs.length === 0 || focus ? t('docs.emptyTitle') : t('docs.emptyFiltered')}
           description={docs.length === 0 || focus ? t('docs.emptyText') : undefined}

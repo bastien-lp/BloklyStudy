@@ -9,8 +9,11 @@
  *   - Stats   : live figures derived from the public `leaderboard` collection
  *   - En ligne: who is connected right now and what each account uses
  *   - Users   : inspect and adjust a player's XP / level / streak, and their
- *               coin balance (users/{uid}/data/reserve.coins, the only field
- *               of that document it writes)
+ *               coin balance (users/{uid}/data/reserve.coins); give or take
+ *               back the two donation badges; leave a present of coins at
+ *               their house (reserve.gifts, lib/houseGifts). These writes need
+ *               the Firestore rules to let an administrator in `reserve` and
+ *               `leaderboard`
  *   - Groups  : inspect groups, and delete one with its messages
  *   - Themes  : unlock every theme for the current session (local only)
  *   - Config  : the announcement banner, the maintenance switch, which
@@ -35,19 +38,20 @@ import { useState, useEffect, useCallback } from 'react';
 import { motion } from 'motion/react';
 import {
   collection, getDocs, getCountFromServer, doc, updateDoc, deleteDoc,
-  getDoc, setDoc, writeBatch, query, limit as qLimit,
+  getDoc, setDoc, writeBatch, query, limit as qLimit, runTransaction,
 } from '../firebase/firestore';
 import {
   BarChart3, Users as UsersIcon, MessageSquare, Palette, Settings, Radio,
   RefreshCw, Search, Copy, Trash2, Save, X, AlertTriangle, Megaphone, Wrench, ToggleRight,
-  Send, BellRing,
+  Send, BellRing, Gift, HeartHandshake,
 } from 'lucide-react';
 import { auth, db } from '../firebase/config';
 import { THEMES, FONTS } from '../themes/themes';
-import { BADGES } from '../data/badges';
+import { badgeById, knownBadges } from '../data/badges';
 import { levelFromXp } from '../data/levels';
 import { hasHarvester } from '../lib/bambooGarden';
 import { reportSaveError, notify } from '../lib/notify';
+import { GIFT_MAX, readGifts, sendHouseGift } from '../lib/houseGifts';
 import { sendPrivateMessage } from '../lib/privateMessages';
 import { broadcastReach, sendBroadcast, sendTestNotification } from '../lib/notifications';
 import { useTranslation } from '../i18n';
@@ -56,6 +60,13 @@ import { DEV, fmt, inputStyle } from '../lib/devConsole';
 import { StatCard, Chip, Spinner, Empty, ToolButton } from './devUI';
 import DevLive from './DevLive';
 import GroupEmblem from './GroupEmblem';
+import BadgeIcon from './BadgeIcon';
+
+/** The badges that thank a donation (data/badges "Support"): given by hand. */
+const DONATION_BADGES = [
+  { id: 'soutien', label: 'Soutien' },
+  { id: 'grand_mecene', label: 'Grand mécène' },
+];
 
 /** ISO day key for a Firestore ISO string, or '' when absent. */
 const dayOf = iso => (typeof iso === 'string' ? iso.slice(0, 10) : '');
@@ -296,6 +307,9 @@ function TabUsers() {
   const [search, setSearch] = useState('');
   const [coinsForm, setCoinsForm] = useState('');   // the coin balance being edited
   const [savingCoins, setSavingCoins] = useState(false);
+  const [giftForm, setGiftForm] = useState({ coins: '1000', note: '' });
+  const [sendingGift, setSendingGift] = useState(false);
+  const [badgeBusy, setBadgeBusy] = useState(null); // the donation badge being written
 
   async function openUser(uid) {
     setDetailLoading(true);
@@ -315,7 +329,7 @@ function TabUsers() {
     try {
       const snap = await getDoc(doc(db, 'users', uid, 'data', 'reserve'));
       const r = snap.exists() ? snap.data() : {};
-      reserve = { coins: Number(r.coins) || 0, harvester: hasHarvester(r.purchasedCounts) };
+      reserve = { coins: Number(r.coins) || 0, harvester: hasHarvester(r.purchasedCounts), gifts: readGifts(r).length };
     } catch (e) { reportSaveError(e, 'DevPanel — user reserve'); }
     setSelected(s => (s?.uid === uid ? { ...s, reserve } : s));
     setCoinsForm(String(reserve?.coins ?? 0));
@@ -336,6 +350,52 @@ function TabUsers() {
       setCoinsForm(String(coins));
     } catch (e) { reportSaveError(e, 'DevPanel — save coins'); }
     setSavingCoins(false);
+  }
+
+  /** Leaves a wrapped present at the account's house; opening it pays the coins. */
+  async function sendGift() {
+    const coins = parseInt(giftForm.coins, 10) || 0;
+    if (!selected?.uid || sendingGift || coins < 1) return;
+    setSendingGift(true);
+    try {
+      await sendHouseGift(selected.uid, { coins, note: giftForm.note });
+      setSelected(s => ({ ...s, reserve: { ...(s.reserve || {}), gifts: (s.reserve?.gifts || 0) + 1 } }));
+      setGiftForm(f => ({ ...f, note: '' }));
+      notify('system.giftSent', 'success');
+    } catch (e) { reportSaveError(e, 'DevPanel — house gift'); }
+    setSendingGift(false);
+  }
+
+  /**
+   * Gives a donation badge with its bonus XP, or takes both back. Read and
+   * written as one, so a session banked meanwhile is not lost and the bonus
+   * is never counted twice.
+   */
+  async function toggleBadge(id) {
+    if (!selected?.uid || badgeBusy) return;
+    setBadgeBusy(id);
+    const uid = selected.uid;
+    const bonus = badgeById(id)?.xp || 0;
+    try {
+      const next = await runTransaction(db, async tx => {
+        const ref = doc(db, 'users', uid, 'data', 'main');
+        const d = (await tx.get(ref)).data() || {};
+        const owned = Array.isArray(d.earnedBadges) ? d.earnedBadges : [];
+        const had = owned.includes(id);
+        const xp = Math.max(0, (Number(d.xp) || 0) + (had ? -bonus : bonus));
+        const change = {
+          earnedBadges: had ? owned.filter(b => b !== id) : [...owned, id],
+          xp, level: levelFromXp(xp).level,
+        };
+        tx.update(ref, change);
+        return change;
+      });
+      await setDoc(doc(db, 'leaderboard', uid), { xp: next.xp }, { merge: true });
+      patch(list => (list || []).map(u => u.id === uid ? { ...u, xp: next.xp } : u));
+      setSelected(s => (s?.uid === uid ? { ...s, ...next } : s));
+      setForm(f => ({ ...f, xp: next.xp, level: next.level }));
+    } catch (e) { reportSaveError(e, 'DevPanel — donation badge'); }
+    setBadgeBusy(null);
   }
 
   /**
@@ -406,7 +466,6 @@ function TabUsers() {
     ? users.filter(u => (u.pseudo || '').toLowerCase().includes(q) || u.id.toLowerCase().includes(q))
     : users;
 
-  const badgeName = id => BADGES.find(b => b.id === id)?.ico || '•';
 
   return (
     <MasterDetail
@@ -563,6 +622,43 @@ function TabUsers() {
               )}
             </div>
 
+            {/* A present at their house: it waits there until they open it. */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <span style={{ fontSize: '.7rem', color: 'var(--text-muted)' }}>
+                Cadeau dans la maison{selected.reserve?.gifts > 0 ? ` · ${selected.reserve.gifts} en attente d'ouverture` : ''}
+              </span>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                <input type="number" min="1" max={GIFT_MAX} value={giftForm.coins} aria-label="Pièces du cadeau"
+                  onChange={e => setGiftForm(f => ({ ...f, coins: e.target.value }))}
+                  style={{ ...inputStyle, width: 90 }} />
+                <input value={giftForm.note} maxLength={140} placeholder="Petit mot (facultatif)" aria-label="Petit mot"
+                  onChange={e => setGiftForm(f => ({ ...f, note: e.target.value }))}
+                  style={{ ...inputStyle, flex: 1, minWidth: 120 }} />
+              </div>
+              <ToolButton icon={Gift} onClick={sendGift} disabled={sendingGift || !(parseInt(giftForm.coins, 10) > 0)} tone="var(--accent)">
+                {sendingGift ? 'Envoi…' : 'Déposer le cadeau'}
+              </ToolButton>
+            </div>
+
+            {/* Donation badges, with the bonus XP they carry. */}
+            {selected.exists && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <span style={{ fontSize: '.7rem', color: 'var(--text-muted)' }}>Badges de don</span>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  {DONATION_BADGES.map(({ id, label }) => {
+                    const has = selected.earnedBadges?.includes(id);
+                    const bonus = badgeById(id)?.xp || 0;
+                    return (
+                      <ToolButton key={id} icon={HeartHandshake} onClick={() => toggleBadge(id)} disabled={!!badgeBusy}
+                        tone={has ? undefined : 'var(--accent)'}>
+                        {has ? `Retirer « ${label} »` : `Donner « ${label} » (+${fmt(bonus)} XP)`}
+                      </ToolButton>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             {/* Private message — available whatever the account holds, since
                 it writes to the conversation, not to the user document. */}
             {selected.uid !== auth.currentUser?.uid && (
@@ -578,14 +674,14 @@ function TabUsers() {
               </div>
             )}
 
-            {selected.earnedBadges?.length > 0 && (
+            {knownBadges(selected.earnedBadges).length > 0 && (
               <div>
                 <div style={{ fontSize: '.68rem', color: 'var(--text-muted)', marginBottom: 6 }}>
-                  {selected.earnedBadges.length} badge(s)
+                  {knownBadges(selected.earnedBadges).length} badge(s) du catalogue actuel
                 </div>
                 <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-                  {selected.earnedBadges.map(b => (
-                    <Chip key={b}>{badgeName(b)} {b}</Chip>
+                  {knownBadges(selected.earnedBadges).map(b => (
+                    <Chip key={b}><BadgeIcon id={b} size={18} /> {b}</Chip>
                   ))}
                 </div>
               </div>
@@ -827,9 +923,9 @@ function TabThemes({ onUnlockAll, allUnlocked }) {
 
 /** What each flag is called in the console (administrators only — see header). */
 const FEATURE_LABELS = {
-  planning: 'Planning', todo: 'To-do', progress: 'Progression', confidence: 'Confiance',
-  syntheses: 'Synthèses', flashcards: 'Flashcards', repetition: 'Révisions', exams: 'Examens',
-  stats: 'Stats', reserve: 'Home (jardin et maison)', groups: 'Groupes', journal: 'Journal',
+  planning: 'Planning', todo: 'To-do (corde du planning)', progress: 'Cours → Statistiques et Progression', confidence: 'Confiance',
+  syntheses: 'Cours → documents d’une matière', flashcards: 'Cours → flashcards', repetition: 'Cours → Rév. J', exams: 'Examens (frise + calculateur)',
+  stats: 'Stats (aperçu dans Cours → Statistiques)', reserve: 'Home (jardin et maison)', groups: 'Social (groupes)', journal: 'Cours → Journal',
   whoarewe: 'À propos',
   autoPlan: 'Plan de révision automatique',
   calendarImport: 'Import de calendrier',

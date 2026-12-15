@@ -34,15 +34,23 @@
  *     group is not an easy way to farm coins, and a member must have put in
  *     MIN_SHARE minutes themselves to collect.
  *
- * Stored shape — `groupGroves/{groupId}/{uid}`:
+ * Stored shape — `groupGroves/{groupId}/{uid}` (a private conversation's grove:
+ * `privateRooms/{convId}/grove/{uid}`, lib/duoRoom):
  *   { week: "YYYY-Www", mins: number, pseudo: string, at: ms }
- * A member writing in a new week replaces their own node, so nothing piles up.
+ * and, added for the game (lib/groveGame; all optional):
+ *   days  { d1…d7: true }   the weekdays I focused on with the group
+ *   water { [uid]: n }      the drops I gave, and to whom
+ *   leaf  { day, best, drops }  the leaf game: my best today, drops won this week
+ *   won   { "YYYY-Www": true }  the weeks I saw the goal reached
+ * A member writing in a new week replaces their own node, so nothing piles
+ * up; only `won` is carried over, since it is the grove's lasting garden.
  */
 
 import { ref as dbRef, onValue, runTransaction as rtdbTransaction } from '../firebase/database';
 import { doc, runTransaction } from '../firebase/firestore';
 import { db, rtdb } from '../firebase/config';
-import { weekKey } from './dayKeys';
+import { dayKey, weekKey } from './dayKeys';
+import { duoPath, isDuoRoom } from './duoRoom';
 
 /** Minutes of focus each member is expected to bring in a week. */
 export const GOAL_PER_MEMBER = 120;
@@ -57,14 +65,17 @@ const MAX_PAID_MINS = 20 * 60;
 /** Sanity cap on one write, so a bad value can never dominate a total. */
 const MAX_MINS = 7 * 24 * 60;
 
-const groveRef = groupId => dbRef(rtdb, `groupGroves/${groupId}`);
-const myGroveRef = (groupId, uid) => dbRef(rtdb, `groupGroves/${groupId}/${uid}`);
+const grovePath = groupId => (isDuoRoom(groupId) ? duoPath(groupId, 'grove') : `groupGroves/${groupId}`);
+const groveRef = groupId => dbRef(rtdb, grovePath(groupId));
+const myGroveRef = (groupId, uid) => dbRef(rtdb, `${grovePath(groupId)}/${uid}`);
 
 /** The week a grove belongs to — the same ISO week the rest of the app uses. */
 export const groveWeek = (now = new Date()) => weekKey(now);
 
 /** The key one reward is remembered under, in the member's own document. */
 export const claimKey = (groupId, week) => `${groupId}:${week}`;
+/** The same, for one of the week's smaller prizes (a chest, the mission, a bloom). */
+export const bonusKey = (groupId, prize, week) => `${groupId}:${prize}:${week}`;
 
 /**
  * Live view of a group's grove.
@@ -85,17 +96,69 @@ export function subscribeGrove(groupId, cb) {
 export async function addGroveMinutes(groupId, uid, mins, pseudo = '', now = new Date()) {
   const added = Math.max(0, Math.min(MAX_MINS, Math.round(Number(mins) || 0)));
   if (!groupId || !uid || added === 0) return;
-  const week = groveWeek(now);
-  await rtdbTransaction(myGroveRef(groupId, uid), current => {
-    const sameWeek = current && current.week === week;
-    const base = sameWeek ? Math.max(0, Math.min(MAX_MINS, Number(current.mins) || 0)) : 0;
+  const addTo = node => ({
+    ...node,
+    mins: Math.min(MAX_MINS, Math.max(0, Number(node.mins) || 0) + added),
+    pseudo: String(pseudo || node.pseudo || '').slice(0, 40),
+    at: Date.now(),
+  });
+  const day = `d${((now.getDay() + 6) % 7) + 1}`; // d1: Monday … d7: Sunday
+  try {
+    await updateMyNode(groupId, uid, node => addTo({ ...node, days: { ...node.days, [day]: true } }), now);
+  } catch {
+    // Rules written before the game may refuse its fields: the minutes first.
+    await rtdbTransaction(myGroveRef(groupId, uid), current => {
+      const { week, mins, pseudo: name, at } = addTo(nodeOfWeek(current, groveWeek(now)));
+      return { week, mins, pseudo: name, at };
+    });
+  }
+}
+
+/** My node as it stands in `week`: a past week's is emptied, its garden kept. */
+function nodeOfWeek(current, week) {
+  if (current?.week === week) return current;
+  return { week, mins: 0, pseudo: current?.pseudo || '', at: Date.now(), ...(current?.won ? { won: current.won } : null) };
+}
+
+/**
+ * Changes my own node, as one transaction. `change(node)` returns the new
+ * node, or undefined to leave everything as it is.
+ * @returns {Promise<boolean>} whether it was written
+ */
+async function updateMyNode(groupId, uid, change, now = new Date()) {
+  const result = await rtdbTransaction(myGroveRef(groupId, uid), current => change(nodeOfWeek(current, groveWeek(now))));
+  return result?.committed !== false;
+}
+
+/** Gives one of my drops to another member's bamboo. `left`: the drops I still have. */
+export function waterBamboo(groupId, uid, toUid, left, pseudo = '') {
+  if (!groupId || !uid || !toUid || toUid === uid || !(left > 0)) return Promise.resolve(false);
+  return updateMyNode(groupId, uid, node => ({
+    ...node, pseudo: node.pseudo || String(pseudo).slice(0, 40), at: Date.now(),
+    water: { ...node.water, [toUid]: (Number(node.water?.[toUid]) || 0) + 1 },
+  }));
+}
+
+/**
+ * Saves a round of the leaf game: my best of the day, and one drop the first
+ * time the day's goal is reached.
+ */
+export function saveLeafRound(groupId, uid, score, goal, pseudo = '') {
+  const today = dayKey();
+  return updateMyNode(groupId, uid, node => {
+    const best = node.leaf?.day === today ? Number(node.leaf.best) || 0 : 0;
+    if (score <= best) return undefined;
+    const wins = best < goal && score >= goal;
     return {
-      week,
-      mins: Math.min(MAX_MINS, base + added),
-      pseudo: String(pseudo || (sameWeek ? current.pseudo : '') || '').slice(0, 40),
-      at: Date.now(),
+      ...node, pseudo: node.pseudo || String(pseudo).slice(0, 40), at: Date.now(),
+      leaf: { day: today, best: score, drops: (Number(node.leaf?.drops) || 0) + (wins ? 1 : 0) },
     };
   });
+}
+
+/** Records that the goal was reached this week, for the lasting garden. */
+export function keepWonWeek(groupId, uid, week) {
+  return updateMyNode(groupId, uid, node => (node.won?.[week] ? undefined : { ...node, won: { ...node.won, [week]: true } }));
 }
 
 /**
@@ -184,9 +247,19 @@ function pruneClaims(claims = {}, week, previousWeek) {
  */
 export async function claimGroveReward(uid, groupId, myMins = 0, now = new Date()) {
   if (!uid || !groupId) return 0;
+  return payOnce(uid, claimKey(groupId, groveWeek(now)), groveReward(myMins).coins, now);
+}
+
+/** Pays one of the week's smaller prizes (lib/groveGame), once. @returns the coins paid */
+export async function claimGroveBonus(uid, groupId, prize, coins, now = new Date()) {
+  if (!uid || !groupId || !(coins > 0)) return 0;
+  return payOnce(uid, bonusKey(groupId, prize, groveWeek(now)), coins, now);
+}
+
+/** Credits `coins` under `key` in my reserve, unless that key was already paid. */
+async function payOnce(uid, key, coins, now) {
   const week = groveWeek(now);
   const previous = groveWeek(new Date(now.getTime() - 7 * 86_400_000));
-  const key = claimKey(groupId, week);
   const ref = doc(db, 'users', uid, 'data', 'reserve');
   let paid = 0;
 
@@ -195,7 +268,7 @@ export async function claimGroveReward(uid, groupId, myMins = 0, now = new Date(
     const data = snap.exists() ? snap.data() : {};
     const claims = data.groveClaims || {};
     if (claims[key]) { paid = 0; return; }
-    paid = groveReward(myMins).coins;
+    paid = coins;
     tx.set(ref, {
       coins: (Number(data.coins) || 0) + paid,
       groveClaims: { ...pruneClaims(claims, week, previous), [key]: true },

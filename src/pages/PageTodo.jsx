@@ -1,690 +1,1036 @@
 /**
- * PageTodo — Task manager
+ * PageTodo — Task manager, drawn as a cork board
  * --------------------------------------------------------------------------
- * Tasks are stored in `users/{uid}/data/main` under `todos`:
- *   todo = { id, title, priority, subjId, due, recur, done, doneAt, createdAt }
- *   - priority : 'high' | 'medium' | 'low'
- *   - recur    : '' | 'daily' | 'weekly' (spawns the next occurrence on complete)
+ * Tasks are stored in `users/{uid}/data/main` under `todos` (shape unchanged):
+ *   todo = { id, title, priority, subjId, due, recur, done, doneAt, createdAt, subtasks? }
+ *   - priority : 'high' | 'medium' | 'low'  → the colour of the sticky note
+ *   - recur    : '' | 'daily' | 'weekly'     (completing spawns the next occurrence)
  *   - done/doneAt : completion flag + ISO timestamp (drives auto-delete)
  *
- * The page also surfaces spaced-repetition reviews that are due today (read
- * from `srData`), with a shortcut to the Rév. J page via `onNavigate`.
+ * Every open task is a sticky note pinned on the board: its tilt and offsets
+ * come from its id (stable across renders), the pin takes the subject colour
+ * (red when overdue). The student completes a task by ticking its checkbox or
+ * by pulling the note down: the note tears off and falls into the "Done"
+ * basket at the bottom edge of the board. The basket lists the done tasks
+ * with an undo, and holds the auto-delete setting.
  *
- * The "auto-delete" preference lives in localStorage ('todo-autodelete').
+ * Auto-delete: done tasks are removed once `doneAt` is older than the chosen
+ * delay. The sweep runs on every snapshot (so on load), every minute while the
+ * page is open and whenever the tab becomes visible again. A done task with no
+ * valid `doneAt` (older data) is stamped with "now" the first time it is seen,
+ * so it expires normally. The preference lives in localStorage
+ * ('todo-autodelete': 'off' | '1h' | '24h' | '48h').
  *
- * Props: { user, onNavigate } — onNavigate(tabId) switches the active page.
+ * A recurring task's next occurrence is created in the same update — and the
+ * same Firestore write — as the completion, with a fresh unique id.
+ *
+ * `embedded`: the board is drawn inside the planning's blind
+ * (components/TodoCord). The wooden frame is then the whole panel: the title
+ * and the figures sit on its top rail in cream, and the cork scrolls inside
+ * the frame while the basket stays in view on its lower edge.
+ *
+ * Props: { user, embedded? }
  */
 
-import { useState, useEffect, useRef } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
+import { useState, useEffect, useRef, useCallback, useId, useMemo } from 'react';
+import { motion, AnimatePresence, useDragControls, useReducedMotion, useAnimate } from 'motion/react';
 import { doc, onSnapshot, updateDoc } from '../firebase/firestore';
 import {
-  X, Plus, Pencil, Trash2, TriangleAlert, Repeat, CalendarDays, Sparkles, Flame, Search, Inbox,
+  X, Plus, Trash2, Repeat, CalendarDays, Search, Flame, Pin, Check, RotateCcw, Timer,
 } from 'lucide-react';
 import { db } from '../firebase/config';
 import { useTranslation } from '../i18n';
 import { GuidedTour, useGuidedTour, TourButton } from '../components/GuidedTour';
-import { EmptyState } from '../components/ui';
+import { Button } from '../components/ui';
 import { reportSaveError } from '../lib/notify';
+import { dayKey, localDayStart } from '../lib/dayKeys';
 import { PAGE_MAX_W } from '../components/ui/scale';
+import styles from './PageTodo.module.css';
 
-// Priority definitions. `labelKey` is resolved at render time.
-const P = {
-  high:   { labelKey: 'todo.prioHigh',   color: '#ff4d6d', glow: 'rgba(255,77,109,.3)', bg: 'rgba(255,77,109,.08)' },
-  medium: { labelKey: 'todo.prioMedium', color: '#f4a261', glow: 'rgba(244,162,97,.2)', bg: 'rgba(244,162,97,.06)' },
-  low:    { labelKey: 'todo.prioLow',    color: '#52b788', glow: 'rgba(82,183,136,.2)', bg: 'rgba(82,183,136,.06)' },
+/* ─────────────────────────────── constants ─────────────────────────────── */
+
+/** Paper colour of a note by priority (fixed: physical paper, dark ink on top). */
+const PAPER = {
+  high:   { paper: '#F7B9AA', edge: '#EC9F8C', labelKey: 'todo.prioHigh' },
+  medium: { paper: '#F8E28C', edge: '#E9CF6C', labelKey: 'todo.prioMedium' },
+  low:    { paper: '#CDE6B8', edge: '#B4D39C', labelKey: 'todo.prioLow' },
 };
+const PRIORITIES = ['high', 'medium', 'low'];
+const PRIORITY_ORDER = { high: 0, medium: 1, low: 2 };
 
-/** Icon + text on one line, for buttons and chips that used to lead with an emoji. */
-const WITH_ICON = { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 5 };
+/** Pin colours: overdue notes get a red pin, notes without a subject a steel one. */
+const LATE_PIN = '#D2382F';
+const PLAIN_PIN = '#8E939B';
 
-/** A priority's colour as a small dot, where an emoji circle used to be. */
-function PriorityDot({ color, size = 8 }) {
-  return <span aria-hidden="true" style={{ width: size, height: size, borderRadius: '50%', background: color, flexShrink: 0 }} />;
-}
-
-/** The due date, with a warning sign when it has passed. */
-function DueLabel({ label, overdue, fontSize }) {
-  return (
-    <span style={{ ...WITH_ICON, gap: 3, fontSize, color: overdue ? '#ff4d6d' : 'var(--text-muted)', fontWeight: overdue ? 700 : 400 }}>
-      {overdue && <TriangleAlert size={11} strokeWidth={2.4} />}
-      {label}
-    </span>
-  );
-}
-
-// Auto-delete delays (ms) by preference value.
+/** Auto-delete delays (ms) by preference value. */
 const AUTO_DELETE_MS = { off: Infinity, '1h': 3600000, '24h': 86400000, '48h': 172800000 };
+const AUTO_DELETE_OPTIONS = [
+  { v: 'off', key: 'todo.autoNever' },
+  { v: '1h',  key: 'todo.auto1h' },
+  { v: '24h', key: 'todo.auto24h' },
+  { v: '48h', key: 'todo.auto48h' },
+];
+const DEFAULT_AUTO_DELETE = '24h';
 
-function isOverdue(t) {
-  if (!t.due || t.done) return false;
-  const today = new Date(); today.setHours(0, 0, 0, 0);
-  return new Date(t.due) < today;
+const DAY_MS = 86_400_000;
+const SWEEP_EVERY_MS = 60_000;
+
+/** Pulling a note down further than this (px), or flicking it, tears it off. */
+const TEAR_DISTANCE = 70;
+const TEAR_VELOCITY = 600;
+
+/** Subtasks shown on a note before a "+N" link to the editor. */
+const MAX_SUBTASKS_SHOWN = 4;
+
+/** Width of the editor note, used to grow it from the pad or the clicked note. */
+const EDITOR_W = 440;
+
+/**
+ * How each note leaves the board, keyed by task id. Written when a task is
+ * completed (falls into the basket) and read by the note's exit animation
+ * through AnimatePresence `custom`. Notes without an entry simply fade out.
+ */
+const exitPaths = new Map();
+
+/**
+ * Notes that should drop in with the "pinned" animation, keyed by id, with
+ * the delay to wait before dropping (new, restored or recurring notes).
+ * Other notes that appear (filter changes) only fade in.
+ */
+const freshNotes = new Map();
+
+/* ──────────────────────────────── helpers ──────────────────────────────── */
+
+/** Deterministic pseudo-random layout values for a note, derived from its id. */
+function noteSeed(id) {
+  let h = 2166136261;
+  const s = String(id);
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+  const part = k => ((h >>> (k * 5)) & 31) / 31; // 0..1
+  return {
+    rotate: (part(0) - 0.5) * 9,   // −4.5°..4.5°
+    jx: (part(1) - 0.5) * 14,      // horizontal jitter (px)
+    jy: (part(2) - 0.5) * 20,      // vertical jitter (px)
+    wv: (part(3) - 0.5) * 16,      // width variation (px)
+    pinX: (part(4) - 0.5) * 24,    // pin position along the top edge (px)
+  };
 }
 
-/** Human-readable due-date label, localized. */
-function formatDueDate(d, t, formatDate) {
-  if (!d) return null;
-  const today = new Date(); today.setHours(0, 0, 0, 0);
-  const diff = Math.ceil((new Date(d) - today) / 86400000);
+/** Same id rule as before (a timestamp), but never equal to an existing id. */
+function freshId(list) {
+  const maxId = list.reduce((m, x) => (typeof x.id === 'number' && x.id > m ? x.id : m), 0);
+  return Math.max(Date.now(), maxId + 1);
+}
+
+/** The auto-delete delay for a preference value. */
+function delayFor(pref) {
+  return AUTO_DELETE_MS[pref] ?? AUTO_DELETE_MS[DEFAULT_AUTO_DELETE];
+}
+
+/**
+ * Auto-delete pass. Stamps done tasks lacking a valid `doneAt` with `now`,
+ * drops done tasks older than `delayMs`. Returns the same array when nothing
+ * changed, so callers can skip the write.
+ */
+function sweepDone(list, delayMs, now) {
+  let changed = false;
+  const nowIso = new Date(now).toISOString();
+  const out = [];
+  for (const task of list) {
+    if (!task.done) { out.push(task); continue; }
+    const at = Date.parse(task.doneAt);
+    if (!Number.isFinite(at)) { out.push({ ...task, doneAt: nowIso }); changed = true; continue; }
+    if (now - at >= delayMs) { changed = true; continue; }
+    out.push(task);
+  }
+  return changed ? out : list;
+}
+
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** 'YYYY-MM-DD' moved by `days` local calendar days. */
+function shiftDay(due, days) {
+  const [y, m, d] = due.split('-').map(Number);
+  return dayKey(new Date(y, m - 1, d + days));
+}
+
+/** The next occurrence of a recurring task: unchecked, subtasks reset, due date advanced. */
+function nextOccurrence(task, id, nowIso) {
+  const step = task.recur === 'weekly' ? 7 : task.recur === 'daily' ? 1 : 0;
+  return {
+    ...task,
+    id,
+    done: false,
+    doneAt: null,
+    createdAt: nowIso,
+    subtasks: (task.subtasks || []).map(st => ({ ...st, done: false })),
+    due: task.due && step && DATE_RE.test(task.due) ? shiftDay(task.due, step) : task.due,
+  };
+}
+
+function isOverdue(task, today) {
+  return !task.done && typeof task.due === 'string' && DATE_RE.test(task.due) && task.due < today;
+}
+
+/** Human-readable due-date label, localized, counted in local calendar days. */
+function formatDueDate(due, today, t, formatDate) {
+  if (!due) return null;
+  const diff = Math.round((localDayStart(due) - localDayStart(today)) / DAY_MS);
+  if (!Number.isFinite(diff)) return null;
   if (diff === 0) return t('common.today');
   if (diff === 1) return t('common.tomorrow');
   if (diff < 0)  return t('todo.daysOverdue', { count: Math.abs(diff) });
   if (diff < 7)  return t('todo.inDays', { count: diff });
-  return formatDate(d, { day: 'numeric', month: 'short' });
+  return formatDate(due, { day: 'numeric', month: 'short' });
 }
 
-// ── Animated checkbox ────────────────────────────────────────────────────────
-function Checkbox({ done, color, onClick }) {
-  return (
-    <button onClick={onClick}
-      style={{ width: 22, height: 22, borderRadius: 6, flexShrink: 0, cursor: 'pointer', border: `2px solid ${done ? color : 'var(--border-strong)'}`, background: done ? color : 'transparent', display: 'flex', alignItems: 'center', justifyContent: 'center', transition: 'border-color .2s, background .2s' }}>
-      {done && (
-        <svg width="12" height="12" viewBox="0 0 12 12">
-          <path d="M2 6l3 3 5-5" stroke="white" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" fill="none" />
-        </svg>
-      )}
-    </button>
-  );
+/** Local day a done task was completed on ('' when unknown). */
+function doneDay(task) {
+  const at = Date.parse(task.doneAt);
+  return Number.isFinite(at) ? dayKey(new Date(at)) : '';
 }
 
-// ── Subtask checklist (shown under a task that has subtasks) ──────────────────
-function SubtaskList({ subtasks, color, onToggle }) {
-  if (!subtasks?.length) return null;
+/**
+ * Where a completed note has to travel to land in the basket. Measured once,
+ * when the task is completed: from the note's layout centre (its rect minus
+ * any translation it currently has, e.g. while being pulled down) to the
+ * basket's opening.
+ */
+function fallPath(noteEl, basketEl) {
+  if (!noteEl || !basketEl) return { kind: 'fall', x0: 0, y0: 0, dx: 0, dy: 260 };
+  let x0 = 0, y0 = 0;
+  try {
+    const m = new DOMMatrixReadOnly(getComputedStyle(noteEl).transform);
+    x0 = m.m41; y0 = m.m42;
+  } catch { /* no transform: identity */ }
+  const n = noteEl.getBoundingClientRect();
+  const b = basketEl.getBoundingClientRect();
+  return {
+    kind: 'fall',
+    x0, y0,
+    dx: b.left + b.width / 2 - (n.left + n.width / 2 - x0),
+    dy: b.top + b.height * 0.45 - (n.top + n.height / 2 - y0),
+  };
+}
+
+/** Exit keyframes: pop off the pin, tumble, shrink into the basket (≈700 ms). */
+function fallExit(p, rotate) {
+  const spin = p.dx >= 0 ? 1 : -1;
+  return {
+    x: [p.x0, p.x0 + p.dx * 0.06, p.dx * 0.55, p.dx],
+    y: [p.y0, p.y0 - 16, p.dy * 0.5, p.dy],
+    rotate: [rotate, rotate + 8 * spin, rotate + 34 * spin, rotate + 80 * spin],
+    scale: [1, 1.05, 0.78, 0.3],
+    opacity: [1, 1, 1, 0],
+    zIndex: 4,
+    transition: { duration: 0.7, times: [0, 0.16, 0.58, 1], ease: ['easeOut', 'easeIn', 'easeIn'] },
+  };
+}
+
+/* ─────────────────────────────── the note ─────────────────────────────── */
+
+/**
+ * One sticky note. `ref` goes to the list item so AnimatePresence
+ * (popLayout) can lift it out of the flow while it leaves.
+ */
+function Note({ ref, todo, subject, today, reduceMotion, onComplete, onEdit, onToggleSubtask }) {
+  const { t, formatDate } = useTranslation();
+  const controls = useDragControls();
+  const seed = useMemo(() => noteSeed(todo.id), [todo.id]);
+  const metaId = useId();
+
+  const overdue = isOverdue(todo, today);
+  const paper = PAPER[todo.priority] || PAPER.medium;
+  const pin = overdue ? LATE_PIN : (subject?.color || PLAIN_PIN);
+  const dueLabel = formatDueDate(todo.due, today, t, formatDate);
+  const subtasks = Array.isArray(todo.subtasks) ? todo.subtasks : [];
+  const shown = subtasks.slice(0, MAX_SUBTASKS_SHOWN);
+  const hidden = subtasks.length - shown.length;
+  const fresh = freshNotes.get(todo.id);
+
+  const variants = {
+    enter: reduceMotion
+      ? { opacity: 0 }
+      : fresh != null
+        ? { opacity: 0, y: -48, scale: 1.1, rotate: seed.rotate - 10 }
+        : { opacity: 0, scale: 0.94, rotate: seed.rotate },
+    rest: {
+      opacity: 1, x: 0, y: 0, scale: 1, rotate: seed.rotate,
+      transition: reduceMotion
+        ? { duration: 0.2 }
+        : fresh != null
+          ? { type: 'spring', stiffness: 300, damping: 17, delay: fresh }
+          : { duration: 0.22 },
+    },
+    exit: paths => {
+      const p = paths?.get(todo.id);
+      if (p?.kind === 'fall' && !reduceMotion) return fallExit(p, seed.rotate);
+      return reduceMotion
+        ? { opacity: 0, transition: { duration: 0.2 } }
+        : { opacity: 0, scale: 0.92, transition: { duration: 0.18 } };
+    },
+  };
+
+  // The pin pops off first when the note is torn, and is pushed in when it lands.
+  const pinVariants = {
+    enter: fresh != null && !reduceMotion ? { opacity: 0, scale: 1.8, y: -10 } : {},
+    rest: {
+      opacity: 1, scale: 1, y: 0,
+      transition: { delay: (fresh || 0) + 0.18, type: 'spring', stiffness: 500, damping: 20 },
+    },
+    exit: paths => (paths?.get(todo.id)?.kind === 'fall' && !reduceMotion
+      ? { opacity: 0, y: -24, x: 8, scale: 1.4, transition: { duration: 0.18, ease: 'easeOut' } }
+      : {}),
+  };
+
+  // Mouse/pen can pull the note from anywhere that is not a control;
+  // touch only from the top strip, so the page still scrolls under a finger.
+  function startTear(e) {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    const onStrip = e.target.closest('[data-tear]');
+    if (e.pointerType === 'touch' && !onStrip) return;
+    if (!onStrip && e.target.closest('button, input, label, select, textarea, a')) return;
+    controls.start(e);
+  }
+
+  function endTear(_, info) {
+    if (info.offset.y > TEAR_DISTANCE || info.velocity.y > TEAR_VELOCITY) onComplete(todo.id);
+  }
+
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 8, paddingLeft: 2 }}>
-      {subtasks.map((st, i) => (
-        <button key={i} onClick={() => onToggle(i)}
-          style={{ display: 'flex', alignItems: 'center', gap: 7, background: 'transparent', border: 'none',
-            cursor: 'pointer', padding: 0, textAlign: 'left', width: '100%' }}>
-          <span style={{ width: 15, height: 15, borderRadius: 4, flexShrink: 0,
-            border: `1.5px solid ${st.done ? color : 'var(--border-strong)'}`, background: st.done ? color : 'transparent',
-            display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
-            {st.done && (
-              <svg width="9" height="9" viewBox="0 0 12 12"><path d="M2 6l3 3 5-5" stroke="white" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" fill="none" /></svg>
-            )}
+    <motion.li
+      ref={ref}
+      data-note-id={todo.id}
+      data-late={overdue || undefined}
+      className={styles.note}
+      style={{
+        '--paper': paper.paper, '--paper-edge': paper.edge, '--pin': pin,
+        '--jx': `${seed.jx}px`, '--jy': `${seed.jy}px`, '--wv': `${seed.wv}px`, '--pin-x': `${seed.pinX}px`,
+      }}
+      layout={reduceMotion ? false : 'position'}
+      custom={exitPaths}
+      variants={variants}
+      initial="enter"
+      animate="rest"
+      exit="exit"
+      onAnimationComplete={def => { if (def === 'rest') freshNotes.delete(todo.id); }}
+      drag="y"
+      dragListener={false}
+      dragControls={controls}
+      dragConstraints={{ top: 0, bottom: 0 }}
+      dragElastic={{ top: 0, bottom: 0.9 }}
+      whileDrag={reduceMotion ? undefined : { scale: 1.03, zIndex: 20 }}
+      onPointerDown={startTear}
+      onDragEnd={endTear}
+    >
+      <div className={styles.tear} data-tear title={t('todo.dragHint')} aria-hidden="true">
+        <motion.span className={styles.pin} custom={exitPaths} variants={pinVariants} />
+      </div>
+
+      <div className={styles.noteHead}>
+        <label className={styles.check}>
+          <input type="checkbox" checked={false} onChange={() => onComplete(todo.id)}
+            aria-label={t('todo.markDone', { title: todo.title })} aria-describedby={metaId} />
+          <svg className={styles.checkMark} viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M6 12.5l4 4 8-9" />
+          </svg>
+        </label>
+        <button type="button" className={styles.titleBtn}
+          onClick={e => onEdit(todo, e.currentTarget.closest('li'))}
+          aria-label={t('todo.editNamed', { title: todo.title })}>
+          {todo.title}
+        </button>
+      </div>
+
+      <div id={metaId} className={styles.meta}>
+        {subject && (
+          <span className={styles.subject} style={{ '--subj': subject.color || PLAIN_PIN }}>
+            <span className={styles.subjectDot} aria-hidden="true" />{subject.name}
           </span>
-          <span style={{ fontSize: '.72rem', color: st.done ? 'var(--text-muted)' : 'var(--text-secondary)',
-            textDecoration: st.done ? 'line-through' : 'none' }}>{st.text}</span>
-        </button>
-      ))}
-    </div>
-  );
-}
-
-/** "2/3" progress chip for a task's subtasks, or null when there are none. */
-function SubtaskBadge({ subtasks }) {
-  if (!subtasks?.length) return null;
-  const done = subtasks.filter(st => st.done).length;
-  const all = subtasks.length;
-  return (
-    <span style={{ fontSize: '.58rem', padding: '1px 6px', borderRadius: 8, fontWeight: 700,
-      background: done === all ? 'rgba(39,174,96,.15)' : 'var(--bg-card-hover)',
-      color: done === all ? '#27AE60' : 'var(--text-muted)' }}>
-      {done}/{all}
-    </span>
-  );
-}
-
-// ── Big card (urgent tasks) ──────────────────────────────────────────────────
-function UrgentCard({ todo, subjects, onToggle, onDelete, onEdit, onToggleSubtask }) {
-  const { t, formatDate } = useTranslation();
-  const p = P[todo.priority] || P.medium;
-  const subj = subjects.find(s => s.id === todo.subjId);
-  const overdue = isOverdue(todo);
-  const dateLabel = formatDueDate(todo.due, t, formatDate);
-
-  return (
-    <motion.div initial={{ opacity: 0, scale: .95 }} animate={{ opacity: 1, scale: 1 }}
-      whileHover={{ y: -2 }}
-      style={{
-        background: `linear-gradient(135deg, ${p.bg} 0%, rgba(255,255,255,.03) 100%)`,
-        border: `1px solid ${p.color}40`,
-        borderLeft: `4px solid ${p.color}`,
-        borderRadius: 16,
-        padding: '1.4rem',
-        boxShadow: `0 8px 32px ${p.glow}`,
-        position: 'relative',
-        overflow: 'hidden',
-        opacity: todo.done ? 0.4 : 1,
-      }}>
-
-      {/* Glow */}
-      <div style={{ position: 'absolute', top: -30, right: -30, width: 100, height: 100, borderRadius: '50%', background: p.color, opacity: .06, filter: 'blur(30px)', pointerEvents: 'none' }} />
-
-      <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10, marginBottom: 10 }}>
-        <Checkbox done={todo.done} color={p.color} onClick={() => onToggle(todo.id)} />
-        <div style={{ flex: 1 }}>
-          <div style={{ fontSize: '1rem', fontWeight: 700, color: todo.done ? 'var(--text-muted)' : 'var(--text-primary)', textDecoration: todo.done ? 'line-through' : 'none', lineHeight: 1.3, marginBottom: 6 }}>
-            {todo.title}
-          </div>
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-            <span style={{ fontSize: '.65rem', padding: '2px 8px', borderRadius: 20, background: p.bg, color: p.color, fontWeight: 700, border: `1px solid ${p.color}40` }}>
-              {t(p.labelKey)}
-            </span>
-            {subj && <span style={{ fontSize: '.62rem', padding: '2px 7px', borderRadius: 20, background: `${subj.color}22`, color: subj.color, fontWeight: 600 }}>{subj.name}</span>}
-            {dateLabel && <DueLabel label={dateLabel} overdue={overdue} fontSize=".62rem" />}
-            <SubtaskBadge subtasks={todo.subtasks} />
-          </div>
-          <SubtaskList subtasks={todo.subtasks} color={p.color} onToggle={i => onToggleSubtask(todo.id, i)} />
-        </div>
+        )}
+        {dueLabel && <span className={styles.due} data-late={overdue || undefined}>{dueLabel}</span>}
+        {todo.recur && (
+          <span className={styles.recur}>
+            {todo.recur === 'weekly'
+              ? <CalendarDays size={12} strokeWidth={2.2} aria-hidden="true" />
+              : <Repeat size={12} strokeWidth={2.2} aria-hidden="true" />}
+            {t(todo.recur === 'weekly' ? 'todo.recurWeekly' : 'todo.recurDaily')}
+          </span>
+        )}
       </div>
 
-      <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
-        <button onClick={() => onEdit(todo)}
-          style={{ ...WITH_ICON, padding: '4px 10px', borderRadius: 6, border: '1px solid var(--border)', background: 'var(--bg-card)', color: 'var(--text-secondary)', fontSize: '.7rem', cursor: 'pointer' }}>
-          <Pencil size={12} strokeWidth={2.2} /> {t('common.edit')}
-        </button>
-        <button onClick={() => onDelete(todo.id)}
-          style={{ ...WITH_ICON, padding: '4px 10px', borderRadius: 6, border: '1px solid rgba(255,77,109,.2)', background: 'rgba(255,77,109,.08)', color: '#ff4d6d', fontSize: '.7rem', cursor: 'pointer' }}>
-          <Trash2 size={12} strokeWidth={2.2} /> {t('todo.deleteShort')}
-        </button>
-      </div>
-    </motion.div>
-  );
-}
-
-// ── Compact row (non-urgent tasks) ───────────────────────────────────────────
-function CompactRow({ todo, subjects, onToggle, onDelete, onEdit, onToggleSubtask }) {
-  const { t, formatDate } = useTranslation();
-  const [hover, setHover] = useState(false);
-  const p = P[todo.priority] || P.medium;
-  const subj = subjects.find(s => s.id === todo.subjId);
-  const overdue = isOverdue(todo);
-  const dateLabel = formatDueDate(todo.due, t, formatDate);
-  const hasSubs = todo.subtasks?.length > 0;
-
-  return (
-    <div
-      onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}
-      style={{
-        display: 'flex', flexDirection: 'column', padding: '9px 12px',
-        background: hover ? 'var(--bg-card-hover)' : 'var(--bg-card)',
-        border: `1px solid ${hover ? 'var(--border-strong)' : 'var(--border)'}`,
-        borderRadius: 10, transition: 'background .15s, border-color .15s',
-        opacity: todo.done ? 0.4 : 1,
-      }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-        <div style={{ width: 3, height: 28, borderRadius: 3, background: p.color, flexShrink: 0 }} />
-        <Checkbox done={todo.done} color={p.color} onClick={() => onToggle(todo.id)} />
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontSize: '.83rem', fontWeight: 600, color: todo.done ? 'var(--text-muted)' : 'var(--text-primary)', textDecoration: todo.done ? 'line-through' : 'none', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-            {todo.title}
-          </div>
-          {(subj || dateLabel || hasSubs) && (
-            <div style={{ display: 'flex', gap: 5, marginTop: 2, alignItems: 'center' }}>
-              {subj && <span style={{ fontSize: '.58rem', padding: '1px 5px', borderRadius: 6, background: `${subj.color}20`, color: subj.color }}>{subj.name}</span>}
-              {dateLabel && <DueLabel label={dateLabel} overdue={overdue} fontSize=".58rem" />}
-              <SubtaskBadge subtasks={todo.subtasks} />
-            </div>
-          )}
-        </div>
-        <div style={{ display: 'flex', gap: 4, opacity: hover ? 1 : 0, transition: 'opacity .15s' }}>
-          <button onClick={() => onEdit(todo)} aria-label={t('common.edit')} title={t('common.edit')}
-            style={{ ...WITH_ICON, width: 24, height: 24, padding: 0, borderRadius: 6, border: '1px solid var(--border)', background: 'var(--bg-card)', color: 'var(--text-secondary)', cursor: 'pointer' }}>
-            <Pencil size={12} strokeWidth={2.2} />
-          </button>
-          <button onClick={() => onDelete(todo.id)} aria-label={t('todo.deleteShort')} title={t('todo.deleteShort')}
-            style={{ ...WITH_ICON, width: 24, height: 24, padding: 0, borderRadius: 6, border: '1px solid rgba(255,77,109,.2)', background: 'rgba(255,77,109,.08)', color: '#ff4d6d', cursor: 'pointer' }}>
-            <Trash2 size={12} strokeWidth={2.2} />
-          </button>
-        </div>
-      </div>
-      {hasSubs && (
-        <div style={{ paddingLeft: 35 }}>
-          <SubtaskList subtasks={todo.subtasks} color={p.color} onToggle={i => onToggleSubtask(todo.id, i)} />
-        </div>
+      {shown.length > 0 && (
+        <ul className={styles.subtasks}>
+          {shown.map((st, i) => (
+            <li key={i}>
+              <label className={styles.subtask}>
+                <input type="checkbox" checked={!!st.done} onChange={() => onToggleSubtask(todo.id, i)} />
+                <span>{st.text}</span>
+              </label>
+            </li>
+          ))}
+        </ul>
       )}
+      {hidden > 0 && (
+        <button type="button" className={styles.moreSubs}
+          onClick={e => onEdit(todo, e.currentTarget.closest('li'))}>
+          {t('todo.moreSubtasks', { count: hidden })}
+        </button>
+      )}
+
+      {overdue && <span className={styles.stamp} aria-hidden="true">{t('todo.statOverdue')}</span>}
+    </motion.li>
+  );
+}
+
+/* ───────────────────────────── the "Done" basket ───────────────────────────── */
+
+/** A small woven basket, drawn for the bottom edge of the board. */
+function BasketArt() {
+  const slats = [30, 44, 58, 72, 86, 100];
+  const bands = [36, 48, 60];
+  return (
+    <svg className={styles.basketArt} viewBox="0 0 128 74" aria-hidden="true">
+      <path d="M12 24 H116 L104 69 Q103 72 99 72 H29 Q25 72 24 69 Z" fill="#9C6430" />
+      {bands.map(y => {
+        const inset = (y - 24) * 0.26;
+        return <path key={y} d={`M${12 + inset + 3} ${y} H${116 - inset - 3}`} stroke="#BC8442" strokeWidth="6" strokeLinecap="round" opacity=".55" />;
+      })}
+      {slats.map(x => <path key={x} d={`M${x} 26 L${64 + (x - 64) * 0.84} 70`} stroke="#6F4219" strokeWidth="1.4" opacity=".55" />)}
+      <rect x="6" y="15" width="116" height="12" rx="6" fill="#B07438" />
+      <rect x="9" y="16" width="110" height="3.5" rx="1.75" fill="#D29A57" opacity=".75" />
+    </svg>
+  );
+}
+
+/**
+ * The basket at the bottom edge of the board: count of done tasks, and a
+ * panel listing them (today first) with undo/delete and the auto-delete setting.
+ */
+function DoneTray({
+  basketRef, buttonRef, done, subjectsById, today, open, onToggle, onClose,
+  onUndo, onDelete, autoDelete, onAutoDelete, reduceMotion,
+}) {
+  const { t } = useTranslation();
+  const wrapRef = useRef(null);
+  const panelId = useId();
+  const autoName = useId();
+
+  const sorted = [...done].sort((a, b) => (Date.parse(b.doneAt) || 0) - (Date.parse(a.doneAt) || 0));
+  const todayList = sorted.filter(x => doneDay(x) === today);
+  const earlier = sorted.filter(x => doneDay(x) !== today);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKey = e => {
+      if (e.key !== 'Escape') return;
+      onClose();
+      buttonRef.current?.focus();
+    };
+    const onDown = e => { if (!wrapRef.current?.contains(e.target)) onClose(); };
+    document.addEventListener('keydown', onKey);
+    document.addEventListener('pointerdown', onDown);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('pointerdown', onDown);
+    };
+  }, [open, onClose, buttonRef]);
+
+  const row = x => {
+    const subject = subjectsById.get(x.subjId);
+    return (
+      <li key={x.id} className={styles.doneItem}>
+        <span className={styles.doneDot} style={{ '--pin': subject?.color || PLAIN_PIN }} aria-hidden="true" />
+        <span className={styles.doneTitle}>{x.title}</span>
+        <button type="button" className={styles.undoBtn} onClick={() => onUndo(x.id)}
+          aria-label={t('todo.undoNamed', { title: x.title })}>
+          <RotateCcw size={13} strokeWidth={2.3} aria-hidden="true" /> {t('todo.undo')}
+        </button>
+        <button type="button" className={styles.trashBtn} onClick={() => onDelete(x.id)}
+          aria-label={t('todo.deleteNamed', { title: x.title })} title={t('common.delete')}>
+          <Trash2 size={14} strokeWidth={2.2} aria-hidden="true" />
+        </button>
+      </li>
+    );
+  };
+
+  return (
+    <div ref={wrapRef} className={styles.tray}>
+      <AnimatePresence>
+        {open && (
+          <motion.div id={panelId} className={styles.trayPanel} role="dialog" aria-label={t('todo.tray')}
+            initial={reduceMotion ? { opacity: 0 } : { opacity: 0, y: 10, scale: 0.97 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: 8, scale: 0.97 }}
+            transition={{ duration: 0.18 }}>
+            {done.length === 0 && <p className={styles.trayEmpty}>{t('todo.trayEmpty')}</p>}
+            {todayList.length > 0 && (
+              <>
+                <h2 className={styles.panelTitle}>{t('common.today')}</h2>
+                <ul className={styles.doneList}>{todayList.map(row)}</ul>
+              </>
+            )}
+            {earlier.length > 0 && (
+              <>
+                <h2 className={styles.panelTitle}>{t('todo.trayEarlier')}</h2>
+                <ul className={styles.doneList}>{earlier.map(row)}</ul>
+              </>
+            )}
+            <fieldset className={styles.autoClear}>
+              <legend>
+                <Timer size={13} strokeWidth={2.2} aria-hidden="true" /> {t('todo.trayAutoClear')}
+              </legend>
+              <div className={styles.pills}>
+                {AUTO_DELETE_OPTIONS.map(o => (
+                  <label key={o.v} className={styles.pill}>
+                    <input type="radio" name={autoName} value={o.v}
+                      checked={autoDelete === o.v} onChange={() => onAutoDelete(o.v)} />
+                    <span>{t(o.key)}</span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <button ref={buttonRef} type="button" className={styles.trayBtn} onClick={onToggle}
+        aria-expanded={open} aria-controls={open ? panelId : undefined}
+        aria-label={t('todo.trayLabel', { count: done.length })}>
+        <span ref={basketRef} className={styles.basket}>
+          <BasketArt />
+          <span className={styles.trayText}>
+            {t('todo.tray')}
+            <motion.span key={done.length} className={styles.trayCount}
+              initial={reduceMotion ? false : { scale: 1.6 }} animate={{ scale: 1 }}
+              transition={{ delay: 0.6, type: 'spring', stiffness: 500, damping: 14 }}>
+              {done.length}
+            </motion.span>
+          </span>
+        </span>
+      </button>
     </div>
   );
 }
 
-// ── Create / edit modal ──────────────────────────────────────────────────────
-function TodoModal({ todo, subjects, onSave, onClose }) {
+/* ───────────────────────────── the note editor ───────────────────────────── */
+
+/** Every element Tab can reach inside the editor, for the focus loop. */
+const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea, [tabindex]:not([tabindex="-1"])';
+
+/**
+ * Create / edit a task on a big sticky note that grows out of the pad (or the
+ * clicked note). Field order: title, priority (= note colour), subject, due
+ * date, recurrence, subtasks. Enter in the title pins it with the defaults.
+ * `draft` = { todo: task | null, origin: { dx, dy, scale } | null }.
+ */
+function NoteEditor({ draft, subjects, reduceMotion, onSave, onDelete, onClose }) {
   const { t } = useTranslation();
+  const todo = draft.todo;
   const [title, setTitle]       = useState(todo?.title || '');
   const [priority, setPriority] = useState(todo?.priority || 'medium');
   const [subjId, setSubjId]     = useState(todo?.subjId ? String(todo.subjId) : '');
   const [due, setDue]           = useState(todo?.due || '');
   const [recur, setRecur]       = useState(todo?.recur || '');
   const [subtasks, setSubtasks] = useState(() => (todo?.subtasks || []).map(st => ({ ...st })));
-  const ref = useRef(null);
-  useEffect(() => { setTimeout(() => ref.current?.focus(), 60); }, []);
+  const formRef = useRef(null);
+  const titleRef = useRef(null);
+  const ids = { heading: useId(), title: useId(), subject: useId(), due: useId(), prio: useId(), recur: useId() };
 
-  function addSubtask()          { setSubtasks(list => [...list, { text: '', done: false }]); }
-  function setSubtaskText(i, v)  { setSubtasks(list => list.map((st, j) => j === i ? { ...st, text: v } : st)); }
-  function removeSubtask(i)      { setSubtasks(list => list.filter((_, j) => j !== i)); }
+  useEffect(() => {
+    const id = setTimeout(() => titleRef.current?.focus(), 80);
+    return () => clearTimeout(id);
+  }, []);
 
-  const s = { width: '100%', padding: '8px 10px', borderRadius: 8, border: '1px solid var(--border-strong)', background: 'var(--bg-input)', color: 'var(--text-primary)', fontSize: '.83rem', fontFamily: 'var(--font-family)' };
-  const l = { fontSize: '.7rem', color: 'var(--text-muted)', marginBottom: 4, display: 'block', fontWeight: 500 };
+  function addSubtask()         { setSubtasks(list => [...list, { text: '', done: false }]); }
+  function setSubtaskText(i, v) { setSubtasks(list => list.map((st, j) => (j === i ? { ...st, text: v } : st))); }
+  function removeSubtask(i)     { setSubtasks(list => list.filter((_, j) => j !== i)); }
 
-  function submit() {
-    if (!title.trim()) return;
+  function submit(e) {
+    e.preventDefault();
+    const clean = title.trim();
+    if (!clean) { titleRef.current?.focus(); return; }
     const cleanSubs = subtasks.map(st => ({ text: st.text.trim(), done: !!st.done })).filter(st => st.text);
-    onSave({ title: title.trim(), priority, subjId: subjId ? parseInt(subjId, 10) : '', due, recur, subtasks: cleanSubs });
+    onSave({ title: clean, priority, subjId: subjId ? parseInt(subjId, 10) : '', due, recur, subtasks: cleanSubs });
   }
 
+  // Escape closes; Tab loops inside the dialog.
+  function onKeyDown(e) {
+    if (e.key === 'Escape') { e.stopPropagation(); onClose(); return; }
+    if (e.key !== 'Tab' || !formRef.current) return;
+    const items = [...formRef.current.querySelectorAll(FOCUSABLE)];
+    if (!items.length) return;
+    const first = items[0], last = items[items.length - 1];
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  }
+
+  const paper = PAPER[priority] || PAPER.medium;
+  const subject = subjects.find(s => String(s.id) === subjId);
+  const origin = draft.origin;
+  const from = reduceMotion || !origin
+    ? { opacity: 0, scale: 0.97 }
+    : { opacity: 0.5, x: origin.dx, y: origin.dy, scale: origin.scale, rotate: -6 };
+
   const recurOptions = [
-    { v: '', l: t('todo.recurNever') },
-    { v: 'daily', l: t('todo.recurDaily'), Icon: Repeat },
-    { v: 'weekly', l: t('todo.recurWeekly'), Icon: CalendarDays },
+    { v: '',       key: 'todo.recurNever' },
+    { v: 'daily',  key: 'todo.recurDaily',  Icon: Repeat },
+    { v: 'weekly', key: 'todo.recurWeekly', Icon: CalendarDays },
   ];
 
   return (
-    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-      style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.7)', backdropFilter: 'blur(12px)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}
-      onClick={e => e.target === e.currentTarget && onClose()}>
-      <motion.div initial={{ scale: .9, y: 30 }} animate={{ scale: 1, y: 0 }} exit={{ scale: .9, y: 30 }}
-        style={{ background: 'var(--bg-modal)', border: '1px solid var(--border-strong)', borderRadius: 20, padding: '1.8rem', width: 420, maxWidth: '100%', display: 'flex', flexDirection: 'column', gap: 16 }}>
-
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <h3 style={{ ...WITH_ICON, gap: 8, fontSize: '1.05rem', fontWeight: 800, color: 'var(--text-primary)', margin: 0 }}>
-            {todo ? <Pencil size={17} strokeWidth={2.2} color="var(--accent)" /> : <Sparkles size={17} strokeWidth={2.2} color="var(--accent)" />}
+    <motion.div className={styles.backdrop}
+      initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+      onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
+      <motion.form ref={formRef} className={styles.editor} noValidate
+        role="dialog" aria-modal="true" aria-labelledby={ids.heading}
+        style={{ '--paper': paper.paper, '--paper-edge': paper.edge, '--pin': subject?.color || PLAIN_PIN }}
+        initial={from}
+        animate={{ opacity: 1, x: 0, y: 0, scale: 1, rotate: reduceMotion ? 0 : -0.8 }}
+        exit={reduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.92, y: 24, transition: { duration: 0.18 } }}
+        transition={reduceMotion ? { duration: 0.15 } : { type: 'spring', stiffness: 320, damping: 30 }}
+        onSubmit={submit} onKeyDown={onKeyDown}>
+        <span className={styles.editorPin} aria-hidden="true" />
+        <div className={styles.editorTop}>
+          <h2 id={ids.heading} className={styles.editorHeading}>
             {todo ? t('common.edit') : t('todo.modalNew')}
-          </h3>
-          <button aria-label="Fermer" onClick={onClose} style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', fontSize: '1.2rem', cursor: 'pointer', lineHeight: 1 }}>×</button>
+          </h2>
+          <button type="button" className={styles.closeBtn} onClick={onClose} aria-label={t('common.close')}>
+            <X size={18} strokeWidth={2.2} aria-hidden="true" />
+          </button>
         </div>
 
-        <div>
-          <label style={l}>{t('todo.titleLabel')} *</label>
-          <input ref={ref} value={title} onChange={e => setTitle(e.target.value)}
-            onKeyDown={e => e.key === 'Enter' && submit()}
-            placeholder={t('todo.titlePlaceholder')} style={s} />
-        </div>
+        <label className={styles.fieldLabel} htmlFor={ids.title}>{t('todo.titleLabel')}</label>
+        <input id={ids.title} ref={titleRef} className={styles.titleInput} value={title}
+          onChange={e => setTitle(e.target.value)} placeholder={t('todo.titlePlaceholder')}
+          enterKeyHint="done" autoComplete="off" />
 
-        {/* Priority pills */}
-        <div>
-          <label style={l}>{t('todo.priority')}</label>
-          <div style={{ display: 'flex', gap: 8 }}>
-            {Object.entries(P).map(([k, v]) => (
-              <button key={k} onClick={() => setPriority(k)}
-                style={{ ...WITH_ICON, gap: 6, flex: 1, padding: '7px 0', borderRadius: 10, border: `1px solid ${priority === k ? v.color : 'var(--border)'}`, background: priority === k ? v.bg : 'var(--bg-card)', color: priority === k ? v.color : 'var(--text-secondary)', fontSize: '.75rem', fontWeight: 600, cursor: 'pointer', transition: 'all .15s' }}>
-                <PriorityDot color={v.color} /> {t(v.labelKey)}
-              </button>
+        <fieldset className={styles.field}>
+          <legend className={styles.fieldLabel}>{t('todo.priority')}</legend>
+          <div className={styles.swatches}>
+            {PRIORITIES.map(k => (
+              <label key={k} className={styles.swatch}>
+                <input type="radio" name={ids.prio} value={k} checked={priority === k} onChange={() => setPriority(k)} />
+                <span><i style={{ '--sw': PAPER[k].paper }} aria-hidden="true" />{t(PAPER[k].labelKey)}</span>
+              </label>
             ))}
           </div>
-        </div>
+        </fieldset>
 
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-          <div>
-            <label style={l}>{t('common.subject')}</label>
-            <select value={subjId} onChange={e => setSubjId(e.target.value)} style={s}>
+        <div className={styles.fieldRow}>
+          <div className={styles.field}>
+            <label className={styles.fieldLabel} htmlFor={ids.subject}>{t('common.subject')}</label>
+            <select id={ids.subject} className={styles.control} value={subjId} onChange={e => setSubjId(e.target.value)}>
               <option value="">{t('todo.noneSubject')}</option>
               {subjects.map(s => <option key={s.id} value={String(s.id)}>{s.name}</option>)}
             </select>
           </div>
-          <div>
-            <label style={l}>{t('todo.dueDate')}</label>
-            <input type="date" value={due} onChange={e => setDue(e.target.value)} style={s} />
+          <div className={styles.field}>
+            <label className={styles.fieldLabel} htmlFor={ids.due}>{t('todo.dueDate')}</label>
+            <input id={ids.due} type="date" className={styles.control} value={due} onChange={e => setDue(e.target.value)} />
           </div>
         </div>
 
-        <div>
-          <label style={l}>{t('todo.recurrence')}</label>
-          <div style={{ display: 'flex', gap: 6 }}>
-            {recurOptions.map(opt => (
-              <button key={opt.v} onClick={() => setRecur(opt.v)}
-                style={{ ...WITH_ICON, flex: 1, padding: '6px 0', borderRadius: 8, border: `1px solid ${recur === opt.v ? 'var(--accent)' : 'var(--border)'}`, background: recur === opt.v ? 'var(--accent-subtle)' : 'var(--bg-card)', color: recur === opt.v ? 'var(--accent)' : 'var(--text-secondary)', fontSize: '.72rem', cursor: 'pointer', transition: 'all .15s' }}>
-                {opt.Icon && <opt.Icon size={12} strokeWidth={2.2} />}
-                {opt.l}
-              </button>
+        <fieldset className={styles.field}>
+          <legend className={styles.fieldLabel}>{t('todo.recurrence')}</legend>
+          <div className={styles.pills}>
+            {recurOptions.map(o => (
+              <label key={o.v || 'never'} className={styles.pill}>
+                <input type="radio" name={ids.recur} value={o.v} checked={recur === o.v} onChange={() => setRecur(o.v)} />
+                <span>{o.Icon && <o.Icon size={12} strokeWidth={2.2} aria-hidden="true" />}{t(o.key)}</span>
+              </label>
             ))}
           </div>
-        </div>
+        </fieldset>
 
-        {/* Subtasks */}
-        <div>
-          <label style={l}>{t('todo.subtasks')}</label>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+        <fieldset className={styles.field}>
+          <legend className={styles.fieldLabel}>{t('todo.subtasks')}</legend>
+          <div className={styles.subRows}>
             {subtasks.map((st, i) => (
-              <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <span style={{ width: 6, height: 6, borderRadius: '50%', background: 'var(--text-muted)', flexShrink: 0 }} />
-                <input value={st.text} onChange={e => setSubtaskText(i, e.target.value)}
+              <div key={i} className={styles.subRow}>
+                <input className={styles.control} value={st.text} onChange={e => setSubtaskText(i, e.target.value)}
                   onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addSubtask(); } }}
-                  placeholder={t('todo.subtaskPlaceholder')} style={{ ...s, flex: 1, padding: '6px 8px', fontSize: '.78rem' }} />
-                <button onClick={() => removeSubtask(i)}
-                  style={{ width: 26, height: 26, borderRadius: 6, border: '1px solid rgba(255,77,109,.2)', background: 'rgba(255,77,109,.08)', color: '#ff4d6d', cursor: 'pointer', flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
-                  <X size={12} strokeWidth={2.2} />
+                  placeholder={t('todo.subtaskPlaceholder')} aria-label={t('todo.subtaskPlaceholder')} />
+                <button type="button" className={styles.subRemove} onClick={() => removeSubtask(i)}
+                  aria-label={t('todo.removeSubtask')}>
+                  <X size={14} strokeWidth={2.2} aria-hidden="true" />
                 </button>
               </div>
             ))}
-            <button onClick={addSubtask}
-              style={{ alignSelf: 'flex-start', display: 'inline-flex', alignItems: 'center', gap: 5, padding: '5px 10px', borderRadius: 8,
-                border: '1px dashed var(--border)', background: 'transparent', color: 'var(--text-muted)', fontSize: '.74rem', cursor: 'pointer' }}>
-              <Plus size={13} strokeWidth={2} /> {t('todo.addSubtask')}
+            <button type="button" className={styles.addSub} onClick={addSubtask}>
+              <Plus size={14} strokeWidth={2.2} aria-hidden="true" /> {t('todo.addSubtask')}
             </button>
           </div>
-        </div>
+        </fieldset>
 
-        <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
-          <button onClick={onClose}
-            style={{ flex: 1, padding: '10px', borderRadius: 10, border: '1px solid var(--border)', background: 'transparent', color: 'var(--text-muted)', fontSize: '.83rem', cursor: 'pointer' }}>
-            {t('common.cancel')}
-          </button>
-          <button onClick={submit}
-            style={{ ...WITH_ICON, gap: 6, flex: 2, padding: '10px', borderRadius: 10, border: 'none', background: title.trim() ? `linear-gradient(135deg,var(--accent),#6366f1)` : 'var(--bg-card)', color: title.trim() ? '#fff' : 'var(--text-muted)', fontSize: '.83rem', fontWeight: 700, cursor: title.trim() ? 'pointer' : 'default', transition: 'background .2s' }}>
-            {!todo && <Plus size={15} strokeWidth={2.4} />}
-            {todo ? t('common.save') : t('todo.addTask')}
-          </button>
+        <div className={styles.editorActions}>
+          {todo && (
+            <button type="button" className={styles.dangerBtn} onClick={() => onDelete(todo.id)}>
+              <Trash2 size={15} strokeWidth={2.2} aria-hidden="true" /> {t('common.delete')}
+            </button>
+          )}
+          <span className={styles.spacer} />
+          <button type="button" className={styles.ghostBtn} onClick={onClose}>{t('common.cancel')}</button>
+          <Button type="submit" variant="primary" icon={todo ? Check : Pin} disabled={!title.trim()}>
+            {todo ? t('common.save') : t('todo.pin')}
+          </Button>
         </div>
-      </motion.div>
+      </motion.form>
     </motion.div>
   );
 }
 
-// ── Page ─────────────────────────────────────────────────────────────────────
-export default function PageTodo({ user, onNavigate }) {
+/* ──────────────────────────────── the page ──────────────────────────────── */
+
+export default function PageTodo({ user, embedded = false }) {
   const { t } = useTranslation();
   const tour = useGuidedTour('todo');
+  const reduceMotion = useReducedMotion();
+
   const [todos, setTodos]           = useState([]);
   const [subjects, setSubjects]     = useState([]);
-  const [srDue, setSrDue]           = useState([]);
   const [loading, setLoading]       = useState(true);
   const [filter, setFilter]         = useState('all');
   const [filterSubj, setFilterSubj] = useState('');
-  const [modal, setModal]           = useState(null);
   const [search, setSearch]         = useState('');
+  const [editor, setEditor]         = useState(null);
+  const [trayOpen, setTrayOpen]     = useState(false);
+  const [announce, setAnnounce]     = useState('');
+  const [today, setToday]           = useState(() => dayKey());
   const [autoDelete, setAutoDelete] = useState(() => {
     const v = localStorage.getItem('todo-autodelete');
-    return v === null ? '24h' : v;
+    return v === null ? DEFAULT_AUTO_DELETE : v;
   });
+
+  const todosRef = useRef([]);
+  const autoDeleteRef = useRef(autoDelete);
+  const spawnedRef = useRef(new Map()); // completed id → { id, json } of the occurrence it spawned
+  const boardRef = useRef(null);
+  const padRef = useRef(null);
+  const trayBtnRef = useRef(null);
+  const openerRef = useRef(null);
+  const [basketRef, animateBasket] = useAnimate();
 
   useEffect(() => { localStorage.setItem('todo-autodelete', autoDelete); }, [autoDelete]);
 
-  // ── Firestore subscription (todos + subjects + due spaced reviews) ──
-  useEffect(() => {
+  /** Write the whole list, as before (one field of the main document). */
+  const save = useCallback(list => {
     if (!user) return;
-    const unsub = onSnapshot(doc(db, 'users', user.uid, 'data', 'main'), snap => {
+    updateDoc(doc(db, 'users', user.uid, 'data', 'main'), { todos: list })
+      .catch(e => reportSaveError(e, 'Todo — save'));
+  }, [user]);
+
+  /** Apply one change to the latest list: one state update, one write, none if unchanged. */
+  const mutate = useCallback(fn => {
+    const prev = todosRef.current;
+    const next = fn(prev);
+    if (next === prev) return;
+    todosRef.current = next;
+    setTodos(next);
+    save(next);
+  }, [save]);
+
+  const sweep = useCallback(() => {
+    mutate(list => sweepDone(list, delayFor(autoDeleteRef.current), Date.now()));
+  }, [mutate]);
+
+  // ── Firestore subscription (todos + subjects), with an auto-delete pass ──
+  useEffect(() => {
+    if (!user) return undefined;
+    return onSnapshot(doc(db, 'users', user.uid, 'data', 'main'), snap => {
       if (!snap.exists()) return;
       const d = snap.data();
-      setTodos(d.todos || []);
+      const list = d.todos || [];
+      todosRef.current = list;
+      setTodos(list);
       setSubjects(d.subjects || []);
-
-      const srData = d.srData || {};
-      const subjs = d.subjects || [];
-      const now = Date.now();
-      const due = [];
-      subjs.forEach(s => {
-        const chaps = s.chapters || Array.from({ length: s.chaps || 0 }, (_, i) => ({ name: t('todo.chapterFull', { count: i + 1 }) }));
-        chaps.forEach((c, i) => {
-          const sr = srData[`${s.id}_${i}`];
-          if (!sr) return;
-          const reviews = sr.reviews || [];
-          const ni = reviews.length;
-          if (ni >= 3) return;
-          const last = reviews.length > 0 ? reviews[reviews.length - 1] : sr.firstStudy;
-          const nextDue = last + [1, 7, 30][ni] * 86400000;
-          if (nextDue <= now) due.push({ subjName: s.name, chapName: c.name || t('todo.chapterFull', { count: i + 1 }), color: s.color });
-        });
-      });
-      setSrDue(due);
       setLoading(false);
+      sweep();
     });
-    return unsub;
-  }, [user]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [user, sweep]);
 
-  // Auto-delete completed tasks whose doneAt is older than the threshold.
-  // Runs on load and whenever the preference changes (so stale done tasks from
-  // a previous session are cleaned up when the app reopens).
+  // ── Keep sweeping while the page stays open, and when the tab comes back ──
   useEffect(() => {
-    if (loading) return;
-    const delayMs = AUTO_DELETE_MS[autoDelete] ?? AUTO_DELETE_MS['24h'];
-    if (delayMs === Infinity) return;
-    setTodos(prev => {
-      const cleaned = prev.filter(t => !t.done || !t.doneAt || (Date.now() - new Date(t.doneAt).getTime()) < delayMs);
-      if (cleaned.length === prev.length) return prev;
-      saveTodos(cleaned);
-      return cleaned;
-    });
-  }, [loading, autoDelete]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (loading) return undefined;
+    const tick = () => { setToday(dayKey()); sweep(); };
+    const iv = setInterval(tick, SWEEP_EVERY_MS);
+    const onVisible = () => { if (document.visibilityState === 'visible') tick(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      clearInterval(iv);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [loading, sweep]);
 
-  async function saveTodos(updated) {
-    if (!user) return;
-    try { await updateDoc(doc(db, 'users', user.uid, 'data', 'main'), { todos: updated }); }
-    catch (e) { reportSaveError(e, 'Todo — save'); }
+  function changeAutoDelete(v) {
+    autoDeleteRef.current = v;
+    setAutoDelete(v);
+    sweep();
   }
 
-  function handleToggle(id) {
-    const updated = todos.map(t => {
-      if (t.id !== id) return t;
-      const done = !t.done;
-      const result = { ...t, done, doneAt: done ? new Date().toISOString() : null };
-      // On completing a recurring task, schedule the next occurrence.
-      if (done && t.recur) {
-        // Next occurrence starts fresh: its subtasks are reset to unchecked.
-        const next = { ...t, id: Date.now() + 1, done: false, doneAt: null,
-          subtasks: (t.subtasks || []).map(st => ({ ...st, done: false })) };
-        if (t.recur === 'daily' && t.due)  { const d = new Date(t.due); d.setDate(d.getDate() + 1); next.due = d.toISOString().slice(0, 10); }
-        if (t.recur === 'weekly' && t.due) { const d = new Date(t.due); d.setDate(d.getDate() + 7); next.due = d.toISOString().slice(0, 10); }
-        setTimeout(() => { setTodos(prev => { const u = [...prev, next]; saveTodos(u); return u; }); }, 300);
+  /** Tear a note off: it falls into the basket; a recurring task respawns in the same write. */
+  function complete(id) {
+    const task = todosRef.current.find(x => x.id === id);
+    if (!task || task.done) return;
+
+    const noteEl = boardRef.current?.querySelector(`[data-note-id="${id}"]`);
+    exitPaths.set(id, reduceMotion ? { kind: 'fade' } : fallPath(noteEl, basketRef.current));
+
+    // Keyboard users keep their place: focus moves to the next note (or the basket).
+    const hadFocus = !!noteEl?.contains(document.activeElement);
+    let focusNext = null;
+    if (hadFocus) {
+      const ids = [...(boardRef.current?.querySelectorAll('[data-note-id]') || [])].map(el => el.dataset.noteId);
+      const at = ids.indexOf(String(id));
+      focusNext = ids[at + 1] ?? ids[at - 1] ?? null;
+    }
+
+    const now = Date.now();
+    const nowIso = new Date(now).toISOString();
+    let spawned = null;
+    mutate(list => {
+      const out = list.map(x => (x.id === id ? { ...x, done: true, doneAt: nowIso } : x));
+      if (task.recur) {
+        spawned = nextOccurrence(task, freshId(out), nowIso);
+        out.push(spawned);
       }
-      return result;
+      return sweepDone(out, delayFor(autoDeleteRef.current), now);
     });
-    // Immediate cleanup pass (in case the just-completed task is already stale).
-    const delayMs = AUTO_DELETE_MS[autoDelete] ?? AUTO_DELETE_MS['24h'];
-    const cleaned = updated.filter(t => !t.done || !t.doneAt || (Date.now() - new Date(t.doneAt).getTime()) < delayMs);
-    setTodos(cleaned); saveTodos(cleaned);
+    if (spawned) {
+      spawnedRef.current.set(id, { id: spawned.id, json: JSON.stringify(spawned) });
+      freshNotes.set(spawned.id, reduceMotion ? 0 : 0.45);
+    }
+
+    if (!reduceMotion && basketRef.current) {
+      animateBasket(basketRef.current, { rotate: [0, -5, 4, -2, 0], y: [0, 3, 0] }, { duration: 0.45, delay: 0.6 });
+    }
+    setAnnounce(t('todo.movedToTray', { title: task.title }));
+
+    if (hadFocus) {
+      requestAnimationFrame(() => {
+        const target = focusNext !== null
+          ? boardRef.current?.querySelector(`[data-note-id="${focusNext}"] input[type="checkbox"]`)
+          : trayBtnRef.current;
+        (target || trayBtnRef.current)?.focus();
+      });
+    }
   }
 
-  function handleDelete(id) { const u = todos.filter(t => t.id !== id); setTodos(u); saveTodos(u); }
+  /** Put a done task back on the board (and drop its untouched spawned occurrence). */
+  function undo(id) {
+    const task = todosRef.current.find(x => x.id === id);
+    if (!task) return;
+    const spawned = spawnedRef.current.get(id);
+    spawnedRef.current.delete(id);
+    exitPaths.delete(id);
+    freshNotes.set(id, 0);
+    mutate(list => {
+      let out = list.map(x => (x.id === id ? { ...x, done: false, doneAt: null } : x));
+      if (spawned) {
+        const copy = out.find(x => x.id === spawned.id);
+        if (copy && JSON.stringify(copy) === spawned.json) {
+          exitPaths.delete(spawned.id);
+          out = out.filter(x => x.id !== spawned.id);
+        }
+      }
+      return out;
+    });
+    setAnnounce(t('todo.putBack', { title: task.title }));
+  }
 
-  // Toggle a single subtask's done flag on a task.
+  function handleDelete(id) {
+    exitPaths.delete(id);
+    mutate(list => list.filter(x => x.id !== id));
+  }
+
   function handleToggleSubtask(todoId, subIdx) {
-    const updated = todos.map(t => {
-      if (t.id !== todoId || !Array.isArray(t.subtasks)) return t;
-      return { ...t, subtasks: t.subtasks.map((st, i) => i === subIdx ? { ...st, done: !st.done } : st) };
-    });
-    setTodos(updated); saveTodos(updated);
+    mutate(list => list.map(x => {
+      if (x.id !== todoId || !Array.isArray(x.subtasks)) return x;
+      return { ...x, subtasks: x.subtasks.map((st, i) => (i === subIdx ? { ...st, done: !st.done } : st)) };
+    }));
   }
+
+  /** Open the editor, growing out of `fromEl` (the pad or the clicked note). */
+  function openEditor(todo, fromEl) {
+    let origin = null;
+    if (fromEl) {
+      const r = fromEl.getBoundingClientRect();
+      origin = {
+        dx: r.left + r.width / 2 - window.innerWidth / 2,
+        dy: r.top + r.height / 2 - window.innerHeight / 2,
+        scale: Math.min(1, Math.max(0.25, r.width / EDITOR_W)),
+      };
+    }
+    openerRef.current = document.activeElement;
+    setEditor({ todo, origin });
+  }
+
+  const closeEditor = useCallback(() => {
+    setEditor(null);
+    requestAnimationFrame(() => {
+      const el = openerRef.current;
+      (el?.isConnected ? el : padRef.current)?.focus();
+    });
+  }, []);
 
   function handleSave(data) {
-    const updated = modal && modal.id
-      ? todos.map(t => t.id === modal.id ? { ...t, ...data } : t)
-      : [...todos, { id: Date.now(), ...data, done: false, createdAt: new Date().toISOString(), doneAt: null }];
-    setTodos(updated); saveTodos(updated); setModal(null);
+    const editing = editor?.todo;
+    if (editing) {
+      mutate(list => list.map(x => (x.id === editing.id ? { ...x, ...data } : x)));
+    } else {
+      mutate(list => {
+        const id = freshId(list);
+        freshNotes.set(id, 0);
+        return [...list, { id, ...data, done: false, createdAt: new Date().toISOString(), doneAt: null }];
+      });
+    }
+    closeEditor();
   }
 
-  // ── Stats ──
-  const total = todos.length;
-  const done = todos.filter(t => t.done).length;
-  const overdue = todos.filter(t => isOverdue(t)).length;
-  const todayDone = todos.filter(t => t.done && t.doneAt && t.doneAt.slice(0, 10) === new Date().toISOString().slice(0, 10)).length;
+  function deleteFromEditor(id) {
+    handleDelete(id);
+    openerRef.current = padRef.current;
+    closeEditor();
+  }
 
-  // ── Filter + sort ──
-  let filtered = todos.filter(t => {
-    if (filter === 'todo') return !t.done;
-    if (filter === 'done') return t.done;
-    if (filter === 'high') return !t.done && t.priority === 'high';
-    if (filter === 'overdue') return isOverdue(t);
+  const closeTray = useCallback(() => setTrayOpen(false), []);
+
+  // ── Derived data ──
+  const subjectsById = useMemo(() => new Map(subjects.map(s => [s.id, s])), [subjects]);
+  const openTasks = todos.filter(x => !x.done);
+  const doneTasks = todos.filter(x => x.done);
+  const total = todos.length;
+  const overdueCount = openTasks.filter(x => isOverdue(x, today)).length;
+  const todayDone = doneTasks.filter(x => doneDay(x) === today).length;
+  const pct = total > 0 ? Math.round(doneTasks.length / total * 100) : 0;
+
+  let visible = openTasks.filter(x => {
+    if (filter === 'high') return x.priority === 'high';
+    if (filter === 'overdue') return isOverdue(x, today);
     return true;
   });
-  if (filterSubj) filtered = filtered.filter(t => String(t.subjId) === filterSubj);
-  if (search) filtered = filtered.filter(t => t.title.toLowerCase().includes(search.toLowerCase()));
-
-  const pOrd = { high: 0, medium: 1, low: 2 };
-  filtered.sort((a, b) => {
-    if (a.done !== b.done) return a.done ? 1 : -1;
-    const ao = isOverdue(a), bo = isOverdue(b);
+  if (filterSubj) visible = visible.filter(x => String(x.subjId) === filterSubj);
+  if (search) {
+    const q = search.toLowerCase();
+    visible = visible.filter(x => String(x.title || '').toLowerCase().includes(q));
+  }
+  visible.sort((a, b) => {
+    const ao = isOverdue(a, today), bo = isOverdue(b, today);
     if (ao !== bo) return ao ? -1 : 1;
-    const pd = (pOrd[a.priority] || 1) - (pOrd[b.priority] || 1);
+    const pd = (PRIORITY_ORDER[a.priority] ?? 1) - (PRIORITY_ORDER[b.priority] ?? 1);
     if (pd !== 0) return pd;
-    if (a.due && b.due) return new Date(a.due) - new Date(b.due);
+    if (a.due && b.due) return a.due < b.due ? -1 : a.due > b.due ? 1 : 0;
     return 0;
   });
 
-  const urgent = filtered.filter(t => !t.done && t.priority === 'high');
-  const rest   = filtered.filter(t => t.done || t.priority !== 'high');
+  if (loading) {
+    return (
+      <div className={styles.loading} data-embedded={embedded ? '' : undefined}>
+        <motion.div animate={{ opacity: [0.3, 1, 0.3] }} transition={{ duration: 1.5, repeat: Infinity }}>
+          {t('common.loading')}
+        </motion.div>
+      </div>
+    );
+  }
 
-  if (loading) return <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '50vh' }}><motion.div animate={{ opacity: [.3, 1, .3] }} transition={{ duration: 1.5, repeat: Infinity }} style={{ color: 'var(--text-muted)' }}>{t('common.loading')}</motion.div></div>;
-
-  const filterPills = [
-    { v: 'all',  l: t('todo.filterAll') },
-    { v: 'todo', l: t('todo.statTodo') },
-    { v: 'done', l: t('todo.filterDone') },
-    { v: 'high', l: t('todo.filterHigh'), lead: <PriorityDot color={P.high.color} size={7} /> },
-    ...(overdue > 0 ? [{ v: 'overdue', l: t('todo.filterOverdue'), lead: <TriangleAlert size={12} strokeWidth={2.4} /> }] : []),
+  const filterTags = [
+    { v: 'all',  label: t('todo.filterAll') },
+    { v: 'high', label: t('todo.filterHigh') },
+    ...(overdueCount > 0 || filter === 'overdue' ? [{ v: 'overdue', label: t('todo.filterOverdue') }] : []),
   ];
 
+  const header = (
+      <header className={styles.header}>
+        <div>
+          <h1 className={styles.title}>{t('todo.pageTitle')}</h1>
+          <p className={styles.summary} data-tour="tour-todo-stats">
+            <span>{t('todo.summaryTodo', { count: openTasks.length })}</span>
+            {overdueCount > 0 && <span data-tone="late">{t('todo.summaryOverdue', { count: overdueCount })}</span>}
+            <span>{t('todo.summaryDone', { pct })}</span>
+            {todayDone > 0 && (
+              <span data-tone="good">
+                <Flame size={13} strokeWidth={2.2} aria-hidden="true" /> {t('todo.doneToday', { count: todayDone })}
+              </span>
+            )}
+          </p>
+          <div className={styles.progress} style={{ '--pct': `${pct}%` }} aria-hidden="true"><span /></div>
+        </div>
+        <TourButton onClick={tour.start} label={t('common.guidedTour')} />
+      </header>
+  );
+
   return (
-    <div style={{ maxWidth: PAGE_MAX_W, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 20, fontFamily: 'var(--font-family)' }}>
+    <div className={styles.page} data-embedded={embedded ? '' : undefined}
+      style={embedded ? undefined : { maxWidth: PAGE_MAX_W }}>
+      {!embedded && header}
 
-      {/* ── Header ── */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          <h1 style={{ fontSize: '1.4rem', fontWeight: 900, color: 'var(--text-primary)', margin: 0, letterSpacing: '-.02em' }}>{t('todo.pageTitle')}</h1>
-          {todayDone > 0 && (
-            <motion.div initial={{ scale: 0, rotate: -10 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: 'spring', damping: 10 }}
-              style={{ ...WITH_ICON, padding: '3px 12px', borderRadius: 20, fontSize: '.7rem', fontWeight: 700,
-                background: 'color-mix(in srgb, var(--success) 14%, transparent)',
-                color: 'color-mix(in srgb, var(--success) 70%, var(--text-primary))' }}>
-              <Flame size={13} strokeWidth={2.2} /> {t('todo.doneToday', { count: todayDone })}
-            </motion.div>
-          )}
-        </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <span style={{ ...WITH_ICON, fontSize: '.7rem', color: 'var(--text-muted)' }}>
-            <Trash2 size={12} strokeWidth={2} /> {t('todo.autoDelete')}
-          </span>
-          <select value={autoDelete} onChange={e => setAutoDelete(e.target.value)}
-            style={{ padding: '5px 8px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--bg-card)', color: 'var(--text-primary)', fontSize: '.75rem', cursor: 'pointer' }}>
-            <option value="off">{t('todo.autoNever')}</option>
-            <option value="1h">{t('todo.auto1h')}</option>
-            <option value="24h">{t('todo.auto24h')}</option>
-            <option value="48h">{t('todo.auto48h')}</option>
-          </select>
-        </div>
-        <motion.button onClick={() => setModal('add')} whileHover={{ scale: 1.04 }} whileTap={{ scale: .97 }}
-          style={{ ...WITH_ICON, gap: 6, padding: '9px 22px', borderRadius: 12, border: 'none', background: 'var(--accent)', color: 'var(--bg-base)', fontSize: '.85rem', fontWeight: 700, cursor: 'pointer', boxShadow: '0 4px 20px var(--accent-glow)' }}>
-          <Plus size={15} strokeWidth={2.4} /> {t('todo.modalNew')}
-        </motion.button>
-      </div>
+      <div className={styles.frame}>
+        {embedded && header}
+        <section ref={boardRef} className={styles.board} aria-label={t('todo.boardLabel')} data-tour="tour-todo-list">
+          <div className={styles.strip}>
+            <button ref={padRef} type="button" className={styles.pad} aria-haspopup="dialog"
+              onClick={e => openEditor(null, e.currentTarget)}>
+              <span className={styles.padSheet} aria-hidden="true" />
+              <span className={styles.padSheet} aria-hidden="true" />
+              <span className={styles.padTop}>
+                <Plus size={22} strokeWidth={2.4} aria-hidden="true" />
+                <span>{t('todo.modalNew')}</span>
+              </span>
+            </button>
 
-      <TourButton onClick={tour.start} label={t('common.guidedTour')} />
-
-      {/* ── Stats ── */}
-      <div data-tour="tour-todo-stats" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(100px,1fr))', gap: 8 }}>
-        <div style={{ textAlign: 'center', padding: '12px 8px', background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 12 }}>
-          <div style={{ fontSize: '1.6rem', fontWeight: 900, color: 'var(--text-primary)', lineHeight: 1 }}>{total - done}</div>
-          <div style={{ fontSize: '.62rem', color: 'var(--text-muted)', marginTop: 3 }}>{t('todo.statTodo')}</div>
-        </div>
-        <div style={{ textAlign: 'center', padding: '12px 8px', background: 'rgba(82,183,136,.08)', border: '1px solid rgba(82,183,136,.2)', borderRadius: 12 }}>
-          <div style={{ fontSize: '1.6rem', fontWeight: 900, color: '#52b788', lineHeight: 1 }}>{done}</div>
-          <div style={{ fontSize: '.62rem', color: 'var(--text-muted)', marginTop: 3 }}>{t('todo.statDone')}</div>
-        </div>
-        {overdue > 0 && (
-          <div style={{ textAlign: 'center', padding: '12px 8px', background: 'rgba(255,77,109,.08)', border: '1px solid rgba(255,77,109,.2)', borderRadius: 12 }}>
-            <div style={{ fontSize: '1.6rem', fontWeight: 900, color: '#ff4d6d', lineHeight: 1 }}>{overdue}</div>
-            <div style={{ fontSize: '.62rem', color: 'var(--text-muted)', marginTop: 3 }}>{t('todo.statOverdue')}</div>
-          </div>
-        )}
-        <div style={{ textAlign: 'center', padding: '12px 8px', background: 'rgba(74,144,217,.08)', border: '1px solid rgba(74,144,217,.2)', borderRadius: 12 }}>
-          <div style={{ fontSize: '1.6rem', fontWeight: 900, color: 'var(--accent)', lineHeight: 1 }}>{total > 0 ? Math.round(done / total * 100) : 0}%</div>
-          <div style={{ fontSize: '.62rem', color: 'var(--text-muted)', marginTop: 3 }}>{t('todo.statComplete')}</div>
-          {total > 0 && (
-            <div style={{ marginTop: 6, height: 3, background: 'var(--border)', borderRadius: 10, overflow: 'hidden' }}>
-              <div style={{ height: '100%', width: `${Math.round(done / total * 100)}%`, background: 'var(--accent)', borderRadius: 10, transition: 'width .8s ease' }} />
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* Due spaced reviews */}
-      {srDue.length > 0 && (
-        <motion.div initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }}
-          style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 14px',
-            background: 'var(--accent-subtle)', borderRadius: 12 }}>
-          <Repeat size={19} strokeWidth={2} color="var(--accent)" style={{ flexShrink: 0 }} />
-          <div style={{ flex: 1 }}>
-            <div style={{ fontSize: '.82rem', fontWeight: 700, color: 'var(--text-primary)', marginBottom: 2 }}>
-              {t('todo.srBanner', { count: srDue.length })}
-            </div>
-            <div style={{ fontSize: '.68rem', color: 'var(--text-muted)' }}>
-              {srDue.slice(0, 3).map(r => `${r.subjName} · ${r.chapName}`).join(' — ')}
-              {srDue.length > 3 ? ` ${t('todo.andMore', { count: srDue.length - 3 })}` : ''}
-            </div>
-          </div>
-          <button onClick={() => onNavigate?.('repetition')}
-            style={{ padding: '5px 12px', borderRadius: 8, border: 'none',
-              background: 'var(--accent)', color: 'var(--bg-base)',
-              fontSize: '.72rem', fontWeight: 700, cursor: 'pointer', flexShrink: 0 }}>
-            {t('todo.see')} →
-          </button>
-        </motion.div>
-      )}
-
-      {/* ── Filters ── */}
-      <div data-tour="tour-todo-filters" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-        {filterPills.map(f => (
-          <button key={f.v} onClick={() => setFilter(f.v)}
-            style={{ ...WITH_ICON, gap: 6, padding: '5px 14px', borderRadius: 20, border: `1px solid ${filter === f.v ? 'var(--accent)' : 'var(--border)'}`,
-              background: filter === f.v ? 'var(--accent-subtle)' : 'transparent',
-              color: filter === f.v ? 'var(--accent)' : 'var(--text-muted)', fontSize: '.75rem', cursor: 'pointer', transition: 'all .15s', fontWeight: filter === f.v ? 600 : 400 }}>
-            {f.lead}
-            {f.l}
-          </button>
-        ))}
-        {subjects.length > 0 && (
-          <select value={filterSubj} onChange={e => setFilterSubj(e.target.value)}
-            style={{ padding: '5px 10px', borderRadius: 20, border: '1px solid var(--border)', background: 'var(--bg-card)', color: 'var(--text-muted)', fontSize: '.75rem', cursor: 'pointer' }}>
-            <option value="">{t('todo.allSubjects')}</option>
-            {subjects.map(s => <option key={s.id} value={String(s.id)}>{s.name}</option>)}
-          </select>
-        )}
-        <div style={{ marginLeft: 'auto', position: 'relative' }}>
-          <Search size={13} strokeWidth={2.2} color="var(--text-muted)" aria-hidden="true"
-            style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none' }} />
-          <input value={search} onChange={e => setSearch(e.target.value)} placeholder={t('common.search')} aria-label={t('common.search')}
-            style={{ padding: '5px 12px 5px 29px', borderRadius: 20, border: '1px solid var(--border)', background: 'var(--bg-input)', color: 'var(--text-primary)', fontSize: '.75rem', width: 160 }} />
-        </div>
-      </div>
-
-      {/* ── Content ── */}
-      <div data-tour="tour-todo-list">
-      {filtered.length === 0 ? (
-        <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }}
-          style={{ background: 'var(--bg-card)', borderRadius: 16 }}>
-          <EmptyState icon={Inbox} description={todos.length === 0 ? t('todo.emptyAll') : t('todo.emptyFiltered')} />
-        </motion.div>
-      ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-
-          {/* Urgent tasks */}
-          {urgent.length > 0 && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
-                <span style={{ ...WITH_ICON, gap: 7, fontSize: '.7rem', fontWeight: 700, color: '#ff4d6d', letterSpacing: '.06em', textTransform: 'uppercase' }}>
-                  <PriorityDot color={P.high.color} /> {t('todo.filterHigh')}
-                </span>
-                <div style={{ flex: 1, height: 1, background: 'rgba(255,77,109,.2)' }} />
-                <span style={{ fontSize: '.65rem', color: 'rgba(255,77,109,.5)' }}>{urgent.length}</span>
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(280px,1fr))', gap: 10 }}>
-                {urgent.map(t => <UrgentCard key={t.id} todo={t} subjects={subjects} onToggle={handleToggle} onDelete={handleDelete} onEdit={setModal} onToggleSubtask={handleToggleSubtask} />)}
-              </div>
-            </div>
-          )}
-
-          {/* Other tasks */}
-          {rest.length > 0 && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              {urgent.length > 0 && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
-                  <span style={{ fontSize: '.7rem', fontWeight: 700, color: 'var(--text-muted)', letterSpacing: '.06em', textTransform: 'uppercase' }}>{t('todo.otherTasks')}</span>
-                  <div style={{ flex: 1, height: 1, background: 'var(--border)' }} />
-                  <span style={{ fontSize: '.65rem', color: 'var(--text-muted)' }}>{rest.length}</span>
-                </div>
+            <div className={styles.filters} data-tour="tour-todo-filters" role="group" aria-label={t('todo.filtersLabel')}>
+              {filterTags.map(f => (
+                <button key={f.v} type="button" className={styles.tag} aria-pressed={filter === f.v}
+                  data-kind={f.v} onClick={() => setFilter(f.v)}>
+                  {f.label}
+                </button>
+              ))}
+              {subjects.length > 0 && (
+                <select className={styles.tagSelect} value={filterSubj} onChange={e => setFilterSubj(e.target.value)}
+                  aria-label={t('todo.allSubjects')}>
+                  <option value="">{t('todo.allSubjects')}</option>
+                  {subjects.map(s => <option key={s.id} value={String(s.id)}>{s.name}</option>)}
+                </select>
               )}
-              {rest.map((t, i) => <CompactRow key={t.id} todo={t} subjects={subjects} onToggle={handleToggle} onDelete={handleDelete} onEdit={setModal} onToggleSubtask={handleToggleSubtask} index={i} />)}
+              <label className={styles.search}>
+                <Search size={13} strokeWidth={2.2} aria-hidden="true" />
+                <input value={search} onChange={e => setSearch(e.target.value)} type="search"
+                  placeholder={t('common.search')} aria-label={t('common.search')} />
+              </label>
             </div>
-          )}
-        </div>
-      )}
+          </div>
 
+          <ul className={styles.notes} role="list">
+            <AnimatePresence mode="popLayout" initial={false} custom={exitPaths}>
+              {visible.map(x => (
+                <Note key={x.id} todo={x} subject={subjectsById.get(x.subjId)} today={today}
+                  reduceMotion={reduceMotion} onComplete={complete} onEdit={openEditor}
+                  onToggleSubtask={handleToggleSubtask} />
+              ))}
+            </AnimatePresence>
+          </ul>
+
+          {visible.length === 0 && (
+            <p className={styles.emptyNote}>
+              <span className={styles.emptyPin} aria-hidden="true" />
+              {openTasks.length === 0 ? t('todo.emptyAll') : t('todo.emptyFiltered')}
+            </p>
+          )}
+
+          <DoneTray basketRef={basketRef} buttonRef={trayBtnRef} done={doneTasks} subjectsById={subjectsById}
+            today={today} open={trayOpen} onToggle={() => setTrayOpen(o => !o)} onClose={closeTray}
+            onUndo={undo} onDelete={handleDelete} autoDelete={autoDelete} onAutoDelete={changeAutoDelete}
+            reduceMotion={reduceMotion} />
+        </section>
       </div>
 
-      {/* Modal */}
+      <p className={styles.srOnly} role="status" aria-live="polite">{announce}</p>
+
       <AnimatePresence>
-        {modal && <TodoModal todo={modal === 'add' ? null : modal} subjects={subjects} onSave={handleSave} onClose={() => setModal(null)} />}
+        {editor && (
+          <NoteEditor draft={editor} subjects={subjects} reduceMotion={reduceMotion}
+            onSave={handleSave} onDelete={deleteFromEditor} onClose={closeEditor} />
+        )}
       </AnimatePresence>
 
       <GuidedTour active={tour.active} step={tour.step} steps={tour.steps}

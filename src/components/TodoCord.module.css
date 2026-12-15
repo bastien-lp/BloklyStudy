@@ -1,0 +1,190 @@
+/* TodoCord — a rope with a wooden tag, and the cork board it lowers.
+   The wood and rope colours are the to-do board's own (pages/PageTodo):
+   they read the same on every theme, like the cork board does. */
+
+.cord {
+  --wood-light: #C08A55;
+  --wood: #9A6A3E;
+  --wood-dark: #6E4626;
+  --rope: #C9A97F;
+  --rope-dark: #7E6345;
+  --cream: #FBF7EC;
+  position: relative;
+  display: block;
+  box-sizing: border-box;
+  pointer-events: none;           /* only the tag answers the pointer */
+}
+
+/* At rest above the planning: it hangs from the page's top edge, up through
+   the page padding (AppPage's <main> padding: clamp(.75rem, 3vw, 1.5rem)),
+   inside the toolbar column kept for it. Above the planning's sticky headers
+   (z-index up to 20) so a pull passes in front of the grid; under the
+   planning's menus (50). */
+.resting {
+  position: absolute;
+  top: calc(-1 * clamp(0.75rem, 3vw, 1.5rem));
+  right: 0;
+  z-index: 40;
+}
+
+/* While the board is down, its own cord takes over. */
+.resting[data-open] { visibility: hidden; }
+
+/* Under the lowered board's frame, at the resting cord's place: the board
+   spans the planning's width (TodoCord measures it), so right: 0 lines up. */
+.hanging {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  margin-top: -2px;
+}
+
+.mount {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 18px;
+  height: 6px;
+  margin-left: -9px;
+  border-radius: 0 0 5px 5px;
+  background: linear-gradient(180deg, var(--wood-dark), var(--wood));
+  box-shadow: 0 1px 2px rgba(40, 22, 8, .3);
+}
+
+/* The rope: an SVG anchored at the cord's top centre, drawn past its box. */
+.rope {
+  position: absolute;
+  left: 50%;
+  overflow: visible;
+}
+
+.ropeBase,
+.ropeTwist {
+  fill: none;
+  stroke-width: 3px;
+  stroke-linecap: round;
+}
+.ropeBase { stroke: var(--rope); }
+/* Short dark dashes along it read as the twist of a real cord. */
+.ropeTwist {
+  stroke: var(--rope-dark);
+  stroke-dasharray: 2 3;
+  opacity: .7;
+}
+
+/* ── The wooden tag (the button) ────────────────────────────────────────── */
+
+.tag {
+  position: absolute;
+  left: 50%;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  padding: 8px 8px 0;
+  border: 0;
+  border-radius: 7px 7px 10px 10px;
+  background:
+    repeating-linear-gradient(93deg, rgba(255, 255, 255, .07) 0 2px, transparent 2px 9px),
+    linear-gradient(180deg, var(--wood-light), var(--wood) 55%, var(--wood-dark));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, .28),
+    inset 0 -2px 0 rgba(0, 0, 0, .18),
+    0 4px 9px rgba(40, 22, 8, .3);
+  color: var(--cream);
+  white-space: nowrap;
+  cursor: grab;
+  pointer-events: auto;
+  touch-action: none;             /* a pull down must not scroll the page */
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.tag:active { cursor: grabbing; }
+.tag:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+/* The hole the rope goes through. */
+.tag::before {
+  content: '';
+  position: absolute;
+  top: 4px;
+  left: 50%;
+  width: 5px;
+  height: 5px;
+  margin-left: -2.5px;
+  border-radius: 50%;
+  background: #3E2614;
+  box-shadow: inset 0 1px 1px rgba(0, 0, 0, .5);
+}
+
+/* A finger gets more than the drawn tag (44 px+). */
+.tag::after {
+  content: '';
+  position: absolute;
+  inset: -8px -6px;
+}
+
+/* Handwritten, like the notes. Beats ThemeProvider's global !important font. */
+.cord.cord .tagText {
+  font: 700 1.15rem/1 'Caveat', 'Segoe Print', 'Bradley Hand', cursive !important;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, .3);
+}
+
+.badge {
+  position: absolute;
+  top: -7px;
+  right: -9px;
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 5px;
+  border-radius: 10px;
+  background: var(--cream);
+  color: var(--wood-dark);
+  font-size: .68rem;
+  font-weight: 800;
+  line-height: 1;
+  box-shadow: 0 1px 3px rgba(40, 22, 8, .35);
+}
+
+/* ── The blind ──────────────────────────────────────────────────────────── */
+
+.layer {
+  position: fixed;
+  inset: 0;
+  z-index: 1100;
+}
+
+.scrim {
+  position: absolute;
+  inset: 0;
+  background: rgba(24, 14, 6, .5);
+}
+
+/* No sheet of its own: the board's wooden frame (PageTodo, embedded) is the
+   panel, flush with the top of the screen. Until TodoCord has measured the
+   planning, it sits centred; then it takes the planning's left and width. */
+.blind {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  width: min(1120px, calc(100% - 12px));
+  margin: 0 auto;
+}
+
+.sheet { outline: none; }
+
+.loading {
+  margin: 48px 0;
+  text-align: center;
+  color: #FBF7EC;
+  font-size: .9rem;
+}

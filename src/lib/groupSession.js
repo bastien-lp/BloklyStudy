@@ -22,11 +22,21 @@
  *
  * One session at a time per group: `current` is a single node, so starting a
  * session while one runs is a conflict the UI resolves by offering to join.
+ *
+ * OPEN SESSIONS (sessions open to every student, no group needed) use the very
+ * same record under a root of their own, one room per host:
+ *   openSessions/{hostUid}/current
+ *   openSessions/{hostUid}/participants/{uid}
+ * Every function below takes a ROOM id: a group id, or `open-{hostUid}` for an
+ * open session (openRoomId). roomPath() turns either into its RTDB path, so
+ * the schedule math, the host controls, the engine and the banking are shared.
+ * Group ids are "{uid}_{timestamp}" and can never start with "open-".
  */
 
 import { ref as dbRef, onValue, set, update, remove, get, onDisconnect } from '../firebase/database';
 import { rtdb } from '../firebase/config';
 import { serverNow } from './serverClock';
+import { duoPath, isDuoRoom } from './duoRoom';
 
 /** Hard limits, so a typo can't create a 40-hour session. */
 export const SESSION_LIMITS = {
@@ -124,9 +134,29 @@ export function isLive(session, now = serverNow()) {
 
 // ── Paths ───────────────────────────────────────────────────────────────────
 
-const currentRef      = groupId => dbRef(rtdb, `groupSessions/${groupId}/current`);
-const participantsRef = groupId => dbRef(rtdb, `groupSessions/${groupId}/participants`);
-const meRef           = (groupId, uid) => dbRef(rtdb, `groupSessions/${groupId}/participants/${uid}`);
+/** Room ids of open sessions start with this; the rest is the host's uid. */
+const OPEN_PREFIX = 'open-';
+
+/** The room id of the open session hosted by `hostUid`. */
+export const openRoomId = hostUid => `${OPEN_PREFIX}${hostUid}`;
+
+/** True for an open session's room id (false for a group id). */
+export const isOpenRoom = roomId => typeof roomId === 'string' && roomId.startsWith(OPEN_PREFIX);
+
+/**
+ * RTDB path of a room: `groupSessions/{groupId}`, `openSessions/{hostUid}`, or
+ * `privateRooms/{convId}/session` for a private conversation (lib/duoRoom).
+ */
+function roomPath(roomId) {
+  if (isDuoRoom(roomId)) return duoPath(roomId, 'session');
+  return isOpenRoom(roomId)
+    ? `openSessions/${roomId.slice(OPEN_PREFIX.length)}`
+    : `groupSessions/${roomId}`;
+}
+
+const currentRef      = roomId => dbRef(rtdb, `${roomPath(roomId)}/current`);
+const participantsRef = roomId => dbRef(rtdb, `${roomPath(roomId)}/participants`);
+const meRef           = (roomId, uid) => dbRef(rtdb, `${roomPath(roomId)}/participants/${uid}`);
 
 // ── Subscriptions ───────────────────────────────────────────────────────────
 
@@ -138,6 +168,36 @@ export function subscribeSession(groupId, cb) {
 /** Watch the live participant list ({ uid: { pseudo, focusMs, ... } }). */
 export function subscribeParticipants(groupId, cb) {
   return onValue(participantsRef(groupId), snap => cb(snap.val() || {}));
+}
+
+/** An open session still worth listing: gathering (for at most 2 h) or running. */
+function isListable(session, now) {
+  const { phase } = phaseAt(session, now);
+  if (phase === 'done') return false;
+  if (phase === 'lobby') return now - session.createdAt < 2 * 3600 * 1000;
+  return true;
+}
+
+/**
+ * Watch every open session. Calls back with a list, most crowded first:
+ *   [{ roomId, hostUid, session, participants }]
+ * Finished and long-abandoned ones are left out. `onError` receives the
+ * error when the read is refused (e.g. the database rules are not published).
+ */
+export function subscribeOpenSessions(cb, onError) {
+  return onValue(dbRef(rtdb, 'openSessions'), snap => {
+    const now = serverNow();
+    const list = Object.entries(snap.val() || {})
+      .filter(([, room]) => room?.current && isListable(room.current, now))
+      .map(([hostUid, room]) => ({
+        roomId: openRoomId(hostUid),
+        hostUid,
+        session: room.current,
+        participants: room.participants || {},
+      }))
+      .sort((a, b) => Object.keys(b.participants).length - Object.keys(a.participants).length);
+    cb(list);
+  }, err => onError?.(err));
 }
 
 // ── Host actions ────────────────────────────────────────────────────────────

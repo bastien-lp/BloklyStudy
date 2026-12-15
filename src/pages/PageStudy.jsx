@@ -41,7 +41,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { doc, onSnapshot, updateDoc } from '../firebase/firestore';
 import { db } from '../firebase/config';
 import { useTranslation } from '../i18n';
-import { getDraft, setDraft, liveElapsed } from '../focus/focusSession';
+import { getDraft, setDraft, liveElapsed, runningTimer } from '../focus/focusSession';
 import { GuidedTour, useGuidedTour, TourButton } from '../components/GuidedTour';
 import { reportSaveError } from '../lib/notify';
 import { bankFocusSession, computeXP } from '../lib/focusBank';
@@ -431,16 +431,19 @@ export default function PageStudy({ user, prefs }) {
    * Under a minute nothing is credited (computeXP returns 0) and the seconds are
    * KEPT: pausing at 59 s and resuming must not throw that time away.
    *
+   * `endedAt` (ms) is when the focus really stopped, if not just now: the
+   * device may have slept through the end of the period.
+   *
    * @returns {boolean} whether XP was credited
    */
-  function bankElapsed(sessSubj = subjId) {
+  function bankElapsed(sessSubj = subjId, endedAt = undefined) {
     const secs = elapsedRef.current;
     const xp = computeXP(secs);
     if (xp <= 0) return false;
     elapsedRef.current = 0;
     setElapsed(0);
     flashXP(xp);
-    saveSession(secs, xp, sessSubj);
+    saveSession(secs, xp, sessSubj, endedAt);
     return true;
   }
 
@@ -484,7 +487,7 @@ export default function PageStudy({ user, prefs }) {
           if (soundRef.current) { soundRef.current.stop(); soundRef.current = null; }
           releaseWakeLock();
           playChime(volume > 0 ? Math.max(volume, 0.4) : 0.6);
-          if (bankElapsed(sid)) offerBlocks(sid);
+          if (bankElapsed(sid, now - (due - step) * 1000)) offerBlocks(sid);
           setDraft(null);
 
           const nextPhase = isPomodoro(mode) ? (pomoPhase === 'work' ? 'break' : 'work') : pomoPhase;
@@ -549,9 +552,9 @@ export default function PageStudy({ user, prefs }) {
 
   // Bank a finished session. The actual writes live in `lib/focusBank` so the
   // solo timer and live group sessions credit time through the same path.
-  async function saveSession(secs, xp, sessSubj = subjId) {
+  async function saveSession(secs, xp, sessSubj = subjId, endedAt = undefined) {
     if (!user) return;
-    await bankFocusSession(user.uid, secs, xp, { subjId: sessSubj, mode, context: 'Study' });
+    await bankFocusSession(user.uid, secs, xp, { subjId: sessSubj, mode, endedAt, context: 'Study' });
   }
 
   // After a session on a subject, surface that subject's still-pending planning
@@ -591,7 +594,8 @@ export default function PageStudy({ user, prefs }) {
       // so an hour spent on another tab must never pay for an hour of focus.
       const secs = Math.min(resumed.elapsed || 0, resumed.totalTime || 0);
       const xp = computeXP(secs);
-      if (xp > 0) saveSession(secs, xp, resumed.subjId);
+      const endedAt = runningTimer(getDraft())?.endAt;
+      if (xp > 0) saveSession(secs, xp, resumed.subjId, endedAt);
       setDraft(null);
     } else if (liveResume) {
       beginInterval();

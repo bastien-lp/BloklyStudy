@@ -22,23 +22,31 @@
 /**
  * What can be closed, and what it covers. `tab` ties a flag to a tab of the
  * app; the others gate a tool inside a page.
+ *
+ * "todo", "exams" and "stats" were tabs; their ids are kept (a closed flag may
+ * already sit in `config/app`) and now gate what those tabs became. The same
+ * goes for the pages that moved into the Cours tab (pages/PageCours, which
+ * reads these flags itself): "progress" gates its Statistics and Progression
+ * sub-tabs, "journal" its Journal sub-tab, "syntheses" (with "documents") a
+ * subject's documents, "flashcards" its flashcards, "repetition" its spaced
+ * reviews and the reviews due.
  */
 export const FEATURES = [
   // ── Pages ──
   { id: 'planning', tab: 'planning', group: 'pages' },
-  { id: 'todo', tab: 'todo', group: 'pages' },
-  { id: 'progress', tab: 'progress', group: 'pages' },
-  { id: 'syntheses', tab: 'syntheses', group: 'pages' },
-  { id: 'flashcards', tab: 'flashcards', group: 'pages' },
-  { id: 'repetition', tab: 'repetition', group: 'pages' },
-  { id: 'exams', tab: 'exams', group: 'pages' },
-  { id: 'stats', tab: 'stats', group: 'pages' },
+  { id: 'progress', group: 'pages' },        // Cours → Statistics and Progression
+  { id: 'syntheses', group: 'pages' },       // Cours → a subject's documents
+  { id: 'flashcards', group: 'pages' },      // Cours → a subject's flashcards
+  { id: 'repetition', group: 'pages' },      // Cours → spaced reviews
   { id: 'reserve', tab: 'reserve', group: 'pages' },
   { id: 'groups', tab: 'groups', group: 'pages' },
-  { id: 'journal', tab: 'journal', group: 'pages' },
+  { id: 'journal', group: 'pages' },         // Cours → Journal
   { id: 'whoarewe', tab: 'whoarewe', group: 'pages' },
 
   // ── Tools inside the pages ──
+  { id: 'todo', group: 'tools' },            // the to-do list, on its cord above the planning
+  { id: 'exams', group: 'tools' },           // the exam timeline (planning) and the grade calculator (progress)
+  { id: 'stats', group: 'tools' },           // the stats overview, in the progress page
   { id: 'autoPlan', group: 'tools' },        // the automatic revision plan
   { id: 'calendarImport', group: 'tools' },  // subscribing to an external calendar
   { id: 'documents', group: 'tools' },       // uploading and sharing documents

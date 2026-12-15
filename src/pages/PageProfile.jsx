@@ -1,8 +1,13 @@
 /**
- * PageProfile — Profile, privacy, friends and friend requests
+ * PageProfile — Profile, badges, friends and friend requests
  * --------------------------------------------------------------------------
- * Tabs: profile (info + privacy + public preview), friends (search/list),
+ * Tabs: profile (badges + info + public preview), friends (search/list),
  * notifs (incoming friend requests).
+ *
+ * The gear button in the header opens <ProfileSettings>: reminders &
+ * notifications, and privacy. The privacy values stay in this page's state and
+ * are saved by saveProfile(), from the sheet or from the profile tab.
+ * The badge shelf (components/BadgesShelf) moved here from the Stats page.
  *
  * Firestore touchpoints:
  *   users/{uid}/data/main          : xp/level/streak/profile/photoURL (own)
@@ -26,7 +31,7 @@
 
 import { useState, useEffect, useRef } from 'react';
 import {
-  X, Camera, Flame, User, Users, Bell, Pencil, Lock, Eye, Save, Search, Zap, MessageCircle,
+  X, Camera, Flame, User, Users, Bell, Pencil, Eye, Save, Search, Zap, MessageCircle, Settings, Trophy,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
@@ -41,7 +46,9 @@ import { sendFriendRequest, acceptFriendRequest, declineFriendRequest } from '..
 import { useTranslation } from '../i18n';
 import { reportSaveError, reportError } from '../lib/notify';
 import { fileToAvatarDataURL, saveProfilePhoto, resolveOwnPhoto } from '../lib/profilePhoto';
-import NotificationSettings from '../components/NotificationSettings';
+import ProfileSettings from '../components/ProfileSettings';
+import BadgesShelf from '../components/BadgesShelf';
+import { knownBadges } from '../data/badges';
 import { useFeature } from '../lib/appConfig';
 
 // Study-year options. `value` is the stored (stable) string — kept in French so
@@ -125,6 +132,7 @@ export default function PageProfile({ user, onOpenConv, actions = null }) {
   // Push reminders can be closed from the console (lib/features.js).
   const notificationsOpen = useFeature('notifications');
   const [saved, setSaved]     = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
   const [searchQuery, setSearchQuery]   = useState('');
   const [searchResult, setSearchResult] = useState(null);
@@ -183,7 +191,7 @@ export default function PageProfile({ user, onOpenConv, actions = null }) {
         const d = snap.data();
         setXp(d.xp || 0); setLevel(d.level || 1); setStreak(d.streak || 0);
         setHours(Math.round((d.totalFocusHours || 0) * 10) / 10);
-        setBadges(d.earnedBadges || []);
+        setBadges(knownBadges(d.earnedBadges));
         setPhotoURL(resolveOwnPhoto(d, user));
         if (d.profile) {
           // The published pseudo (it may differ from the account's Auth name).
@@ -356,6 +364,13 @@ export default function PageProfile({ user, onOpenConv, actions = null }) {
             ))}
           </div>
         </div>
+        <motion.button whileTap={{ scale: .92 }} onClick={() => setSettingsOpen(true)} aria-haspopup="dialog"
+          aria-label={t('profile.settingsTitle')} title={t('profile.settingsTitle')}
+          style={{ alignSelf: 'flex-start', flexShrink: 0, width: 44, height: 44, borderRadius: '50%', border: 'none',
+            background: 'var(--bg-card-hover)', color: 'var(--text-secondary)', cursor: 'pointer',
+            display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
+          <Settings size={20} strokeWidth={2} aria-hidden="true" />
+        </motion.button>
       </div>
       {actions && (
         <div style={{ borderTop: '1px solid var(--border)', paddingTop: 14 }}>{actions}</div>
@@ -390,6 +405,13 @@ export default function PageProfile({ user, onOpenConv, actions = null }) {
         {tab === 'profile' && (
           <motion.div key="profile" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }}
             style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            {/* Badges: a plain section (heading + shelf), no extra frame */}
+            <section style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: '4px 2px 10px' }}>
+              <CardTitle icon={Trophy}>{t('stats.badgesTitle')}</CardTitle>
+              <p style={{ fontSize: '.72rem', color: 'var(--text-muted)', margin: '0 0 8px' }}>{t('stats.badgeHint')}</p>
+              <BadgesShelf earnedBadges={badges} />
+            </section>
+
             <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 14, padding: '1.2rem', display: 'flex', flexDirection: 'column', gap: 12 }}>
               <CardTitle icon={Pencil}>{t('profile.infoTitle')}</CardTitle>
               <div>
@@ -417,52 +439,6 @@ export default function PageProfile({ user, onOpenConv, actions = null }) {
                 <label style={lbl}>{t('profile.bio')}</label>
                 <textarea value={bio} onChange={e => setBio(e.target.value)} rows={2}
                   style={{ ...inp, resize: 'vertical' }} placeholder={t('profile.bioPlaceholder')} />
-              </div>
-            </div>
-
-            {/* Reminders & notifications: folded, under the information */}
-            {notificationsOpen && <NotificationSettings user={user} />}
-
-            {/* Privacy */}
-            <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 14, padding: '1.2rem', display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <CardTitle icon={Lock}>{t('profile.privacyTitle')}</CardTitle>
-              {privacyOptions.map(p => (
-                <div key={p.k} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                  <div>
-                    <div style={{ fontSize: '.82rem', color: 'var(--text-primary)', fontWeight: 500 }}>{p.l}</div>
-                    <div style={{ fontSize: '.65rem', color: 'var(--text-muted)' }}>{p.d}</div>
-                  </div>
-                  <motion.button whileTap={{ scale: .9 }} onClick={() => setPrivacy(pr => ({ ...pr, [p.k]: !pr[p.k] }))}
-                    style={{ width: 40, height: 22, borderRadius: 11, border: 'none', cursor: 'pointer', position: 'relative', flexShrink: 0,
-                      background: privacy[p.k] ? 'var(--accent)' : 'var(--border)', transition: 'background .2s' }}>
-                    <motion.div animate={{ x: privacy[p.k] ? 18 : 2 }}
-                      style={{ position: 'absolute', top: 2, width: 18, height: 18, borderRadius: '50%', background: '#fff' }} />
-                  </motion.button>
-                </div>
-              ))}
-
-              {/* Who may visit the house: three answers, not a switch. */}
-              <div style={{ borderTop: '1px solid var(--border)', paddingTop: 10, display: 'flex', flexDirection: 'column', gap: 7 }}>
-                <div>
-                  <div style={{ fontSize: '.82rem', color: 'var(--text-primary)', fontWeight: 500 }}>{t('house.privacyTitle')}</div>
-                  <div style={{ fontSize: '.65rem', color: 'var(--text-muted)' }}>{t('house.privacyDesc')}</div>
-                </div>
-                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                  {HOUSE_VISIBILITY.map(v => {
-                    const active = (privacy.house || DEFAULT_HOUSE_VISIBILITY) === v;
-                    return (
-                      <button key={v} type="button" aria-pressed={active}
-                        onClick={() => setPrivacy(pr => ({ ...pr, house: v }))}
-                        style={{ padding: '6px 13px', borderRadius: 99, border: 'none', cursor: 'pointer',
-                          fontSize: '.74rem', fontWeight: active ? 700 : 500,
-                          background: active ? 'var(--accent-subtle)' : 'var(--bg-card-hover)',
-                          color: active ? 'var(--text-primary)' : 'var(--text-muted)',
-                          boxShadow: active ? 'inset 0 0 0 1.5px var(--accent)' : 'none' }}>
-                        {t(`house.vis_${v}`)}
-                      </button>
-                    );
-                  })}
-                </div>
               </div>
             </div>
 
@@ -657,6 +633,14 @@ export default function PageProfile({ user, onOpenConv, actions = null }) {
             onClose={() => setPreviewSelf(false)} />
         )}
       </AnimatePresence>
+
+      {/* Settings sheet: reminders & notifications, privacy */}
+      <ProfileSettings open={settingsOpen} onClose={() => setSettingsOpen(false)} user={user}
+        options={privacyOptions} privacy={privacy}
+        onToggle={k => setPrivacy(pr => ({ ...pr, [k]: !pr[k] }))}
+        onHouse={v => setPrivacy(pr => ({ ...pr, house: v }))}
+        houseValues={HOUSE_VISIBILITY} houseDefault={DEFAULT_HOUSE_VISIBILITY}
+        onSave={saveProfile} saving={saving} saved={saved} notificationsOpen={notificationsOpen} />
     </div>
   );
 }

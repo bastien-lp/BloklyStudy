@@ -1,10 +1,12 @@
 /**
- * StatsOverview — the single opening card of the Stats page.
+ * StatsOverview — "My progress", the opening of the Progression page.
  * --------------------------------------------------------------------------
+ * (It opened the Stats page, which is gone; see AppPage.)
  * Merges what used to be three stacked sections (weekly recap, level & XP,
- * global summary) into ONE card, because they all answer the same question:
- * "where do I stand?". Reading them in one place also removes the
- * frames-inside-frames look of three boxes in a row.
+ * global summary) into one, because they all answer the same question:
+ * "where do I stand?". It has no frame of its own: it sits on the page, its
+ * parts parted by hairlines, and its figures are plain icon + value pairs,
+ * not a grid of little boxes.
  *
  * Reading order, from identity to detail:
  *   1. level ring, level name and the XP bar to the next level;
@@ -40,13 +42,13 @@ const RING_R = 34;        // its stroke radius
 /** One figure of the tile row: icon, value, label, optional unit. */
 function Tile({ icon: Icon, value, label, unit }) {
   return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', borderRadius: 14, background: 'var(--bg-card-hover)' }}>
-      <span style={{ width: 30, height: 30, borderRadius: 10, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center',
+    <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+      <span style={{ width: 32, height: 32, borderRadius: '50%', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center',
         background: 'var(--accent-subtle)', color: 'var(--accent)' }}>
         <Icon size={15} aria-hidden="true" />
       </span>
       <div style={{ minWidth: 0 }}>
-        <div style={{ fontSize: '.95rem', fontWeight: 800, color: 'var(--text-primary)', lineHeight: 1.1 }}>{value}</div>
+        <div style={{ fontSize: '1.05rem', fontWeight: 800, color: 'var(--text-primary)', lineHeight: 1.1 }}>{value}</div>
         <div style={{ fontSize: '.64rem', color: 'var(--text-muted)', lineHeight: 1.25 }}>
           {unit ? `${label} · ${unit}` : label}
         </div>
@@ -109,15 +111,14 @@ export default function StatsOverview({ data }) {
 
   return (
     <section aria-labelledby="overview-title" data-tour="tour-stats-xp"
-      style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 16,
-        padding: '1.4rem 1.4rem 1.3rem', display: 'flex', flexDirection: 'column', gap: 18 }}>
+      style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
 
       {/* ── Header: title + week toggle ── */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
         {/* A floor rather than minWidth: 0, which let the title shrink and
             break onto two lines instead of pushing the toggle below it. */}
         <div style={{ flex: 1, minWidth: 170 }}>
-          <h2 id="overview-title" style={{ margin: 0, fontSize: '.95rem', fontWeight: 800, color: 'var(--text-primary)' }}>
+          <h2 id="overview-title" style={{ margin: 0, fontSize: '1.15rem', fontWeight: 800, color: 'var(--text-primary)' }}>
             {t('stats.overviewTitle')}
           </h2>
           <div style={{ fontSize: '.7rem', color: 'var(--text-muted)' }}>{range}</div>
@@ -236,7 +237,7 @@ export default function StatsOverview({ data }) {
           <style> block, the way PageGroups does for its chat column, because
           an inline style cannot carry a media query. */}
       <style>{`
-        .stat-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+        .stat-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px 20px; }
         @media (max-width: 680px) { .stat-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
       `}</style>
       <div className="stat-tiles">

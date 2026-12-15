@@ -1,0 +1,299 @@
+/* CreateGroupModal (see the .jsx). One sheet, sections separated by air, no
+   box inside a box. Text on --accent is --bg-base; avatar initials are inked
+   from their hue mixed with --text-primary (never a fixed white). */
+
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: color-mix(in srgb, #000 62%, transparent);
+  backdrop-filter: blur(10px);
+}
+
+.sheet {
+  box-sizing: border-box;
+  width: 480px;
+  max-width: 100%;
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  border-radius: 24px;
+  background: var(--bg-modal);
+  box-shadow: 0 30px 80px -30px rgba(0, 0, 0, .7), 0 0 0 1px var(--border);
+  font-family: var(--font-family);
+}
+
+.head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 18px 20px 14px;
+  background:
+    radial-gradient(120% 160% at 0% 0%, color-mix(in srgb, var(--accent) 14%, transparent), transparent 65%),
+    var(--bg-modal);
+}
+.headEmblem {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  flex-shrink: 0;
+  border-radius: 15px;
+  background: color-mix(in srgb, var(--accent) 18%, var(--bg-modal));
+  color: var(--accent);
+}
+.headText { flex: 1; min-width: 0; }
+.headText h3 { margin: 0; font-size: 1.05rem; font-weight: 900; color: var(--text-primary); }
+.headText p {
+  margin: 2px 0 0;
+  font-size: .74rem;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.close {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  border: 0;
+  border-radius: 11px;
+  background: var(--bg-card-hover);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.body { display: flex; flex-direction: column; gap: 18px; padding: 6px 20px 20px; }
+
+.label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 8px;
+  font-size: .68rem;
+  font-weight: 800;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.count {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  box-sizing: border-box;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 9px;
+  background: var(--accent);
+  color: var(--bg-base);
+  font-size: .62rem;
+  letter-spacing: 0;
+}
+
+/* Purposes: wide chips. */
+.purposes { display: flex; flex-wrap: wrap; gap: 6px; }
+.purposes button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 7px 13px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: .78rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background .15s, border-color .15s, color .15s;
+}
+.purposes button:hover { color: var(--text-primary); border-color: var(--border-strong); }
+.purposes button[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent-subtle);
+  color: var(--accent);
+}
+
+/* Emblems: a regular grid of square keys. */
+.emblems {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(40px, 1fr));
+  gap: 6px;
+}
+.emblems button {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: var(--bg-card);
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: transform .12s, background .15s;
+}
+.emblems button:hover { transform: translateY(-1px); color: var(--text-primary); }
+.emblems button[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent-subtle);
+  color: var(--accent);
+}
+
+.fields { display: flex; flex-direction: column; gap: 12px; }
+.fields label { display: flex; flex-direction: column; }
+.fields .label { margin-bottom: 6px; }
+.fields input,
+.fields textarea {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--bg-input);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: .86rem;
+  resize: none;
+}
+.fields input:focus,
+.fields textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-subtle); }
+
+/* Friends to invite: faces that tick. */
+.friends {
+  list-style: none;
+  margin: 0;
+  padding: 2px;
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.friends button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  width: 64px;
+  padding: 6px 0;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.friends button[aria-pressed='true'] { background: var(--accent-subtle); }
+.face {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: color-mix(in srgb, hsl(var(--h) 60% 50%) 22%, var(--bg-modal));
+  color: color-mix(in srgb, hsl(var(--h) 60% 45%) 65%, var(--text-primary));
+  font-weight: 800;
+}
+.face img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
+.tick {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--bg-base);
+  border: 2px solid var(--bg-modal);
+}
+.faceName {
+  max-width: 100%;
+  font-size: .66rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hint { margin: 6px 0 0; font-size: .7rem; line-height: 1.5; color: var(--text-muted); }
+
+.footer { display: flex; gap: 8px; padding-top: 4px; }
+.primary,
+.secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 10px 16px;
+  border: 0;
+  border-radius: 14px;
+  font: inherit;
+  font-size: .86rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+.primary { flex: 2; background: var(--accent); color: var(--bg-base); box-shadow: 0 8px 20px -10px var(--accent-glow); }
+.primary:disabled { opacity: .45; cursor: default; box-shadow: none; }
+.secondary { flex: 1; background: var(--bg-card-hover); color: var(--text-secondary); }
+.primary:focus-visible,
+.secondary:focus-visible,
+.close:focus-visible,
+.purposes button:focus-visible,
+.emblems button:focus-visible,
+.friends button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Ready: the code, large. */
+.codeCard {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 22px 16px;
+  border-radius: 20px;
+  background:
+    repeating-linear-gradient(135deg, color-mix(in srgb, var(--accent) 6%, transparent) 0 10px, transparent 10px 20px),
+    var(--bg-card);
+}
+.codeLabel { font-size: .66rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--text-muted); }
+.code {
+  font-family: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  font-size: 2rem;
+  font-weight: 800;
+  letter-spacing: .08em;
+  color: var(--text-primary);
+}
+.codeActions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.codeActions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 7px 14px;
+  border: 0;
+  border-radius: 99px;
+  background: var(--bg-modal);
+  box-shadow: var(--card-shadow);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: .78rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+.body > .primary { flex: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .emblems button, .purposes button { transition: none; }
+  .emblems button:hover { transform: none; }
+}

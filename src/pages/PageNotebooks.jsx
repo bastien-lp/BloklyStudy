@@ -1,23 +1,34 @@
 /**
  * PageNotebooks — handwritten notebooks.
  * --------------------------------------------------------------------------
- * In development: only administrators see this tab (`adminOnly` in AppPage,
- * lib/notebookLinks.canUseNotebooks).
+ * In development: only administrators see it (lib/notebookLinks.
+ * canUseNotebooks). It is not in the navigation: it opens from Cours — a
+ * chapter's notebook ("Notes" in the chapter's book), the subject "Sans
+ * matière", a notebook page due for review — and a link at the top leads back.
  *
- * The library of the notebooks kept on this device: folders to file them in,
- * paper notebooks (blank, lined, grid or dots, with a cover page in a chosen
- * colour and — unlocked with the levels — motif), PDFs imported to write on
- * (from a file, or from the document library), backups restored (.blokly,
- * one notebook or several, see lib/notebookExport). A notebook can be linked
- * to a subject and a chapter of the account and carry tags; the library
- * filters by subject, date and tag, and the search also reads the typed text
- * of the pages. Deleting puts a notebook in the trash, restorable for 30 days.
- * Pages marked "to review" that are due today are listed at the top; a
- * weekly backup of every notebook is offered (downloaded by itself where the
- * browser allows it). Another page can ask to show the notes of a subject or
- * chapter (setNotebooksIntent): the library then opens filtered on it; or a
- * page of a notebook (setNotebookPageIntent, from the Repetition page): the
- * editor then opens there.
+ * The library of the notebooks kept on this device, in two columns:
+ *   - the places (a list beside the library, a row of chips on a phone):
+ *     the library, its folders (to file notebooks in), the subjects the
+ *     notebooks are linked to and "Sans matière" (no subject, or one deleted
+ *     since), the trash (restorable for 30 days); below them, the weekly
+ *     backup of every notebook (downloaded by itself where the browser
+ *     allows it);
+ *   - the place itself: its notebooks as cards (cover or paper, title, pages,
+ *     date, subject · chapter, tags, pages due), each with a menu: rename,
+ *     properties (subject, chapter, tags, cover), file in a folder, trash.
+ *     A search (titles, subjects, tags and the typed text of the pages) and
+ *     filters by date and tag narrow it.
+ * Above: "New notebook" (paper — blank, lined, grid or dots — with a cover
+ * page in a chosen colour and, unlocked with the levels, motif) and
+ * "Import" (a PDF to write on, from a file or from the document library; a
+ * backup, .blokly, one notebook or several, see lib/notebookExport); the pages
+ * marked "to review" that are due today.
+ *
+ * Another page can ask (lib/notebookLinks) to show the notes of a subject or
+ * chapter (setNotebooksIntent): the library then puts that chapter's
+ * notebooks first, with a tile to start one, then the subject's others —
+ * the rest of the library stays below; or to open a page of a notebook
+ * (setNotebookPageIntent): the editor then opens there.
  *
  * Notebooks open in the full-screen editor, each in a tab: several can stay
  * open and the editor switches between them. Notebooks are stored locally
@@ -25,14 +36,14 @@
  * read from Firestore (`users/{uid}/data/main`) — the only write is a chapter's
  * confidence rating, from the editor, as the Syntheses page does it.
  *
- * Props: { user }
+ * Props: { user, onNavigate?(tab) }
  */
 
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
-  NotebookPen, FileUp, Plus, Pencil, Trash2, FileText, Info, FolderPlus, Folder, FolderInput, Search, ChevronRight,
-  ArchiveRestore, Check, Settings2, Library, RotateCcw, HardDriveDownload, Repeat, X,
+  NotebookPen, FileUp, FileText, Plus, Pencil, Trash2, Info, Folder, FolderPlus, Search, ArchiveRestore, Check, Settings2,
+  Library, RotateCcw, HardDriveDownload, Repeat, X, ArrowLeft, ChevronDown, Ellipsis, Inbox, BookOpen,
 } from 'lucide-react';
 import { doc, onSnapshot } from '../firebase/firestore';
 import { db } from '../firebase/config';
@@ -52,12 +63,14 @@ import {
 import { accountLevel, motifUnlocked } from '../lib/notebookCovers';
 import { subjectOf, chapterName, takeNotebooksIntent } from '../lib/notebookLinks';
 import { duePages } from '../lib/notebookReview';
+import { setPageIntent } from '../lib/pageIntent';
 import { isDocsAvailable } from '../lib/docs';
 import { openPdf, closePdf } from '../lib/pdf';
 import NotebookCover from '../components/notebooks/NotebookCover';
 import { LinkFields, TagsField, CoverFields, TagPill } from '../components/notebooks/NotebookFields';
 import { fieldStyle, smallHeading } from '../components/notebooks/notebookUi';
 import { Switch } from '../components/notebooks/NotebookControls';
+import styles from './PageNotebooks.module.css';
 
 const NotebookEditor = lazy(() => import('../components/notebooks/NotebookEditor'));
 const NotebookPropertiesModal = lazy(() => import('../components/notebooks/NotebookPropertiesModal'));
@@ -94,26 +107,53 @@ function NotebookFace({ nb, width }) {
   );
 }
 
-/** A small menu next to a card (move to a folder). */
-function CardMenu({ children, onClose }) {
+/**
+ * A small menu under the button that opened it (`anchorRef`): closes on a
+ * press outside it or on Escape, and takes the focus when it opens.
+ */
+function PopMenu({ children, onClose, anchorRef, className }) {
   const boxRef = useRef(null);
+  // The latest onClose, so the listeners below are set once, when the menu opens.
+  const closeRef = useRef(onClose);
+  useEffect(() => { closeRef.current = onClose; });
   useEffect(() => {
-    const onDown = e => { if (!boxRef.current?.contains(e.target)) onClose(); };
+    const onDown = e => {
+      if (boxRef.current?.contains(e.target) || anchorRef?.current?.contains(e.target)) return;
+      closeRef.current();
+    };
+    const onKey = e => {
+      if (e.key !== 'Escape') return;
+      closeRef.current();
+      anchorRef?.current?.focus();
+    };
     document.addEventListener('pointerdown', onDown, true);
-    return () => document.removeEventListener('pointerdown', onDown, true);
-  }, [onClose]);
+    document.addEventListener('keydown', onKey);
+    boxRef.current?.querySelector('button')?.focus();
+    return () => {
+      document.removeEventListener('pointerdown', onDown, true);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [anchorRef]);
   return (
-    <div ref={boxRef} role="menu" onClick={e => e.stopPropagation()}
-      style={{ position: 'absolute', right: 8, bottom: 44, zIndex: 5, minWidth: 190, padding: 6, borderRadius: 14,
-        background: 'var(--bg-modal)', border: '1px solid var(--border-strong)', boxShadow: '0 16px 40px -12px rgba(0,0,0,.55)',
-        display: 'flex', flexDirection: 'column', gap: 2 }}>
+    <div ref={boxRef} role="menu" className={`${styles.menu} ${className || ''}`} onClick={e => e.stopPropagation()}>
       {children}
     </div>
   );
 }
 
+/** One place of the library (the list beside it, the chips on a phone). */
+function Place({ icon: Icon, color, label, count, current, onClick }) {
+  return (
+    <button type="button" className={styles.place} aria-current={current ? 'true' : undefined} onClick={onClick}
+      style={color ? { '--c': color } : undefined}>
+      {color ? <span className={styles.placeDot} aria-hidden="true" /> : <Icon size={16} strokeWidth={2.2} aria-hidden="true" />}
+      <span className={styles.placeLabel}>{label}</span>
+      {count > 0 && <span className={styles.placeCount}>{count}</span>}
+    </button>
+  );
+}
 
-export default function PageNotebooks({ user }) {
+export default function PageNotebooks({ user, onNavigate }) {
   const { t, formatDate } = useTranslation();
   const [notebooks, setNotebooks] = useState(null);
   const [folders, setFolders] = useState([]);
@@ -123,8 +163,9 @@ export default function PageNotebooks({ user }) {
   const [creating, setCreating] = useState(false);
   const [draft, setDraft] = useState(null);         // the new notebook's form (see startCreating)
   const [importing, setImporting] = useState(false);
+  const [importMenu, setImportMenu] = useState(false);
   const [renaming, setRenaming] = useState(null);   // { id, title, folder? }
-  const [moving, setMoving] = useState(null);       // id of the notebook whose "move to" menu is open
+  const [menuFor, setMenuFor] = useState(null);     // id of the notebook whose menu is open
   const [editingProps, setEditingProps] = useState(null); // the notebook whose properties are open
   const [docPicker, setDocPicker] = useState(false);
   const [folderId, setFolderId] = useState(null);   // the folder being looked at (null: the library)
@@ -136,8 +177,9 @@ export default function PageNotebooks({ user }) {
   // subject or chapter ({ subjectId, chapterIdx }), or open a page ({ notebookId, pageId }).
   const [intent] = useState(takeNotebooksIntent);
   const openAt = intent?.notebookId ? intent : null;
-  const [focus, setFocus] = useState(openAt ? null : intent); // { subjectId, chapterIdx }
-  const [subjectFilter, setSubjectFilter] = useState(() => (focus ? String(focus.subjectId) : '')); // '' all | subject id | 'none'
+  const origin = intent && !openAt && intent.subjectId != null ? intent : null; // the chapter it was opened from
+  const [focus, setFocus] = useState(origin);       // { subjectId, chapterIdx }: its notebooks come first
+  const [subjectFilter, setSubjectFilter] = useState(''); // the subject being looked at: '' none | subject id | 'none'
   const [textIndex, setTextIndex] = useState({});   // notebook id → folded typed text of its pages (for the search)
   const [trashed, setTrashed] = useState(null);     // the notebook just put in the trash (undo)
   const [backupState, setBackupState] = useState(() => backupSchedule(user.uid));
@@ -149,6 +191,8 @@ export default function PageNotebooks({ user }) {
   const [startPage, setStartPage] = useState(openAt ? { id: openAt.notebookId, pageId: openAt.pageId } : null);
   const fileRef = useRef(null);
   const backupRef = useRef(null);
+  const importRef = useRef(null);                   // the "Import" button (anchor of its menu)
+  const menuAnchor = useRef(null);                  // the "…" button of the card whose menu is open
   const autoBackupTried = useRef(false);
   const indexedAt = useRef({});                     // notebook id → updatedAt its text was read at
   const uid = user.uid;
@@ -198,6 +242,7 @@ export default function PageNotebooks({ user }) {
       subjectId: s ? String(s.id) : null, chapterIdx: s ? link.chapterIdx ?? null : null,
     });
     setCreating(true);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
   async function create() {
@@ -334,10 +379,12 @@ export default function PageNotebooks({ user }) {
     refresh();
   }
 
+  /** A new folder: the library goes into it, its name ready to be typed. */
   async function addFolder() {
     try {
       const f = await createFolder(uid, t('notebooks.newFolderName'));
       await refresh();
+      goPlace(`f:${f.id}`);
       setRenaming({ id: f.id, title: f.name, folder: true });
     } catch {
       setError(t('notebooks.storageUnavailable'));
@@ -352,11 +399,34 @@ export default function PageNotebooks({ user }) {
   }
 
   async function moveTo(nb, target) {
-    setMoving(null);
+    setMenuFor(null);
     const next = { ...nb };
     if (target) next.folderId = target; else delete next.folderId;
     await saveNotebook(uid, next).catch(() => setError(t('notebooks.storageUnavailable')));
     refresh();
+  }
+
+  /**
+   * Goes to a place: 'library', 'trash', `f:<folder id>`, `s:<subject id>` or
+   * `s:none` (no subject). Leaving the library ends the chapter's spotlight.
+   */
+  function goPlace(next) {
+    setView(next === 'trash' ? 'trash' : 'library');
+    setFolderId(next.startsWith('f:') ? next.slice(2) : null);
+    setSubjectFilter(next.startsWith('s:') ? next.slice(2) : '');
+    setMenuFor(null);
+    if (next !== 'library') setFocus(null);
+  }
+
+  /** Back to Cours: to the chapter (or subject) the page was opened from, if it still exists. */
+  function goBack() {
+    const s = origin && subjects.find(x => String(x.id) === String(origin.subjectId));
+    if (s) {
+      setPageIntent('cours', {
+        subjectId: String(s.id), ...(origin.chapterIdx != null ? { subjectSection: 'chapter', chapterIdx: origin.chapterIdx } : null),
+      });
+    }
+    onNavigate('cours');
   }
 
   // ── The weekly backup ──
@@ -410,24 +480,30 @@ export default function PageNotebooks({ user }) {
     return () => { alive = false; };
   }, [searching, notebooks, uid]);
 
-  const iconBtn = { width: 30, height: 30, borderRadius: 9, border: 'none', cursor: 'pointer', background: 'transparent',
-    color: 'var(--text-muted)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 };
-  const inputStyle = { padding: '6px 8px', borderRadius: RADIUS.sm, border: '1px solid var(--accent)', background: 'var(--bg-input)',
-    color: 'var(--text-primary)', fontSize: '.82rem', fontWeight: 700, outline: 'none', minWidth: 0 };
-  const menuItem = { display: 'flex', alignItems: 'center', gap: 8, padding: '8px 10px', borderRadius: 10, border: 'none',
-    cursor: 'pointer', background: 'transparent', color: 'var(--text-primary)', fontSize: '.78rem', fontWeight: 600, textAlign: 'left' };
-  const selectStyle = { ...fieldStyle, padding: '7px 10px', fontSize: '.78rem', borderRadius: 999 };
-
   // ── What is shown ──
   const trash = (notebooks || []).filter(nb => nb.trashedAt).sort((a, b) => b.trashedAt - a.trashedAt);
   const folder = folders.find(f => f.id === folderId) || null;
-  const filtering = searching || subjectFilter !== '' || dateFilter !== 'any' || Boolean(tagFilter);
+  const filtering = searching || dateFilter !== 'any' || Boolean(tagFilter);
   const allTags = [...new Set(live.flatMap(nb => nb.tags || []))].sort((a, b) => a.localeCompare(b));
-  const linkedSubjects = subjects.filter(s => live.some(nb => String(nb.subjectId) === String(s.id)));
   const q = fold(query.trim());
+  const subjectsLoaded = main !== null;
+  const loose = subjectsLoaded ? live.filter(nb => !subjectOf(subjects, nb)) : [];
+  const focusSubject = focus && subjects.find(s => String(s.id) === String(focus.subjectId));
+  const linkedSubjects = subjects.filter(s => live.some(nb => String(nb.subjectId) === String(s.id))
+    || String(s.id) === String(focusSubject?.id));
+  const countIn = id => live.filter(nb => nb.folderId === id).length;
+  const countFor = s => live.filter(nb => String(nb.subjectId) === String(s.id)).length;
+  const due = duePages(live, now);
+
+  /** Whether a notebook belongs to the place being looked at. */
+  const inPlace = nb => {
+    if (subjectFilter) return subjectFilter === 'none' ? !subjectOf(subjects, nb) : String(nb.subjectId) === subjectFilter;
+    if (folderId) return nb.folderId === folderId;
+    // The library: the notebooks in no (existing) folder — or, filtering, all of them.
+    return filtering || !nb.folderId || !folders.some(f => f.id === nb.folderId);
+  };
+  /** Whether a notebook passes the search and the date / tag filters. */
   const matches = nb => {
-    if (subjectFilter === 'none' ? nb.subjectId != null : subjectFilter && String(nb.subjectId) !== subjectFilter) return false;
-    if (focus?.chapterIdx != null && String(focus.subjectId) === subjectFilter && nb.chapterIdx != null && nb.chapterIdx !== focus.chapterIdx) return false;
     if (now - (nb.updatedAt || 0) > DATE_WINDOWS[dateFilter]) return false;
     if (tagFilter && !(nb.tags || []).includes(tagFilter)) return false;
     if (!q) return true;
@@ -435,13 +511,15 @@ export default function PageNotebooks({ user }) {
     const hay = [nb.title, subject?.name, ...(nb.tags || []), textIndex[nb.id]].map(fold).join(' ');
     return hay.includes(q);
   };
-  const shownNotebooks = live.filter(nb => (filtering
-    ? matches(nb)
-    : (nb.folderId || null) === folderId && (!nb.folderId || folders.some(f => f.id === nb.folderId))));
-  const shownFolders = filtering || folderId ? [] : folders;
-  const countIn = id => live.filter(nb => nb.folderId === id).length;
-  const due = duePages(live, now);
-  const focusSubject = focus && subjects.find(s => String(s.id) === String(focus.subjectId));
+  const shownNotebooks = live.filter(nb => inPlace(nb) && matches(nb));
+
+  // The chapter (or subject) it was opened for: its notebooks first, the subject's others next.
+  const spotlight = view === 'library' && !folderId && !subjectFilter && !filtering && focusSubject;
+  const sameSubject = nb => String(nb.subjectId) === String(focusSubject?.id);
+  const featured = spotlight ? live.filter(nb => sameSubject(nb) && (focus.chapterIdx == null || nb.chapterIdx === focus.chapterIdx)) : [];
+  const nearby = spotlight && focus.chapterIdx != null ? live.filter(nb => sameSubject(nb) && nb.chapterIdx !== focus.chapterIdx) : [];
+  const spotIds = new Set([...featured, ...nearby].map(nb => nb.id));
+  const rest = spotlight ? shownNotebooks.filter(nb => !spotIds.has(nb.id)) : shownNotebooks;
 
   const chapterLabel = (s, i) => chapterName(s, i, n => t('notebooks.chapterN', { count: n }));
   const linkLabel = nb => {
@@ -449,68 +527,175 @@ export default function PageNotebooks({ user }) {
     if (!s) return null;
     return { color: s.color || 'var(--accent)', text: nb.chapterIdx != null ? `${s.name} · ${chapterLabel(s, nb.chapterIdx)}` : s.name };
   };
+  const focusName = focusSubject
+    ? (focus.chapterIdx != null ? `${focusSubject.name} · ${chapterLabel(focusSubject, focus.chapterIdx)}` : focusSubject.name)
+    : '';
+  const originSubject = origin && subjects.find(s => String(s.id) === String(origin.subjectId));
+  const backLabel = originSubject
+    ? t('notebooks.backTo', { name: origin.chapterIdx != null ? `${originSubject.name} · ${chapterLabel(originSubject, origin.chapterIdx)}` : originSubject.name })
+    : t('notebooks.backToCours');
+
+  // Where we are.
+  const place = view === 'trash' ? 'trash' : subjectFilter ? `s:${subjectFilter}` : folderId ? `f:${folderId}` : 'library';
+  const placeSubject = subjectFilter && subjectFilter !== 'none' ? subjects.find(s => String(s.id) === subjectFilter) : null;
+  const placeTitle = view === 'trash' ? t('notebooks.trash')
+    : subjectFilter === 'none' ? t('notebooks.withoutSubject')
+      : placeSubject ? placeSubject.name
+        : folder ? folder.name
+          : filtering ? t('notebooks.results') : t('notebooks.library');
+  const PlaceIcon = view === 'trash' ? Trash2 : subjectFilter === 'none' ? Inbox : placeSubject ? BookOpen : folder ? Folder : filtering ? Search : Library;
 
   const renameInput = (
-    <input value={renaming?.title || ''} autoFocus onClick={e => e.stopPropagation()}
+    <input value={renaming?.title || ''} autoFocus onFocus={e => e.target.select()} onClick={e => e.stopPropagation()}
+      className={styles.renameInput}
+      aria-label={t('notebooks.rename')}
       onChange={e => setRenaming({ ...renaming, title: e.target.value })}
-      onBlur={rename} onKeyDown={e => { if (e.key === 'Enter') rename(); if (e.key === 'Escape') setRenaming(null); }}
-      style={inputStyle} />
+      onBlur={rename} onKeyDown={e => { if (e.key === 'Enter') rename(); if (e.key === 'Escape') setRenaming(null); }} />
   );
 
   const banner = (tone, children) => (
-    <div role={tone === 'danger' ? 'alert' : 'status'}
-      style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', padding: '10px 14px', borderRadius: RADIUS.md, fontSize: '.8rem',
-        background: tone === 'danger' ? 'rgba(231,76,60,.1)' : 'var(--accent-subtle)', color: tone === 'danger' ? 'var(--danger)' : 'var(--text-primary)' }}>
-      {children}
-    </div>
+    <div role={tone === 'danger' ? 'alert' : 'status'} className={styles.banner} data-tone={tone}>{children}</div>
   );
 
+  /** One notebook: its face, title, pages and date, link, tags — and its menu. */
+  function renderNotebook(nb) {
+    const link = linkLabel(nb);
+    const dueHere = due.filter(d => d.nb.id === nb.id).length;
+    const menuOpen = menuFor === nb.id;
+    const lost = subjectsLoaded && nb.subjectId != null && !link;
+    return (
+      <li key={nb.id} className={styles.card} data-menu={menuOpen || undefined}
+        style={{ '--c': link?.color || nb.color || 'var(--accent)' }}>
+        <span className={styles.stage} aria-hidden="true"><NotebookFace nb={nb} width={92} /></span>
+        {dueHere > 0 && (
+          <span className={styles.due} title={t('notebooks.reviewDue')}>
+            <Repeat size={11} strokeWidth={2.8} aria-hidden="true" /> {dueHere}
+          </span>
+        )}
+        <div className={styles.cardBody}>
+          {renaming?.id === nb.id ? renameInput : (
+            <button type="button" className={styles.cardTitle} title={nb.title} onClick={() => open(nb.id)}>{nb.title}</button>
+          )}
+          <span className={styles.cardMeta}>
+            {t('notebooks.pages', { count: nb.pages.length })} · {formatDate(nb.updatedAt, { day: 'numeric', month: 'short' })}
+          </span>
+          {link && (
+            <span className={styles.cardLink}>
+              <span className={styles.placeDot} aria-hidden="true" />
+              <span>{link.text}</span>
+            </span>
+          )}
+          {lost && <span className={styles.cardLost}>{t('docs.orphanSubject')}</span>}
+          {nb.tags?.length > 0 && (
+            <span className={styles.cardTags}>
+              {nb.tags.slice(0, 2).map(tag => <TagPill key={tag} tag={tag} />)}
+              {nb.tags.length > 2 && <span className={styles.cardMeta}>+{nb.tags.length - 2}</span>}
+            </span>
+          )}
+        </div>
+        <button type="button" className={styles.more} ref={menuOpen ? menuAnchor : undefined}
+          aria-label={t('notebooks.cardActions', { title: nb.title })} aria-haspopup="menu" aria-expanded={menuOpen}
+          onClick={() => setMenuFor(v => (v === nb.id ? null : nb.id))}>
+          <Ellipsis size={17} strokeWidth={2.4} aria-hidden="true" />
+        </button>
+        {menuOpen && (
+          <PopMenu anchorRef={menuAnchor} className={styles.cardMenu} onClose={() => setMenuFor(null)}>
+            <button type="button" role="menuitem" className={styles.menuItem}
+              onClick={() => { setMenuFor(null); setRenaming({ id: nb.id, title: nb.title }); }}>
+              <Pencil size={15} strokeWidth={2.2} aria-hidden="true" /> {t('notebooks.rename')}
+            </button>
+            <button type="button" role="menuitem" className={styles.menuItem}
+              onClick={() => { setMenuFor(null); setEditingProps(nb); }}>
+              <Settings2 size={15} strokeWidth={2.2} aria-hidden="true" /> {t('notebooks.properties')}
+            </button>
+            {folders.length > 0 && (
+              <>
+                <span className={styles.menuLabel}>{t('notebooks.moveToFolder')}</span>
+                <button type="button" role="menuitemradio" aria-checked={!nb.folderId} className={styles.menuItem}
+                  onClick={() => moveTo(nb, null)}>
+                  <Library size={15} strokeWidth={2.2} aria-hidden="true" /> {t('notebooks.library')}
+                  {!nb.folderId && <Check size={14} strokeWidth={2.6} className={styles.menuCheck} aria-hidden="true" />}
+                </button>
+                {folders.map(f => (
+                  <button key={f.id} type="button" role="menuitemradio" aria-checked={nb.folderId === f.id} className={styles.menuItem}
+                    onClick={() => moveTo(nb, f.id)}>
+                    <Folder size={15} strokeWidth={2.2} aria-hidden="true" /> {f.name}
+                    {nb.folderId === f.id && <Check size={14} strokeWidth={2.6} className={styles.menuCheck} aria-hidden="true" />}
+                  </button>
+                ))}
+              </>
+            )}
+            <span className={styles.menuSep} aria-hidden="true" />
+            <button type="button" role="menuitem" className={styles.menuItem} data-tone="danger"
+              onClick={() => { setMenuFor(null); remove(nb); }}>
+              <Trash2 size={15} strokeWidth={2.2} aria-hidden="true" /> {t('notebooks.toTrash')}
+            </button>
+          </PopMenu>
+        )}
+      </li>
+    );
+  }
+
   return (
-    <div style={{ maxWidth: PAGE_MAX_W, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: SPACE.xl }}>
+    <div className={styles.page} style={{ maxWidth: PAGE_MAX_W }}>
+      {onNavigate && (
+        <button type="button" className={styles.back} onClick={goBack}>
+          <ArrowLeft size={16} strokeWidth={2.4} aria-hidden="true" /> {backLabel}
+        </button>
+      )}
 
       {/* Header */}
-      <div style={{ display: 'flex', alignItems: 'flex-end', gap: SPACE.lg, flexWrap: 'wrap' }}>
-        <div style={{ flex: 1, minWidth: 220 }}>
-          <h1 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 10, fontSize: '1.3rem', fontWeight: 800, color: 'var(--text-primary)' }}>
-            <NotebookPen size={22} strokeWidth={2.2} color="var(--accent)" /> {t('notebooks.title')}
+      <header className={styles.head}>
+        <div className={styles.headText}>
+          <h1 className={styles.title}>
+            <span className={styles.titleIcon} aria-hidden="true"><NotebookPen size={20} strokeWidth={2.2} /></span>
+            {t('notebooks.title')}
           </h1>
-          <p style={{ margin: '6px 0 0', fontSize: '.82rem', color: 'var(--text-secondary)' }}>{t('notebooks.intro')}</p>
+          <p className={styles.intro}>{t('notebooks.intro')}</p>
         </div>
-        <div style={{ display: 'flex', gap: SPACE.sm, flexWrap: 'wrap' }}>
-          <Button variant="ghost" icon={ArchiveRestore} onClick={() => backupRef.current?.click()} disabled={importing}>
-            {t('notebooks.restoreBackup')}
+        <div className={styles.headActions}>
+          <div className={styles.importWrap}>
+            <button type="button" ref={importRef} className={styles.importBtn} disabled={importing}
+              aria-haspopup="menu" aria-expanded={importMenu} onClick={() => setImportMenu(v => !v)}>
+              <FileUp size={16} strokeWidth={2.2} aria-hidden="true" />
+              {importing ? t('notebooks.importing') : t('notebooks.import')}
+              <ChevronDown size={15} strokeWidth={2.4} aria-hidden="true" className={styles.chevron} />
+            </button>
+            {importMenu && (
+              <PopMenu anchorRef={importRef} className={styles.importMenu} onClose={() => setImportMenu(false)}>
+                <button type="button" role="menuitem" className={styles.menuItem}
+                  onClick={() => { setImportMenu(false); fileRef.current?.click(); }}>
+                  <FileUp size={15} strokeWidth={2.2} aria-hidden="true" /> {t('notebooks.importPdf')}
+                </button>
+                {isDocsAvailable() && (
+                  <button type="button" role="menuitem" className={styles.menuItem}
+                    onClick={() => { setImportMenu(false); setDocPicker(true); }}>
+                    <Library size={15} strokeWidth={2.2} aria-hidden="true" /> {t('notebooks.fromDocs')}
+                  </button>
+                )}
+                <button type="button" role="menuitem" className={styles.menuItem}
+                  onClick={() => { setImportMenu(false); backupRef.current?.click(); }}>
+                  <ArchiveRestore size={15} strokeWidth={2.2} aria-hidden="true" /> {t('notebooks.restoreBackup')}
+                </button>
+              </PopMenu>
+            )}
+          </div>
+          <Button variant="primary" icon={Plus} onClick={() => (creating ? setCreating(false) : startCreating(focus))}>
+            {t('notebooks.newNotebook')}
           </Button>
-          {isDocsAvailable() && (
-            <Button variant="ghost" icon={Library} onClick={() => setDocPicker(true)} disabled={importing}>
-              {t('notebooks.fromDocs')}
-            </Button>
-          )}
-          <Button variant="secondary" icon={FileUp} onClick={() => fileRef.current?.click()} disabled={importing}>
-            {importing ? t('notebooks.importing') : t('notebooks.importPdf')}
-          </Button>
-          <Button variant="primary" icon={Plus} onClick={() => (creating ? setCreating(false) : startCreating())}>{t('notebooks.newNotebook')}</Button>
           <input ref={fileRef} type="file" accept="application/pdf,.pdf" hidden onChange={e => importPdf(e.target.files?.[0])} />
           {/* No `accept`: some systems would grey out the unknown .blokly extension. The content is checked. */}
           <input ref={backupRef} type="file" hidden onChange={e => restoreBackup(e.target.files?.[0])} />
         </div>
-      </div>
-
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: '.74rem', color: 'var(--text-muted)' }}>
-        <Info size={14} strokeWidth={2} style={{ flexShrink: 0 }} />
-        <span style={{ flex: 1, minWidth: 200 }}>{t('notebooks.localNotice')}</span>
-        <div style={{ width: 260 }}>
-          <Switch checked={backupState.on} label={t('notebooks.weeklyBackupOn')} hint={t('notebooks.weeklyBackupHint')}
-            onChange={on => { setWeeklyBackup(uid, on); setBackupState(backupSchedule(uid)); }} />
-        </div>
-      </div>
+      </header>
 
       {error && banner('danger', error)}
-      {notice && banner('info', <><Check size={15} strokeWidth={2.4} color="var(--success)" /> <span style={{ flex: 1 }}>{notice}</span>
-        <button onClick={() => setNotice('')} aria-label={t('common.close')} style={iconBtn}><X size={14} /></button></>)}
+      {notice && banner('info', <><Check size={15} strokeWidth={2.4} color="var(--success)" /> <span className={styles.grow}>{notice}</span>
+        <button type="button" onClick={() => setNotice('')} aria-label={t('common.close')} className={styles.iconBtn}><X size={14} /></button></>)}
       {backupDue && navigator.maxTouchPoints > 0 && banner('info', (
         <>
           <HardDriveDownload size={17} strokeWidth={2.2} color="var(--accent)" />
-          <span style={{ flex: 1, minWidth: 200 }}>{t('notebooks.weeklyBackupDue')}</span>
+          <span className={styles.grow}>{t('notebooks.weeklyBackupDue')}</span>
           <Button variant="ghost" onClick={() => { snoozeBackup(uid); setBackupState(backupSchedule(uid)); setNow(Date.now()); }}>
             {t('notebooks.weeklyBackupLater')}
           </Button>
@@ -522,25 +707,10 @@ export default function PageNotebooks({ user }) {
       {trashed && banner('info', (
         <>
           <Trash2 size={15} strokeWidth={2.2} color="var(--text-muted)" />
-          <span style={{ flex: 1 }}>{t('notebooks.movedToTrash', { title: trashed.title })}</span>
+          <span className={styles.grow}>{t('notebooks.movedToTrash', { title: trashed.title })}</span>
           <Button variant="ghost" icon={RotateCcw} onClick={() => restore(trashed)}>{t('notebooks.undo')}</Button>
         </>
       ))}
-
-      {/* Notes of a subject or chapter, asked for by another page */}
-      {focusSubject && view === 'library' && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', padding: '12px 16px', borderRadius: RADIUS.lg,
-          background: `color-mix(in srgb, ${focusSubject.color || 'var(--accent)'} 14%, transparent)` }}>
-          <span aria-hidden="true" style={{ width: 12, height: 12, borderRadius: '50%', background: focusSubject.color || 'var(--accent)' }} />
-          <span style={{ flex: 1, minWidth: 180, fontSize: '.9rem', fontWeight: 700, color: 'var(--text-primary)' }}>
-            {t('notebooks.notesFor', { name: focus.chapterIdx != null ? `${focusSubject.name} · ${chapterLabel(focusSubject, focus.chapterIdx)}` : focusSubject.name })}
-          </span>
-          <Button variant="primary" icon={Plus} onClick={() => startCreating(focus)}>
-            {focus.chapterIdx != null ? t('notebooks.newForChapter') : t('notebooks.newForSubject')}
-          </Button>
-          <Button variant="ghost" onClick={() => { setFocus(null); setSubjectFilter(''); }}>{t('notebooks.clearFilter')}</Button>
-        </div>
-      )}
 
       {/* New paper notebook */}
       <AnimatePresence>
@@ -598,227 +768,189 @@ export default function PageNotebooks({ user }) {
         )}
       </AnimatePresence>
 
-      {/* Pages to review today */}
-      {view === 'library' && due.length > 0 && (
-        <section aria-label={t('notebooks.reviewDue')} style={{ display: 'flex', flexDirection: 'column', gap: SPACE.sm }}>
-          <span style={{ ...smallHeading, display: 'flex', alignItems: 'center', gap: 6 }}>
-            <Repeat size={13} strokeWidth={2.4} color="var(--accent)" /> {t('notebooks.reviewDue')}
-          </span>
-          <div style={{ display: 'flex', gap: SPACE.sm, flexWrap: 'wrap' }}>
-            {due.map(({ nb, page, index }) => (
-              <button key={`${nb.id}:${page.id}`} onClick={() => open(nb.id, page.id)}
-                style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '8px 14px', borderRadius: 999, border: 'none',
-                  cursor: 'pointer', background: 'var(--bg-card)', boxShadow: 'inset 0 0 0 1px var(--border)', fontFamily: 'inherit',
-                  color: 'var(--text-primary)', fontSize: '.78rem', fontWeight: 600 }}>
-                <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: '50%', background: linkLabel(nb)?.color || 'var(--accent)' }} />
-                {nb.title} · {page.title || t('notebooks.pageN', { count: index + 1 })}
-              </button>
+      <div className={styles.layout}>
+        {/* The places, and the backup below them */}
+        <aside className={styles.side}>
+          <nav aria-label={t('notebooks.location')} className={styles.places}>
+            <Place icon={Library} label={t('notebooks.library')} count={live.length} current={place === 'library'}
+              onClick={() => goPlace('library')} />
+            <span className={styles.groupLabel}>{t('notebooks.folders')}</span>
+            {folders.map(f => (
+              <Place key={f.id} icon={Folder} label={f.name} count={countIn(f.id)} current={place === `f:${f.id}`}
+                onClick={() => goPlace(`f:${f.id}`)} />
             ))}
-          </div>
-        </section>
-      )}
-
-      {/* Where we are, folders, the filters and the search */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: SPACE.md }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: SPACE.md, flexWrap: 'wrap' }}>
-          <nav aria-label={t('notebooks.location')} style={{ flex: 1, minWidth: 200, display: 'flex', alignItems: 'center', gap: 4,
-            fontSize: '.86rem', fontWeight: 700 }}>
-            <button onClick={() => { setFolderId(null); setQuery(''); setView('library'); }} disabled={!folderId && !searching && view === 'library'}
-              style={{ border: 'none', background: 'transparent', padding: '4px 6px', borderRadius: 8, fontSize: 'inherit', fontWeight: 'inherit',
-                cursor: folderId || searching || view !== 'library' ? 'pointer' : 'default',
-                color: folderId || searching || view !== 'library' ? 'var(--text-secondary)' : 'var(--text-primary)' }}>
-              {t('notebooks.library')}
+            <button type="button" className={styles.addPlace} onClick={addFolder}>
+              <FolderPlus size={15} strokeWidth={2.2} aria-hidden="true" /> {t('notebooks.newFolder')}
             </button>
-            {view === 'trash' ? (
-              <>
-                <ChevronRight size={15} color="var(--text-muted)" />
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--text-primary)' }}>
-                  <Trash2 size={15} strokeWidth={2.2} color="var(--accent)" /> {t('notebooks.trash')}
-                </span>
-              </>
-            ) : folder && !filtering && (
-              <>
-                <ChevronRight size={15} color="var(--text-muted)" />
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--text-primary)' }}>
-                  <Folder size={15} strokeWidth={2.2} color="var(--accent)" /> {folder.name}
-                </span>
-              </>
-            )}
-          </nav>
-          {view === 'library' && !folderId && !filtering && (
-            <Button variant="ghost" icon={FolderPlus} onClick={addFolder}>{t('notebooks.newFolder')}</Button>
-          )}
-          {view === 'library' && (
-            <Button variant="ghost" icon={Trash2} onClick={() => { setView('trash'); setFolderId(null); }}>
-              {trash.length ? t('notebooks.trashCount', { count: trash.length }) : t('notebooks.trash')}
-            </Button>
-          )}
-          {view === 'library' && (
-            <label style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '7px 12px', borderRadius: 999,
-              border: '1px solid var(--border)', background: 'var(--bg-input)', minWidth: 220 }}>
-              <Search size={15} strokeWidth={2.2} color="var(--text-muted)" />
-              <input type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder={t('notebooks.search')}
-                aria-label={t('notebooks.search')}
-                style={{ border: 'none', outline: 'none', background: 'transparent', color: 'var(--text-primary)', fontSize: '.82rem', width: '100%' }} />
-            </label>
-          )}
-        </div>
-        {view === 'library' && (live.length > 0 || filtering) && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: SPACE.sm, flexWrap: 'wrap' }}>
-            <select value={subjectFilter} onChange={e => { setSubjectFilter(e.target.value); if (focus) setFocus(null); }}
-              aria-label={t('notebooks.filterSubject')} style={selectStyle}>
-              <option value="">{t('notebooks.allSubjects')}</option>
-              {(focusSubject && !linkedSubjects.includes(focusSubject) ? [focusSubject, ...linkedSubjects] : linkedSubjects)
-                .map(s => <option key={s.id} value={String(s.id)}>{s.name}</option>)}
-              <option value="none">{t('notebooks.withoutSubject')}</option>
-            </select>
-            <select value={dateFilter} onChange={e => setDateFilter(e.target.value)} aria-label={t('notebooks.filterDate')} style={selectStyle}>
-              <option value="any">{t('notebooks.anyDate')}</option>
-              <option value="week">{t('notebooks.lastWeek')}</option>
-              <option value="month">{t('notebooks.lastMonth')}</option>
-            </select>
-            {allTags.map(tag => (
-              <TagPill key={tag} tag={tag} active={tagFilter === tag} onClick={() => setTagFilter(v => (v === tag ? null : tag))} />
+            {(linkedSubjects.length > 0 || loose.length > 0) && <span className={styles.groupLabel}>{t('notebooks.subjectsGroup')}</span>}
+            {linkedSubjects.map(s => (
+              <Place key={s.id} color={s.color || 'var(--accent)'} label={s.name} count={countFor(s)} current={place === `s:${s.id}`}
+                onClick={() => goPlace(`s:${s.id}`)} />
             ))}
+            {(loose.length > 0 || place === 's:none') && (
+              <Place icon={Inbox} label={t('notebooks.withoutSubject')} count={loose.length} current={place === 's:none'}
+                onClick={() => goPlace('s:none')} />
+            )}
+            <span className={styles.placeGap} aria-hidden="true" />
+            <Place icon={Trash2} label={t('notebooks.trash')} count={trash.length} current={place === 'trash'}
+              onClick={() => goPlace('trash')} />
+          </nav>
+          <div className={styles.backup}>
+            <Switch checked={backupState.on} label={t('notebooks.weeklyBackupOn')} hint={t('notebooks.weeklyBackupHint')}
+              onChange={on => { setWeeklyBackup(uid, on); setBackupState(backupSchedule(uid)); }} />
+            <p className={styles.localNotice}><Info size={13} strokeWidth={2.2} aria-hidden="true" /> {t('notebooks.localNotice')}</p>
           </div>
-        )}
-      </div>
+        </aside>
 
-      {/* The trash */}
-      {view === 'trash' ? (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: SPACE.md }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: SPACE.md, flexWrap: 'wrap' }}>
-            <p style={{ flex: 1, margin: 0, fontSize: '.8rem', color: 'var(--text-secondary)' }}>{t('notebooks.trashHint', { days: TRASH_DAYS })}</p>
-            {trash.length > 0 && <Button variant="ghost" icon={Trash2} onClick={() => emptyTrash(trash)}>{t('notebooks.emptyTrash')}</Button>}
-          </div>
-          {trash.length === 0 ? <EmptyState icon={Trash2} title={t('notebooks.trashEmpty')} /> : (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(170px, 1fr))', gap: SPACE.lg }}>
-              {trash.map(nb => (
-                <Card key={nb.id} padding="md" style={{ display: 'flex', flexDirection: 'column', gap: SPACE.md }}>
-                  <div style={{ display: 'flex', justifyContent: 'center', padding: '8px 0', opacity: 0.6 }}>
-                    <NotebookFace nb={nb} width={80} />
-                  </div>
-                  <div style={{ fontSize: '.86rem', fontWeight: 700, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {nb.title}
-                  </div>
-                  <span style={{ fontSize: '.68rem', color: 'var(--text-muted)' }}>{t('notebooks.daysLeft', { count: trashDaysLeft(nb, now) })}</span>
-                  <div style={{ display: 'flex', gap: 4 }}>
-                    <Button variant="secondary" icon={RotateCcw} onClick={() => restore(nb)} style={{ flex: 1 }}>{t('notebooks.restore')}</Button>
-                    <button aria-label={t('notebooks.deleteForever')} title={t('notebooks.deleteForever')} onClick={() => deleteForever(nb)}
-                      style={{ ...iconBtn, width: 38, height: 38, color: 'var(--danger)' }}>
-                      <Trash2 size={15} strokeWidth={2.2} />
-                    </button>
-                  </div>
-                </Card>
-              ))}
-            </div>
-          )}
-        </div>
-      ) : notebooks === null && !error ? (
-        <div style={{ color: 'var(--text-muted)', fontSize: '.85rem' }}>{t('common.loading')}</div>
-      ) : shownFolders.length === 0 && shownNotebooks.length === 0 ? (
-        <EmptyState icon={filtering ? Search : folderId ? Folder : NotebookPen}
-          title={focusSubject ? t('notebooks.noNotesYet') : filtering ? t('notebooks.noResults') : folderId ? t('notebooks.emptyFolder') : t('notebooks.empty')}
-          description={filtering ? '' : t('notebooks.emptyText')} />
-      ) : (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(170px, 1fr))', gap: SPACE.lg }}>
-          {shownFolders.map(f => (
-            <Card key={f.id} padding="md" interactive onClick={() => !renaming && setFolderId(f.id)}
-              style={{ display: 'flex', flexDirection: 'column', gap: SPACE.md }}>
-              <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: 130 }}>
-                <Folder size={84} strokeWidth={1.3} color="var(--accent)" fill="var(--accent-subtle)" />
+        {/* The place itself */}
+        <div className={styles.main}>
+          <div className={styles.mainHead}>
+            {folder && view === 'library' && !subjectFilter && renaming?.id === folder.id ? (
+              <span className={styles.placeTitle}><Folder size={18} strokeWidth={2.2} aria-hidden="true" /> {renameInput}</span>
+            ) : (
+              <h2 className={styles.placeTitle} style={placeSubject ? { '--c': placeSubject.color || 'var(--accent)' } : undefined}>
+                {placeSubject ? <span className={styles.placeDot} aria-hidden="true" /> : <PlaceIcon size={18} strokeWidth={2.2} aria-hidden="true" />}
+                {placeTitle}
+                {view === 'library' && notebooks !== null && (
+                  <span className={styles.placeCount}>{t('notebooks.notebookCount', { count: shownNotebooks.length })}</span>
+                )}
+              </h2>
+            )}
+            {folder && view === 'library' && !subjectFilter && renaming?.id !== folder.id && (
+              <div className={styles.placeActions}>
+                <Button size="sm" variant="ghost" icon={Pencil} onClick={() => setRenaming({ id: folder.id, title: folder.name, folder: true })}>
+                  {t('notebooks.rename')}
+                </Button>
+                <Button size="sm" variant="ghost" icon={Trash2} onClick={() => removeFolder(folder)}>{t('notebooks.deleteFolder')}</Button>
               </div>
-              {renaming?.id === f.id ? renameInput : (
-                <div style={{ fontSize: '.86rem', fontWeight: 700, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {f.name}
+            )}
+            {view === 'trash' && trash.length > 0 && (
+              <div className={styles.placeActions}>
+                <Button size="sm" variant="ghost" icon={Trash2} onClick={() => emptyTrash(trash)}>{t('notebooks.emptyTrash')}</Button>
+              </div>
+            )}
+          </div>
+
+          {/* The search and the filters */}
+          {view === 'library' && (
+            <div className={styles.tools}>
+              <label className={styles.search}>
+                <Search size={15} strokeWidth={2.2} aria-hidden="true" />
+                <input type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder={t('notebooks.search')}
+                  aria-label={t('notebooks.search')} />
+              </label>
+              {(live.length > 0 || filtering) && (
+                <select value={dateFilter} onChange={e => setDateFilter(e.target.value)} aria-label={t('notebooks.filterDate')}
+                  className={styles.select}>
+                  <option value="any">{t('notebooks.anyDate')}</option>
+                  <option value="week">{t('notebooks.lastWeek')}</option>
+                  <option value="month">{t('notebooks.lastMonth')}</option>
+                </select>
+              )}
+              {allTags.length > 0 && (
+                <div className={styles.tags}>
+                  {allTags.map(tag => (
+                    <TagPill key={tag} tag={tag} active={tagFilter === tag} onClick={() => setTagFilter(v => (v === tag ? null : tag))} />
+                  ))}
                 </div>
               )}
-              <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                <span style={{ flex: 1, fontSize: '.68rem', color: 'var(--text-muted)' }}>{t('notebooks.notebookCount', { count: countIn(f.id) })}</span>
-                <button aria-label={t('notebooks.rename')} title={t('notebooks.rename')} style={iconBtn}
-                  onClick={e => { e.stopPropagation(); setRenaming({ id: f.id, title: f.name, folder: true }); }}>
-                  <Pencil size={14} strokeWidth={2.2} />
-                </button>
-                <button aria-label={t('notebooks.deleteFolder')} title={t('notebooks.deleteFolder')} style={iconBtn}
-                  onClick={e => { e.stopPropagation(); removeFolder(f); }}>
-                  <Trash2 size={14} strokeWidth={2.2} />
+            </div>
+          )}
+
+          {/* Pages to review today */}
+          {place === 'library' && !filtering && due.length > 0 && (
+            <section aria-labelledby="nb-due" className={styles.dueBlock}>
+              <h3 id="nb-due" className={styles.subHead}>
+                <Repeat size={14} strokeWidth={2.4} aria-hidden="true" /> {t('notebooks.reviewDue')}
+              </h3>
+              <div className={styles.dueList}>
+                {due.map(({ nb, page, index }) => (
+                  <button key={`${nb.id}:${page.id}`} type="button" className={styles.dueChip}
+                    style={{ '--c': linkLabel(nb)?.color || 'var(--accent)' }} onClick={() => open(nb.id, page.id)}>
+                    <span className={styles.placeDot} aria-hidden="true" />
+                    <strong>{nb.title}</strong>
+                    <span>{page.title || t('notebooks.pageN', { count: index + 1 })}</span>
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* The chapter (or subject) it was opened for */}
+          {spotlight && (
+            <section aria-labelledby="nb-spot" className={styles.spot} style={{ '--c': focusSubject.color || 'var(--accent)' }}>
+              <div className={styles.spotHead}>
+                <div className={styles.spotText}>
+                  <span className={styles.spotEyebrow}>{focus.chapterIdx != null ? t('notebooks.thisChapter') : t('notebooks.thisSubject')}</span>
+                  <h3 id="nb-spot" className={styles.spotTitle}>{focusName}</h3>
+                </div>
+                <button type="button" className={styles.iconBtn} onClick={() => setFocus(null)}
+                  aria-label={t('notebooks.spotClose')} title={t('notebooks.spotClose')}>
+                  <X size={16} strokeWidth={2.4} />
                 </button>
               </div>
-            </Card>
-          ))}
-          {shownNotebooks.map(nb => {
-            const link = linkLabel(nb);
-            const dueHere = due.filter(d => d.nb.id === nb.id).length;
-            return (
-              <Card key={nb.id} padding="md" interactive onClick={() => !renaming && !moving && open(nb.id)}
-                style={{ display: 'flex', flexDirection: 'column', gap: SPACE.sm, position: 'relative' }}>
-                {dueHere > 0 && (
-                  <span title={t('notebooks.reviewDue')} style={{ position: 'absolute', top: 10, right: 10, display: 'inline-flex', alignItems: 'center',
-                    gap: 4, padding: '3px 8px', borderRadius: 999, background: 'var(--accent)', color: 'var(--bg-base)', fontSize: '.66rem', fontWeight: 800 }}>
-                    <Repeat size={11} strokeWidth={2.8} /> {dueHere}
-                  </span>
-                )}
-                <div style={{ display: 'flex', justifyContent: 'center', padding: '8px 0 4px' }}>
-                  <NotebookFace nb={nb} width={92} />
-                </div>
-                {renaming?.id === nb.id ? renameInput : (
-                  <div style={{ fontSize: '.86rem', fontWeight: 700, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {nb.title}
-                  </div>
-                )}
-                {link && (
-                  <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '.7rem', fontWeight: 600, color: 'var(--text-secondary)', minWidth: 0 }}>
-                    <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: '50%', background: link.color, flexShrink: 0 }} />
-                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{link.text}</span>
-                  </span>
-                )}
-                {nb.tags?.length > 0 && (
-                  <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', minWidth: 0 }}>
-                    {nb.tags.slice(0, 2).map(tag => <TagPill key={tag} tag={tag} />)}
-                    {nb.tags.length > 2 && <span style={{ fontSize: '.68rem', color: 'var(--text-muted)', alignSelf: 'center' }}>+{nb.tags.length - 2}</span>}
-                  </div>
-                )}
-                <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-                  <span style={{ flex: 1, minWidth: 0, fontSize: '.68rem', color: 'var(--text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                    {t('notebooks.pages', { count: nb.pages.length })} · {formatDate(nb.updatedAt, { day: 'numeric', month: 'short' })}
-                  </span>
-                  <button aria-label={t('notebooks.rename')} title={t('notebooks.rename')} style={iconBtn}
-                    onClick={e => { e.stopPropagation(); setRenaming({ id: nb.id, title: nb.title }); }}>
-                    <Pencil size={14} strokeWidth={2.2} />
+              <ul className={styles.grid}>
+                {featured.map(renderNotebook)}
+                <li className={styles.card}>
+                  <button type="button" className={styles.newTile} onClick={() => startCreating(focus)}>
+                    <span className={styles.newIcon}><Plus size={20} strokeWidth={2.4} aria-hidden="true" /></span>
+                    {focus.chapterIdx != null ? t('notebooks.newForChapter') : t('notebooks.newForSubject')}
                   </button>
-                  <button aria-label={t('notebooks.properties')} title={t('notebooks.properties')} style={iconBtn}
-                    onClick={e => { e.stopPropagation(); setEditingProps(nb); }}>
-                    <Settings2 size={14} strokeWidth={2.2} />
-                  </button>
-                  {folders.length > 0 && (
-                    <button aria-label={t('notebooks.moveToFolder')} title={t('notebooks.moveToFolder')} aria-expanded={moving === nb.id}
-                      style={iconBtn} onClick={e => { e.stopPropagation(); setMoving(v => (v === nb.id ? null : nb.id)); }}>
-                      <FolderInput size={14} strokeWidth={2.2} />
-                    </button>
-                  )}
-                  <button aria-label={t('notebooks.toTrash')} title={t('notebooks.toTrash')} style={iconBtn}
-                    onClick={e => { e.stopPropagation(); remove(nb); }}>
-                    <Trash2 size={14} strokeWidth={2.2} />
-                  </button>
-                </div>
-                {moving === nb.id && (
-                  <CardMenu onClose={() => setMoving(null)}>
-                    <button role="menuitemradio" aria-checked={!nb.folderId} onClick={() => moveTo(nb, null)} style={menuItem}>
-                      <NotebookPen size={15} strokeWidth={2} /> {t('notebooks.library')}
-                    </button>
-                    {folders.map(f => (
-                      <button key={f.id} role="menuitemradio" aria-checked={nb.folderId === f.id} onClick={() => moveTo(nb, f.id)}
-                        style={{ ...menuItem, color: nb.folderId === f.id ? 'var(--accent)' : 'var(--text-primary)' }}>
-                        <Folder size={15} strokeWidth={2} /> {f.name}
-                      </button>
-                    ))}
-                  </CardMenu>
-                )}
-              </Card>
-            );
-          })}
+                </li>
+              </ul>
+              {nearby.length > 0 && (
+                <>
+                  <h4 className={styles.subHead}>{t('notebooks.elsewhereIn', { name: focusSubject.name })}</h4>
+                  <ul className={styles.grid}>{nearby.map(renderNotebook)}</ul>
+                </>
+              )}
+            </section>
+          )}
+          {spotlight && rest.length > 0 && <h3 className={styles.subHead}>{t('notebooks.restOfLibrary')}</h3>}
+
+          {/* The trash, or the notebooks of the place */}
+          {view === 'trash' ? (
+            <>
+              <p className={styles.hint}>{t('notebooks.trashHint', { days: TRASH_DAYS })}</p>
+              {trash.length === 0 ? <EmptyState icon={Trash2} title={t('notebooks.trashEmpty')} /> : (
+                <ul className={styles.grid}>
+                  {trash.map(nb => (
+                    <li key={nb.id} className={styles.card} data-trashed="true" style={{ '--c': nb.color || 'var(--text-muted)' }}>
+                      <span className={styles.stage} aria-hidden="true"><NotebookFace nb={nb} width={80} /></span>
+                      <div className={styles.cardBody}>
+                        <span className={styles.cardTitle} title={nb.title}>{nb.title}</span>
+                        <span className={styles.cardMeta}>{t('notebooks.daysLeft', { count: trashDaysLeft(nb, now) })}</span>
+                      </div>
+                      <div className={styles.trashActions}>
+                        <Button size="sm" variant="secondary" icon={RotateCcw} onClick={() => restore(nb)} style={{ flex: 1 }}>
+                          {t('notebooks.restore')}
+                        </Button>
+                        <button type="button" className={styles.iconBtn} data-tone="danger" onClick={() => deleteForever(nb)}
+                          aria-label={t('notebooks.deleteForever')} title={t('notebooks.deleteForever')}>
+                          <Trash2 size={15} strokeWidth={2.2} />
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </>
+          ) : notebooks === null && !error ? (
+            <p className={styles.hint}>{t('common.loading')}</p>
+          ) : rest.length === 0 ? (
+            !spotlight && (
+              <EmptyState icon={filtering ? Search : folderId ? Folder : NotebookPen}
+                title={subjectFilter ? t('notebooks.noNotesYet') : filtering ? t('notebooks.noResults') : folderId ? t('notebooks.emptyFolder') : t('notebooks.empty')}
+                description={filtering ? '' : t('notebooks.emptyText')}
+                action={!filtering && !subjectFilter
+                  ? <Button variant="primary" icon={Plus} onClick={() => startCreating()}>{t('notebooks.newNotebook')}</Button>
+                  : undefined} />
+            )
+          ) : (
+            <ul className={styles.grid}>{rest.map(renderNotebook)}</ul>
+          )}
         </div>
-      )}
+      </div>
 
       <Suspense fallback={null}>
         {editingProps && (

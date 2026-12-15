@@ -1,37 +1,77 @@
 /**
- * PageGroups — Messaging hub: study groups + private DMs in one list.
+ * PageGroups — The Social tab: study groups + private DMs in one list, and
+ * the XP leaderboard (moved here from the former Stats page).
  * --------------------------------------------------------------------------
  * Groups live in `groups/{id}` (with a `messages` subcollection); DMs live in
  * `privateMessages/{convId}/messages` where convId = sorted "uidA_uidB".
  * Presence is in RTDB (`presence`, `groupPresence`, `privateTyping`). The main
- * screen merges groups and DM conversations into one activity-sorted list with
- * tabs (all / groups / private), search, join-by-code and group creation.
+ * screen has two parts:
+ *   - "Messages": groups and DM conversations in ONE activity-sorted list
+ *     (no groups / private filter any more; an "Unread" switch and "Mark all
+ *     as read"), with search, join-by-code and group creation;
+ *   - "Leaderboard": <RankingPanel> (components/Leaderboard).
+ * Where the screen is wide enough (WIDE) they sit side by side and use the
+ * room; on a narrower screen a two-way switch shows one at a time.
+ * Above both, "Right now" (components/social/SocialNow): the groups with a
+ * focus session gathering or running, and the friends online — drawn from
+ * what the page already listens to, hidden when nothing is happening; then
+ * the open sessions (components/social/OpenSessions): focus sessions any
+ * student can start or join, no group needed.
  *
- * Props: { user, unreadByGroup, onMarkRead, pendingConv, onConvOpened }
+ * SECTIONS: a top switch separates "Messagerie" (everything above) from
+ * "Partages" (components/SharesHub: the public synthesis library and the
+ * community flashcard decks, moved here from the Syntheses and Flashcards
+ * pages). Other pages open a section through lib/pageIntent
+ * (`groups: { section: 'messages' | 'shares', shares?: 'library' | 'decks' }`).
+ *
+ * CONVERSATIONS (GroupChat, PrivateChat) share one look, in
+ * components/social/Chat.module.css: a header with the group session put
+ * forward (start / join / open, the time left), the grove's weekly ring and
+ * the library; bubbles for text, and cards for what members share
+ * (components/social/ChatCards); a composer whose "+" opens the tools sheet
+ * (components/social/ChatToolSheet), the group session first.
+ *
+ * Props: { user, unreadByGroup, onMarkRead, pendingConv, onConvOpened, onNavigate(tab) }
  */
 
-import { useState, useEffect, useRef } from 'react';
+import { Fragment, useState, useEffect, useRef, useMemo } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { db, rtdb } from '../firebase/config';
 import { ref as dbRef, onValue, set, remove, onDisconnect } from '../firebase/database';
 import {
   Square, FolderOpen, Trophy, Trees, BellOff, ThumbsUp, Heart, Laugh, Flame, BicepsFlexed, CircleCheck,
-  ChartColumn, Timer, Layers, Link, Pin, Pencil, Trash2, Reply, Lightbulb, CircleHelp, BookmarkPlus, Copy,
-  MessagesSquare, Search, Mail, Users, Sparkles, Play, Check, SendHorizontal, Medal, Plus,
+  ChartColumn, Timer, Layers, Link, Pin, Pencil, Trash2, Reply, Copy,
+  MessagesSquare, Search, Users, Check, SendHorizontal, Medal, Plus, Share2, X, CheckCheck, KeyRound, ArrowLeft,
 } from 'lucide-react';
 import UserProfileModal from '../components/UserProfileModal';
 import GroupEmblem from '../components/GroupEmblem';
+import RankingPanel from '../components/Leaderboard';
+import SharesHub from '../components/SharesHub';
+import SocialNow from '../components/social/SocialNow';
+import CreateGroupModal from '../components/social/CreateGroupModal';
+import ChatToolSheet from '../components/social/ChatToolSheet';
+import OpenSessions from '../components/social/OpenSessions';
+import { PollCard, FocusCard, FlashcardCard, DeckCard, DocCard, QuizCard, LinkCard } from '../components/social/ChatCards';
+import chat from '../components/social/Chat.module.css';
+import { subscribeGrove, groveState } from '../lib/groupGrove';
+import { peekPageIntent, clearPageIntent } from '../lib/pageIntent';
 // The conversation id rule lives in lib/privateMessages, so the chat and the
 // admin tool cannot end up addressing two different conversations.
 import { convIdFor } from '../lib/privateMessages';
 import { ADMIN_UIDS } from '../lib/admin';
 import {
-  collection, doc, getDoc, getDocs, setDoc, deleteDoc, addDoc,
+  collection, doc, getDoc, getDocs, deleteDoc, addDoc,
   onSnapshot, query, orderBy, limit, limitToLast, where, updateDoc, arrayUnion, arrayRemove, deleteField,
 } from '../firebase/firestore';
 import { useTranslation } from '../i18n';
 import { GuidedTour, useGuidedTour, TourButton } from '../components/GuidedTour';
 import { PAGE_MAX_W } from '../components/ui/scale';
+import { useMediaQuery } from '../lib/useMediaQuery';
+
+/** Wide enough for the messages and the leaderboard side by side. */
+const WIDE = '(min-width: 1100px)';
+/** A column's heading in the wide layout. */
+const COLUMN_TITLE = { display: 'flex', alignItems: 'center', gap: 8, margin: 0, fontSize: '1rem', fontWeight: 800, color: 'var(--text-primary)' };
 import { reportSaveError, notify } from '../lib/notify';
 import { resolveOwnPhoto } from '../lib/profilePhoto';
 import {
@@ -40,15 +80,19 @@ import {
 } from '../lib/groupSession';
 import { startServerClock, serverNow } from '../lib/serverClock';
 import { setMembership } from '../focus/groupFocus';
-import { useGroupSession, useLiveGroupSessions } from '../focus/useGroupSession';
+import { useGroupSession, useLiveGroupSessions, fmtLeft } from '../focus/useGroupSession';
 import { bankMyGroupSession } from '../lib/groupSessionBank';
 import { GroupSessionBar, SessionSpotlight, SessionFocusView, SessionFullscreen, NewSessionModal } from '../components/GroupSessionPanel';
 import { enterFullscreen, exitFullscreen } from '../lib/fullscreen';
-import { ShareDeckModal, DeckBubble, ImportDeckModal } from '../components/FlashcardShare';
-import { cardKey, MAX_DECK_CARDS } from '../lib/flashcardDeck';
+import { ShareDeckModal, ImportDeckModal } from '../components/FlashcardShare';
+import { MAX_DECK_CARDS } from '../lib/flashcardDeck';
+import { importDeck } from '../lib/deckImport';
+import { duoRoomId } from '../lib/duoRoom';
+import { useRoomSession } from '../components/social/useRoomSession';
+import { RoomSessionBar, RoomSessionViews } from '../components/social/RoomSession';
 import { isDocsAvailable, shareDocToGroup } from '../lib/docs';
 import { docMessageSummary } from '../lib/groupDocMessage';
-import { DocBubble, GroupDocsPanel, GroupDocPicker } from '../components/docs/GroupDocs';
+import { GroupDocsPanel, GroupDocPicker } from '../components/docs/GroupDocs';
 import DocViewer from '../components/docs/DocViewer';
 import QuizSetupModal from '../components/quiz/QuizSetupModal';
 import LiveQuiz from '../components/quiz/LiveQuiz';
@@ -60,15 +104,8 @@ import FriendRequestsCard from '../components/FriendRequestsCard';
 import GroupGrove from '../components/GroupGrove';
 import { useFeature } from '../lib/appConfig';
 
-function generateCode() {
-  return 'BLK-' + Math.random().toString(36).slice(2, 6).toUpperCase();
-}
-
 // The full-screen view of a live session last chosen on this device.
-const SESSION_VIEW_KEY = 'blokly-group-session-view';
-function readSessionView() {
-  try { return localStorage.getItem(SESSION_VIEW_KEY) === 'classic' ? 'classic' : 'focus'; } catch { return 'focus'; }
-}
+import { readSessionView, saveSessionView } from '../lib/sessionView';
 
 /**
  * Who this account can have a private conversation with: its friends, plus any
@@ -100,7 +137,7 @@ function Avatar({ name, size = 32, color, online = false, photoURL = null }) {
       )}
       {online && (
         <div style={{ position: 'absolute', bottom: 0, right: 0, width: size * .28, height: size * .28,
-          borderRadius: '50%', background: '#27AE60', border: `${size * .06}px solid var(--bg-base)` }} />
+          borderRadius: '50%', background: 'var(--success)', border: `${size * .06}px solid var(--bg-base)` }} />
       )}
     </div>
   );
@@ -144,13 +181,7 @@ function ReactionGlyph({ glyph, size = 16 }) {
   return <Icon size={size} color={color} fill={Icon === Heart ? color : 'none'} strokeWidth={2.2} aria-hidden="true" />;
 }
 
-/** One icon button of the hover toolbar above a message (reply, pin, edit…). */
-const MSG_ACTION = {
-  background: 'transparent', border: 'none', cursor: 'pointer', padding: '4px 5px', borderRadius: 6,
-  color: 'var(--text-secondary)', display: 'flex', alignItems: 'center',
-};
-
-/** A small label line with a leading icon (rich message headers, stat titles). */
+/** A small label line with a leading icon (modal titles, stat titles). */
 const ICON_LABEL = { display: 'flex', alignItems: 'center', gap: 5 };
 
 /** "Online" / "Offline" with a small status dot, for member lists and headers. */
@@ -159,7 +190,7 @@ function PresenceLabel({ online }) {
   return (
     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
       <span aria-hidden="true" style={{ width: 6, height: 6, borderRadius: '50%', flexShrink: 0,
-        background: online ? '#27AE60' : 'var(--text-muted)' }} />
+        background: online ? 'var(--success)' : 'var(--text-muted)' }} />
       {online ? t('groups.online') : t('groups.offline')}
     </span>
   );
@@ -217,12 +248,22 @@ function renderMessageText(text, memberNames) {
   const parts = text.split(/(@[\wÀ-ÿ'-]+)/g);
   return parts.map((part, i) => {
     if (part[0] === '@' && memberNames.has(part.slice(1).toLowerCase())) {
-      return <span key={i} style={{ color: 'var(--accent)', fontWeight: 700 }}>{part}</span>;
+      return <span key={i} className={chat.mention}>{part}</span>;
     }
     return part;
   });
 }
 
+/** Message types drawn as a card (components/social/ChatCards), not as a speech bubble. */
+const CARD_TYPES = new Set(['poll', 'focus', 'flashcard', 'deck', 'link', 'doc', 'quiz']);
+
+/**
+ * One message of a conversation (group or private).
+ * Text sits in a bubble — mine in the accent colour, the others' on the card
+ * surface; a shared item (poll, flashcards, document, quiz, link, shared
+ * focus) is a card of its own (ChatCards), with no bubble around it. Hovering
+ * (or a long press on a phone) opens the reactions and the message actions.
+ */
 function MessageBubble({ msg, isMe, showAvatar, showTime, onReact, onDelete, onViewUser, onVote, onSaveCard, onJoinFocus, myUid,
                         onReply, onEdit, onPin, onJumpTo, memberNames, mentionsMe, user, onOpenDoc, onOpenQuiz }) {
   const { t, formatDate } = useTranslation();
@@ -230,6 +271,8 @@ function MessageBubble({ msg, isMe, showAvatar, showTime, onReact, onDelete, onV
   const longPressRef = useRef(null);
   const closeRef = useRef(null);
   const memberColor = `hsl(${((msg.uid || '').charCodeAt(0) * 47 || 0) % 360},60%,50%)`;
+  const viewUser = onViewUser ? () => onViewUser({ uid: msg.uid, pseudo: msg.pseudo }) : undefined;
+  const isCard = CARD_TYPES.has(msg.type);
 
   // Long press (mobile) to open the reaction menu.
   function startLongPress() {
@@ -259,25 +302,40 @@ function MessageBubble({ msg, isMe, showAvatar, showTime, onReact, onDelete, onV
     }
   }
 
-  return (
-    <div id={`msg-${msg.id}`} style={{ display: 'flex', flexDirection: 'column', alignItems: isMe ? 'flex-end' : 'flex-start', gap: 2, marginBottom: 2, scrollMarginTop: 70 }}>
-      {showAvatar && !isMe && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginLeft: 36 }}>
-          <span onClick={() => onViewUser && onViewUser({ uid: msg.uid, pseudo: msg.pseudo })}
-            style={{ fontSize: '.62rem', color: 'var(--text-muted)', fontWeight: 500, cursor: onViewUser ? 'pointer' : 'default' }}>
-            {msg.pseudo}
-          </span>
-        </div>
-      )}
-      <div style={{ display: 'flex', alignItems: 'flex-end', gap: 8, flexDirection: isMe ? 'row-reverse' : 'row' }}>
-        {showAvatar && !isMe ? (
-          <div onClick={() => onViewUser && onViewUser({ uid: msg.uid, pseudo: msg.pseudo })}
-            style={{ cursor: onViewUser ? 'pointer' : 'default' }}>
-            <Avatar name={msg.pseudo} size={28} color={memberColor} />
-          </div>
-        ) : !isMe && <div style={{ width: 28 }} />}
+  // The message this one answers; a tap scrolls back to it.
+  const quote = msg.replyTo && (
+    <button type="button" className={chat.quote} onClick={() => onJumpTo && onJumpTo(msg.replyTo.id)}>
+      <span className={chat.quoteName}>{msg.replyTo.pseudo}</span>
+      <span className={chat.quoteText}>{msg.replyTo.preview}</span>
+    </button>
+  );
 
-        <div style={{ position: 'relative', maxWidth: 'min(680px, 82%)', minWidth: 0, wordBreak: 'break-word', overflowWrap: 'anywhere' }}
+  function renderCard() {
+    switch (msg.type) {
+      case 'poll':      return <PollCard poll={msg} myUid={myUid} onVote={onVote} mine={isMe} />;
+      case 'focus':     return <FocusCard msg={msg} myUid={myUid} onJoin={onJoinFocus} mine={isMe} />;
+      case 'deck':      return <DeckCard msg={msg} onImport={onSaveCard} mine={isMe} />;
+      case 'flashcard': return <FlashcardCard msg={msg} onSave={onSaveCard} mine={isMe} />;
+      case 'link':      return <LinkCard msg={msg} mine={isMe} />;
+      case 'doc':       return <DocCard user={user} msg={msg} onOpen={onOpenDoc} mine={isMe} />;
+      case 'quiz':      return <QuizCard msg={msg} onOpen={onOpenQuiz} mine={isMe} />;
+      default:          return null;
+    }
+  }
+
+  return (
+    <div id={`msg-${msg.id}`} className={chat.row} data-me={isMe ? '' : undefined} data-first={showAvatar ? '' : undefined}>
+      {showAvatar && !isMe && (
+        <button type="button" className={chat.author} onClick={viewUser} disabled={!viewUser}>{msg.pseudo}</button>
+      )}
+      <div className={chat.line}>
+        {!isMe && (showAvatar ? (
+          <button type="button" className={chat.avatarBtn} onClick={viewUser} disabled={!viewUser} aria-label={msg.pseudo}>
+            <Avatar name={msg.pseudo} size={30} color={memberColor} />
+          </button>
+        ) : <span className={chat.spacer} aria-hidden="true" />)}
+
+        <div className={chat.body}
           onMouseEnter={openReactions}
           onMouseLeave={closeReactionsSoon}
           onTouchStart={startLongPress}
@@ -290,44 +348,36 @@ function MessageBubble({ msg, isMe, showAvatar, showTime, onReact, onDelete, onV
                 {/* Touch-close zone (mobile) */}
                 <div onClick={() => setShowReactions(false)} onTouchStart={() => setShowReactions(false)}
                   style={{ position: 'fixed', inset: 0, zIndex: 9 }} />
-                <motion.div initial={{ opacity: 0, scale: .8, y: 4 }} animate={{ opacity: 1, scale: 1, y: 0 }} exit={{ opacity: 0, scale: .8 }}
-                  onMouseEnter={openReactions} onMouseLeave={closeReactionsSoon}
-                  style={{ position: 'absolute', bottom: '100%', [isMe ? 'right' : 'left']: 0,
-                    display: 'flex', gap: 3, background: 'var(--bg-modal)', backdropFilter: 'blur(10px)',
-                    border: '1px solid var(--border)', borderRadius: 20, padding: '4px 6px', marginBottom: 6, zIndex: 10,
-                    boxShadow: 'var(--card-shadow)', whiteSpace: 'nowrap' }}>
+                <motion.div className={chat.popover}
+                  initial={{ opacity: 0, scale: .85, y: 4 }} animate={{ opacity: 1, scale: 1, y: 0 }} exit={{ opacity: 0, scale: .85 }}
+                  onMouseEnter={openReactions} onMouseLeave={closeReactionsSoon}>
                   {REACTIONS.map(r => (
-                    <button key={r} onClick={() => { onReact(msg.id, r); setShowReactions(false); }}
-                      style={{ background: 'transparent', border: 'none', cursor: 'pointer', padding: '4px 5px', borderRadius: 6, transition: 'transform .1s', display: 'flex', alignItems: 'center' }}
-                      onMouseEnter={e => e.currentTarget.style.transform = 'scale(1.3)'}
-                      onMouseLeave={e => e.currentTarget.style.transform = 'scale(1)'}>
+                    <button key={r} type="button" className={chat.popBtn} onClick={() => { onReact(msg.id, r); setShowReactions(false); }}>
                       <ReactionGlyph glyph={r} size={18} />
                     </button>
                   ))}
-                  {(onReply || onPin || (isMe && (onEdit || onDelete))) && (
-                    <div style={{ width: 1, alignSelf: 'stretch', background: 'var(--border)', margin: '2px 2px' }} />
-                  )}
+                  {(onReply || onPin || (isMe && (onEdit || onDelete))) && <span className={chat.popSep} aria-hidden="true" />}
                   {onReply && (
-                    <button onClick={() => { onReply(msg); setShowReactions(false); }}
-                      style={MSG_ACTION} title={t('groups.reply')} aria-label={t('groups.reply')}>
+                    <button type="button" className={chat.popBtn} onClick={() => { onReply(msg); setShowReactions(false); }}
+                      title={t('groups.reply')} aria-label={t('groups.reply')}>
                       <Reply size={16} aria-hidden="true" />
                     </button>
                   )}
                   {onPin && (
-                    <button onClick={() => { onPin(msg); setShowReactions(false); }}
-                      style={MSG_ACTION} title={t('groups.pin')} aria-label={t('groups.pin')}>
+                    <button type="button" className={chat.popBtn} onClick={() => { onPin(msg); setShowReactions(false); }}
+                      title={t('groups.pin')} aria-label={t('groups.pin')}>
                       <Pin size={16} aria-hidden="true" />
                     </button>
                   )}
                   {isMe && onEdit && (msg.type === undefined || msg.type === 'text') && (
-                    <button onClick={() => { onEdit(msg); setShowReactions(false); }}
-                      style={MSG_ACTION} title={t('common.edit')} aria-label={t('common.edit')}>
+                    <button type="button" className={chat.popBtn} onClick={() => { onEdit(msg); setShowReactions(false); }}
+                      title={t('common.edit')} aria-label={t('common.edit')}>
                       <Pencil size={16} aria-hidden="true" />
                     </button>
                   )}
                   {isMe && onDelete && (
-                    <button onClick={() => { onDelete(msg.id); setShowReactions(false); }}
-                      style={{ ...MSG_ACTION, color: '#E74C3C' }} title={t('groups.delete')} aria-label={t('groups.delete')}>
+                    <button type="button" className={chat.popBtn} data-danger="" onClick={() => { onDelete(msg.id); setShowReactions(false); }}
+                      title={t('groups.delete')} aria-label={t('groups.delete')}>
                       <Trash2 size={16} aria-hidden="true" />
                     </button>
                   )}
@@ -336,210 +386,33 @@ function MessageBubble({ msg, isMe, showAvatar, showTime, onReact, onDelete, onV
             )}
           </AnimatePresence>
 
-          {(() => {
-            // Rich cards (poll/focus/flashcard) keep a neutral surface so their
-            // inner content stays legible; only plain text uses the accent tint.
-            const isRich = msg.type === 'poll' || msg.type === 'focus' || msg.type === 'flashcard'
-              || msg.type === 'deck' || msg.type === 'link' || msg.type === 'doc' || msg.type === 'quiz';
-            const bubbleBg = isRich ? 'var(--bg-card)' : isMe ? 'var(--accent)' : 'var(--bg-card-hover)';
-            const bubbleColor = isRich ? 'var(--text-primary)' : isMe ? 'var(--on-accent, #fff)' : 'var(--text-primary)';
-            return (
-              <div style={{ padding: '9px 13px', lineHeight: 1.5, wordBreak: 'break-word',
-                borderRadius: isMe ? '16px 4px 16px 16px' : '4px 16px 16px 16px',
-                background: bubbleBg, color: bubbleColor, fontSize: '.86rem', minWidth: 0,
-                border: mentionsMe ? '1px solid var(--accent)' : isRich ? '1px solid var(--border)' : 'none',
-                boxShadow: mentionsMe ? '0 0 0 1px var(--accent) inset' : 'none',
-                WebkitUserSelect: 'none', userSelect: 'none', WebkitTouchCallout: 'none' }}>
-                {/* Reply quote */}
-                {msg.replyTo && (
-                  <div onClick={() => onJumpTo && onJumpTo(msg.replyTo.id)}
-                    style={{ marginBottom: 5, padding: '4px 8px', borderLeft: '3px solid var(--accent)', borderRadius: 4,
-                      background: 'var(--bg-card)', cursor: onJumpTo ? 'pointer' : 'default' }}>
-                    <div style={{ fontSize: '.64rem', fontWeight: 700, color: 'var(--accent)' }}>{msg.replyTo.pseudo}</div>
-                    <div style={{ fontSize: '.7rem', color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 260 }}>{msg.replyTo.preview}</div>
-                  </div>
-                )}
-                {msg.type === 'poll' ? (
-                  <PollBubble poll={msg} myUid={myUid} onVote={onVote} />
-                ) : msg.type === 'focus' ? (
-                  <FocusBubble msg={msg} myUid={myUid} onJoin={onJoinFocus} />
-                ) : msg.type === 'deck' ? (
-                  <DeckBubble msg={msg} onImport={onSaveCard} />
-                ) : msg.type === 'flashcard' ? (
-                  <FlashcardBubble msg={msg} onSave={onSaveCard} />
-                ) : msg.type === 'link' ? (
-                  <LinkBubble msg={msg} />
-                ) : msg.type === 'doc' ? (
-                  <DocBubble user={user} msg={msg} onOpen={onOpenDoc} />
-                ) : msg.type === 'quiz' ? (
-                  <QuizBubble msg={msg} onOpen={onOpenQuiz} />
-                ) : (
-                  <span>{renderMessageText(msg.text, memberNames)}{msg.editedAt && <span style={{ fontSize: '.6rem', opacity: .6, marginLeft: 5 }}>({t('groups.edited')})</span>}</span>
-                )}
-              </div>
-            );
-          })()}
+          {isCard ? (
+            <div className={chat.cardWrap}>{quote}{renderCard()}</div>
+          ) : (
+            <div className={chat.bubble} data-mention={mentionsMe ? '' : undefined}>
+              {quote}
+              <span>
+                {renderMessageText(msg.text, memberNames)}
+                {msg.editedAt && <span className={chat.edited}>({t('groups.edited')})</span>}
+              </span>
+            </div>
+          )}
 
           {Object.keys(reactionCounts).length > 0 && (
-            <div style={{ display: 'flex', gap: 3, flexWrap: 'wrap', marginTop: 3, justifyContent: isMe ? 'flex-end' : 'flex-start' }}>
+            <div className={chat.reactions}>
               {Object.entries(reactionCounts).map(([emoji, count]) => (
-                <span key={emoji} onClick={() => onReact(msg.id, emoji)}
-                  style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 12, padding: '2px 7px', fontSize: '.75rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 3 }}>
+                <button key={emoji} type="button" className={chat.reaction} onClick={() => onReact(msg.id, emoji)}>
                   <ReactionGlyph glyph={emoji} size={13} />
-                  {count > 1 && <span style={{ fontSize: '.6rem', color: 'var(--text-muted)' }}>{count}</span>}
-                </span>
+                  {count > 1 && <span>{count}</span>}
+                </button>
               ))}
             </div>
           )}
         </div>
       </div>
 
-      {showTime && (
-        <div style={{ fontSize: '.58rem', color: 'var(--text-muted)', [isMe ? 'marginRight' : 'marginLeft']: 36, marginTop: 1 }}>
-          {formatFullTime(msg.sentAt, formatDate)}
-        </div>
-      )}
+      {showTime && <div className={chat.time}>{formatFullTime(msg.sentAt, formatDate)}</div>}
     </div>
-  );
-}
-
-function PollBubble({ poll, myUid, onVote }) {
-  const { t } = useTranslation();
-  const votes = poll.votes || {};
-  const myVote = votes[myUid];
-  const totalVoters = Object.keys(votes).length;
-  return (
-    <div>
-      <div style={{ ...ICON_LABEL, fontSize: '.7rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: 6 }}>
-        <ChartColumn size={13} aria-hidden="true" /> {t('groups.poll')}
-      </div>
-      <div style={{ fontSize: '.85rem', fontWeight: 600, marginBottom: 8 }}>{poll.question}</div>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-        {(poll.options || []).map((opt, i) => {
-          const count = Object.values(votes).filter(v => v === i).length;
-          const pct = totalVoters ? Math.round(count / totalVoters * 100) : 0;
-          const mine = myVote === i;
-          return (
-            <button key={i} onClick={() => onVote && onVote(poll, i)}
-              style={{ textAlign: 'left', padding: '6px 9px', borderRadius: 8, position: 'relative', overflow: 'hidden', cursor: 'pointer',
-                background: 'var(--bg-card)', border: `1px solid ${mine ? 'var(--accent)' : 'transparent'}`, color: 'var(--text-primary)' }}>
-              <div style={{ position: 'absolute', left: 0, top: 0, height: '100%', width: `${pct}%`, background: mine ? 'var(--accent-glow)' : 'var(--accent-subtle)', transition: 'width .5s' }} />
-              <div style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, fontSize: '.78rem' }}>
-                <span style={{ fontWeight: mine ? 700 : 400 }}>{mine ? '✓ ' : ''}{opt}</span>
-                <span style={{ fontSize: '.7rem', color: 'var(--text-muted)', flexShrink: 0 }}>{pct}% · {count}</span>
-              </div>
-            </button>
-          );
-        })}
-      </div>
-      <div style={{ fontSize: '.62rem', color: 'var(--text-muted)', marginTop: 6 }}>{t('groups.pollVoters', { count: totalVoters })}</div>
-    </div>
-  );
-}
-
-function FocusBubble({ msg, myUid, onJoin }) {
-  const { t } = useTranslation();
-  const participants = msg.participants || {};
-  const names = Object.values(participants);
-  const joined = !!participants[myUid];
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-        <span style={{ width: 32, height: 32, borderRadius: 10, display: 'flex', alignItems: 'center', justifyContent: 'center',
-          background: 'rgba(39,174,96,.14)', color: '#27AE60', flexShrink: 0 }}>
-          <Timer size={16} aria-hidden="true" />
-        </span>
-        <div>
-          <div style={{ fontSize: '.75rem', fontWeight: 700 }}>{t('groups.focusShared')}</div>
-          <div style={{ fontSize: '.7rem', color: 'var(--text-muted)' }}>{msg.duration} min · {msg.text}</div>
-        </div>
-      </div>
-      {names.length > 0 && (
-        <div style={{ ...ICON_LABEL, fontSize: '.66rem', color: '#27AE60' }}>
-          <span aria-hidden="true" style={{ width: 6, height: 6, borderRadius: '50%', background: '#27AE60', flexShrink: 0 }} />
-          <span>{t('groups.focusJoined', { count: names.length })} · {names.slice(0, 4).join(', ')}{names.length > 4 ? '…' : ''}</span>
-        </div>
-      )}
-      <button onClick={() => onJoin && onJoin(msg)} disabled={joined}
-        style={{ ...ICON_LABEL, alignSelf: 'flex-start', padding: '6px 14px', borderRadius: 9, border: 'none', cursor: joined ? 'default' : 'pointer',
-          background: joined ? 'var(--bg-card)' : '#27AE60', color: joined ? 'var(--text-muted)' : '#fff', fontSize: '.74rem', fontWeight: 700 }}>
-        {joined ? <Check size={13} aria-hidden="true" /> : <Play size={12} fill="currentColor" aria-hidden="true" />}
-        {joined ? t('groups.focusJoinedYou') : t('groups.focusJoin')}
-      </button>
-    </div>
-  );
-}
-
-function FlashcardBubble({ msg, onSave }) {
-  const { t } = useTranslation();
-  const [flipped, setFlipped] = useState(false);
-  return (
-    <div>
-      <div style={{ ...ICON_LABEL, fontSize: '.7rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: 6 }}>
-        <Layers size={13} aria-hidden="true" /> {t('groups.flashcardShared')}
-      </div>
-      <div onClick={() => setFlipped(f => !f)} style={{ cursor: 'pointer', perspective: 600 }}>
-        <div style={{ padding: '8px 10px', borderRadius: 10, background: flipped ? 'rgba(39,174,96,.2)' : 'var(--bg-card)', transition: 'background .3s' }}>
-          <div style={{ ...ICON_LABEL, gap: 4, fontSize: '.65rem', color: 'var(--text-muted)', marginBottom: 3 }}>
-            {flipped ? <Lightbulb size={12} aria-hidden="true" /> : <CircleHelp size={12} aria-hidden="true" />}
-            {flipped ? t('groups.answer') : t('groups.question')}
-          </div>
-          <div style={{ fontSize: '.82rem', fontWeight: 500 }}>{flipped ? msg.answer : msg.question}</div>
-          <div style={{ fontSize: '.58rem', color: 'var(--text-muted)', marginTop: 4 }}>{flipped ? t('groups.tapForQuestion') : t('groups.tapForAnswer')}</div>
-        </div>
-      </div>
-      <button onClick={() => onSave && onSave(msg)}
-        style={{ ...ICON_LABEL, marginTop: 6, padding: '5px 12px', borderRadius: 8, border: '1px solid var(--border)', cursor: 'pointer',
-          background: 'var(--bg-card)', color: 'var(--text-secondary)', fontSize: '.7rem', fontWeight: 700 }}>
-        <BookmarkPlus size={13} aria-hidden="true" /> {t('groups.saveCard')}
-      </button>
-    </div>
-  );
-}
-
-// A live quiz announcement: opens (and lets you join) the group's quiz.
-function QuizBubble({ msg, onOpen }) {
-  const { t } = useTranslation();
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-        <span style={{ width: 32, height: 32, borderRadius: 10, display: 'flex', alignItems: 'center', justifyContent: 'center',
-          background: 'var(--accent-subtle)', color: 'var(--accent)', flexShrink: 0 }}>
-          <Trophy size={16} aria-hidden="true" />
-        </span>
-        <div style={{ minWidth: 0 }}>
-          <div style={{ fontSize: '.75rem', fontWeight: 700 }}>{t('quiz.bubbleTitle')}</div>
-          <div style={{ fontSize: '.7rem', color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{msg.text}</div>
-        </div>
-      </div>
-      {onOpen && (
-        <button onClick={() => onOpen(msg)}
-          style={{ alignSelf: 'flex-start', padding: '6px 14px', borderRadius: 9, border: 'none', cursor: 'pointer',
-            background: 'var(--accent)', color: 'var(--on-accent, #fff)', fontSize: '.74rem', fontWeight: 700 }}>
-          {t('quiz.open')}
-        </button>
-      )}
-    </div>
-  );
-}
-
-// A shared resource link, rendered as a clickable rich card.
-function LinkBubble({ msg }) {
-  const { t } = useTranslation();
-  let host;
-  try { host = new URL(msg.url).hostname.replace(/^www\./, ''); } catch { host = msg.url; }
-  const href = /^https?:\/\//i.test(msg.url) ? msg.url : `https://${msg.url}`;
-  return (
-    <a href={href} target="_blank" rel="noopener noreferrer"
-      style={{ display: 'flex', alignItems: 'center', gap: 10, textDecoration: 'none', color: 'inherit' }}>
-      <div style={{ width: 34, height: 34, borderRadius: 9, flexShrink: 0, background: 'var(--accent-subtle)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--accent)' }}>
-        <Link size={16} aria-hidden="true" />
-      </div>
-      <div style={{ minWidth: 0 }}>
-        <div style={{ fontSize: '.82rem', fontWeight: 700, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{msg.title || host}</div>
-        <div style={{ fontSize: '.66rem', color: 'var(--accent)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{host} · {t('groups.openLink')}</div>
-      </div>
-    </a>
   );
 }
 
@@ -547,16 +420,14 @@ function TypingIndicator({ typingUsers = [] }) {
   const { t } = useTranslation();
   if (!typingUsers.length) return null;
   return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '4px 0' }}>
-      <div style={{ display: 'flex', gap: 3 }}>
+    <div className={chat.typing}>
+      <div style={{ display: 'flex', gap: 3 }} aria-hidden="true">
         {[0, 1, 2].map(i => (
           <motion.div key={i} animate={{ y: [0, -4, 0] }} transition={{ duration: .6, repeat: Infinity, delay: i * .15 }}
             style={{ width: 5, height: 5, borderRadius: '50%', background: 'var(--text-muted)' }} />
         ))}
       </div>
-      <span style={{ fontSize: '.65rem', color: 'var(--text-muted)' }}>
-        {typingUsers.join(', ')} {t('groups.typing', { count: typingUsers.length })}
-      </span>
+      <span>{typingUsers.join(', ')} {t('groups.typing', { count: typingUsers.length })}</span>
     </div>
   );
 }
@@ -585,8 +456,10 @@ function PollModal({ onSend, onClose }) {
             <div key={i} style={{ display: 'flex', gap: 6 }}>
               <input value={o} onChange={e => { const n = [...options]; n[i] = e.target.value; setOptions(n); }}
                 placeholder={t('groups.optionN', { n: i + 1 })} style={{ ...inp, flex: 1 }} />
-              {options.length > 2 && <button onClick={() => setOptions(options.filter((_, j) => j !== i))}
-                style={{ padding: '4px 8px', borderRadius: 7, border: 'none', background: 'rgba(231,76,60,.15)', color: '#E74C3C', cursor: 'pointer' }}>✕</button>}
+              {options.length > 2 && <button type="button" onClick={() => setOptions(options.filter((_, j) => j !== i))}
+                aria-label={t('common.delete')} title={t('common.delete')}
+                style={{ display: 'grid', placeItems: 'center', padding: '4px 8px', borderRadius: 7, border: 'none', cursor: 'pointer',
+                  background: 'color-mix(in srgb, var(--danger) 14%, transparent)', color: 'var(--danger)' }}><X size={14} aria-hidden="true" /></button>}
             </div>
           ))}
           {options.length < 5 && <button onClick={() => setOptions([...options, ''])}
@@ -634,7 +507,7 @@ function LinkShareModal({ onSend, onClose }) {
         <div style={{ display: 'flex', gap: 8 }}>
           <button onClick={onClose} style={{ flex: 1, padding: '9px', borderRadius: 10, border: '1px solid var(--border)', background: 'transparent', color: 'var(--text-muted)', cursor: 'pointer', fontSize: '.82rem' }}>{t('common.cancel')}</button>
           <button onClick={() => { if (valid) { onSend(title.trim(), url.trim()); onClose(); } }}
-            style={{ ...ICON_LABEL, justifyContent: 'center', gap: 6, flex: 2, padding: '9px', borderRadius: 10, border: 'none', background: valid ? 'var(--accent)' : 'var(--bg-card)', color: valid ? 'var(--on-accent, #fff)' : 'var(--text-muted)', fontWeight: 700, cursor: valid ? 'pointer' : 'default', fontSize: '.82rem' }}>
+            style={{ ...ICON_LABEL, justifyContent: 'center', gap: 6, flex: 2, padding: '9px', borderRadius: 10, border: 'none', background: valid ? 'var(--accent)' : 'var(--bg-card)', color: valid ? 'var(--bg-base)' : 'var(--text-muted)', fontWeight: 700, cursor: valid ? 'pointer' : 'default', fontSize: '.82rem' }}>
             <SendHorizontal size={14} aria-hidden="true" /> {t('groups.send')}
           </button>
         </div>
@@ -660,8 +533,8 @@ function ConfirmModal({ title, message, confirmLabel, danger = false, onConfirm,
           </button>
           <motion.button whileHover={{ scale: 1.02 }} whileTap={{ scale: .98 }} onClick={() => { onConfirm(); onClose(); }}
             style={{ flex: 1, padding: '10px', borderRadius: 10, border: 'none',
-              background: danger ? 'linear-gradient(135deg,#E74C3C,#c0392b)' : 'linear-gradient(135deg,var(--accent),#6366f1)',
-              color: '#fff', fontWeight: 700, cursor: 'pointer', fontSize: '.82rem' }}>
+              background: danger ? 'var(--danger)' : 'var(--accent)',
+              color: 'var(--bg-base)', fontWeight: 700, cursor: 'pointer', fontSize: '.82rem' }}>
             {confirmLabel || t('groups.confirm')}
           </motion.button>
         </div>
@@ -884,6 +757,7 @@ function GroupChat({ group, user, prefs, onClose, onLeave, onDelete, onOpenConv 
   const [showQuiz, setShowQuiz]           = useState(false); // live quiz: full-screen game
   const [quizLive, setQuizLive]           = useState(null);  // the group's running quiz (null if none / over)
   const [showGrove, setShowGrove]         = useState(false); // the group's weekly grove
+  const [groveEntries, setGroveEntries]   = useState(undefined); // the grove this week (header ring)
   // Tools an administrator can close from the console (lib/features.js).
   const quizOpen = useFeature('quiz');
   const sessionsOpen = useFeature('groupSessions');
@@ -981,6 +855,9 @@ function GroupChat({ group, user, prefs, onClose, onLeave, onDelete, onOpenConv 
     const id = setInterval(() => setQuizLive(current && !isQuizStale(current) ? current : null), 5000);
     return () => { unsub(); clearInterval(id); };
   }, [group.id]);
+
+  // The grove's progress this week, for the ring on its header button.
+  useEffect(() => (groveOpen ? subscribeGrove(group.id, setGroveEntries) : undefined), [groveOpen, group.id]);
 
   function openQuizTool() {
     if (quizLive) setShowQuiz(true); else setShowQuizSetup(true);
@@ -1167,7 +1044,7 @@ function GroupChat({ group, user, prefs, onClose, onLeave, onDelete, onOpenConv 
   /** Switches between the focus and the classic full-screen views (remembered on this device). */
   function switchSessionView(view) {
     setSessionView(view);
-    try { localStorage.setItem(SESSION_VIEW_KEY, view); } catch { /* private mode: this visit only */ }
+    saveSessionView(view);
   }
 
   /** Leave early — the focus time already earned is still banked. */
@@ -1285,34 +1162,15 @@ function GroupChat({ group, user, prefs, onClose, onLeave, onDelete, onOpenConv 
   // the storage shape `${subjectId}_${chapterIndex}` → [{ q, a, ok }].
   /**
    * Append a shared deck to one of my chapters, skipping cards already there.
-   * Re-reads the document first so the merge is against the current contents,
-   * not the copy the picker was opened with.
+   * (lib/deckImport).
    *
    * @returns {{ added: number, skipped: number }}
    */
   async function confirmImportDeck(cards, subjId, chapIdx) {
     try {
-      const ref = doc(db, 'users', user.uid, 'data', 'main');
-      const snap = await getDoc(ref);
-      const all = { ...((snap.exists() && snap.data().flashcards) || {}) };
-      const k = `${subjId}_${chapIdx}`;
-      const bucket = all[k] || [];
-      const seen = new Set(bucket.map(cardKey));
-
-      const fresh = [];
-      for (const c of cards) {
-        const key = cardKey(c);
-        if (seen.has(key)) continue;
-        seen.add(key); // also guards against duplicates inside the deck itself
-        fresh.push({ q: c.q, a: c.a, ok: null });
-      }
-
-      if (fresh.length) {
-        all[k] = [...bucket, ...fresh];
-        await updateDoc(ref, { flashcards: all });
-        setMyFlashcards(all);
-      }
-      return { added: fresh.length, skipped: cards.length - fresh.length };
+      const { added, skipped, flashcards } = await importDeck(user.uid, cards, subjId, chapIdx);
+      if (flashcards) setMyFlashcards(flashcards);
+      return { added, skipped };
     } catch (e) {
       reportSaveError(e, 'Groups — import deck');
       return { added: 0, skipped: 0 };
@@ -1381,71 +1239,139 @@ function GroupChat({ group, user, prefs, onClose, onLeave, onDelete, onOpenConv 
     setMention(m ? { query: m[1] } : null);
   }
 
+  // ── The group session, put forward ──
+  // The header button and the first card of the tools sheet start a session,
+  // or join / open the one there. 'none' also covers a finished session still
+  // on screen: a new one can be started over it.
+  const sessionState = !sessionVisible || sessionPhase.phase === 'done' ? 'none'
+    : liveSession.pausedAt && sessionPhase.phase !== 'lobby' ? 'paused'
+    : sessionPhase.phase; // 'lobby' | 'work' | 'break'
+  function onSessionAction() {
+    if (sessionState === 'none') setShowNewSession(true);
+    else if (joinedLiveSession) openSessionFullscreen();
+    else enterSession(liveSession);
+  }
+  const sessionPhaseName = sessionState === 'paused' ? t('groups.sessionPausedBy')
+    : sessionState === 'break' ? t('groups.sessionPhaseBreak') : t('groups.sessionPhaseWork');
+  const sessionDetail = sessionState === 'none' ? ''
+    : sessionState === 'lobby'
+      ? `${t('groups.sessionWaitingStart')} · ${t('groups.sessionInFocus', { count: Object.keys(sessionParts).length })}`
+      : `${sessionPhaseName} · ${fmtLeft(sessionPhase.leftMs)} · ${t('groups.sessionInFocus', { count: Object.keys(sessionParts).length })}`;
+  const sessionButtonLabel = sessionState === 'none' ? t('groups.sessionStart')
+    : joinedLiveSession ? t('groups.sessionFullscreen') : t('groups.sessionJoin');
+
+  // The grove's progress this week (0–100), for its ring and its tile.
+  const memberIds = Array.isArray(group.memberIds) ? group.memberIds : Object.keys(group.members || {});
+  const grovePct = groveEntries ? groveState(groveEntries, memberIds, user.uid).pct : 0;
+
+  // What the "+" sheet offers, after the session. Closed tools (lib/features) are left out.
+  const tools = [
+    ...(quizOpen ? [{ id: 'quiz', Icon: Trophy, label: t('quiz.tool'), tone: 'var(--xp-color, var(--accent))',
+      desc: quizLive ? t('groups.toolQuizLive') : t('groups.toolQuizDesc'), onClick: openQuizTool }] : []),
+    { id: 'poll', Icon: ChartColumn, label: t('groups.poll'), tone: 'var(--accent)',
+      desc: t('groups.toolPollDesc'), onClick: () => setShowPoll(true) },
+    { id: 'cards', Icon: Layers, label: t('groups.toolCards'), tone: 'var(--warning)',
+      desc: t('groups.toolCardsDesc'), onClick: () => setShowCardShare(true) },
+    ...(docsEnabled ? [{ id: 'doc', Icon: FolderOpen, label: t('groups.document'), tone: 'var(--accent)',
+      desc: t('groups.toolDocDesc'), onClick: () => setShowDocPicker(true) }] : []),
+    { id: 'link', Icon: Link, label: t('groups.link'), tone: 'var(--text-secondary)',
+      desc: t('groups.toolLinkDesc'), onClick: () => setShowLinkShare(true) },
+    ...(groveOpen ? [{ id: 'grove', Icon: Trees, label: t('grove.tool'), tone: 'var(--success)',
+      desc: t('groups.toolGroveDesc', { pct: grovePct }), onClick: () => setShowGrove(true) }] : []),
+  ];
+
   return (
     <div style={{ display: 'flex', gap: 12, height: '76vh' }} className="group-chat-row">
-    <motion.div className="group-chat-inner" initial={{ opacity: 0 }} animate={{ opacity: 1 }}
-      style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', height: '100%', background: 'var(--bg-modal)',
-        border: '1px solid var(--border)', borderRadius: 18, overflow: 'hidden', boxShadow: 'var(--card-shadow)' }}>
+    <motion.div className={`group-chat-inner ${chat.shell}`} initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
 
-      {/* Header */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '12px 16px', borderBottom: '1px solid var(--border)', background: 'var(--bg-card)', backdropFilter: 'blur(10px)' }}>
-        <button aria-label="Retour" onClick={onClose} style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', fontSize: '1.1rem', cursor: 'pointer', padding: '4px 6px', borderRadius: 8 }}>←</button>
-        <div onClick={() => setShowMembers(true)} style={{ flex: 1, cursor: 'pointer' }}>
-          <div style={{ fontSize: '.92rem', fontWeight: 700, color: 'var(--text-primary)' }}>{group.name}</div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#27AE60', display: 'inline-block' }} />
-            <span style={{ fontSize: '.62rem', color: 'var(--text-muted)' }}>{t('groups.nOnline', { count: onlineCount })} · {t('groups.membersCount', { count: members.length })}</span>
-          </div>
-        </div>
-        <MuteButton user={user} type="groups" id={group.id} />
-        {docsEnabled && (
-          <button onClick={() => setShowGroupDocs(true)} aria-label={t('docs.groupDocsTitle')} title={t('docs.groupDocsTitle')}
-            style={{ width: 32, height: 32, borderRadius: 10, border: 'none', background: 'var(--bg-card-hover)', color: 'var(--text-secondary)',
-              cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-            <FolderOpen size={16} />
-          </button>
-        )}
-        <button onClick={() => setShowMembers(true)}
-          style={{ display: 'flex', alignItems: 'center', background: 'transparent', border: 'none', cursor: 'pointer', padding: 0 }}>
-          {members.slice(0, 4).map(([uid, m], i) => (
-            <div key={uid} style={{ marginLeft: i > 0 ? -6 : 0, zIndex: 5 - i }}>
-              <Avatar name={m.pseudo} size={26} color={`hsl(${(uid.charCodeAt(0) * 47) % 360},60%,50%)`}
-                online={!!onlineMembers[uid]} photoURL={m.photoURL || null} />
-            </div>
-          ))}
-          {members.length > 4 && (
-            <div style={{ marginLeft: -6, width: 26, height: 26, borderRadius: '50%', background: 'var(--bg-card-hover)', border: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '.58rem', color: 'var(--text-muted)', fontWeight: 700, zIndex: 0 }}>
-              +{members.length - 4}
-            </div>
-          )}
+      {/* Header: who, how many are here, and the group session first among the actions */}
+      <div className={chat.head}>
+        <button type="button" className={chat.back} onClick={onClose} aria-label={t('common.back')} title={t('common.back')}>
+          <ArrowLeft size={19} aria-hidden="true" />
         </button>
+        <button type="button" className={chat.identity} onClick={() => setShowMembers(true)}>
+          <span className={chat.emblem} aria-hidden="true"><GroupEmblem emoji={group.emoji} size={20} /></span>
+          <span className={chat.headText}>
+            <span className={chat.headName}>{group.name}</span>
+            <span className={chat.headSub}>
+              <span className={chat.onlineDot} data-off={onlineCount ? undefined : ''} aria-hidden="true" />
+              {t('groups.nOnline', { count: onlineCount })} · {t('groups.membersCount', { count: members.length })}
+            </span>
+          </span>
+        </button>
+
+        <div className={chat.actions}>
+          {sessionsOpen && (
+            <button type="button" className={chat.sessionBtn} data-state={sessionState} onClick={onSessionAction}
+              aria-label={sessionButtonLabel} title={sessionState === 'none' ? sessionButtonLabel : sessionDetail}>
+              {sessionState === 'none'
+                ? <Timer size={16} strokeWidth={2.4} aria-hidden="true" />
+                : <span className={chat.sessionDot} aria-hidden="true" />}
+              {sessionState === 'none' && <span className={chat.sessionLabel}>{t('groups.headSession')}</span>}
+              {sessionState === 'lobby' && <span className={chat.sessionLabel}>{t('groups.headLobby')}</span>}
+              {sessionState !== 'none' && sessionState !== 'lobby' && (
+                <span className={chat.sessionTime}>{fmtLeft(sessionPhase.leftMs)}</span>
+              )}
+              {sessionState !== 'none' && !joinedLiveSession && (
+                <span className={chat.sessionLabel}>· {t('groups.sessionJoin')}</span>
+              )}
+            </button>
+          )}
+          {groveOpen && (
+            <button type="button" className={`${chat.iconBtn} ${chat.grove} ${chat.hideNarrow}`} onClick={() => setShowGrove(true)}
+              aria-label={`${t('grove.title')} · ${grovePct} %`} title={`${t('grove.title')} · ${grovePct} %`}>
+              <svg className={chat.groveRing} viewBox="0 0 30 30" aria-hidden="true">
+                <circle cx="15" cy="15" r="13.5" fill="none" stroke="var(--border)" strokeWidth="2" />
+                <circle cx="15" cy="15" r="13.5" fill="none" stroke="var(--success)" strokeWidth="2" strokeLinecap="round"
+                  strokeDasharray={`${(grovePct / 100) * 84.8} 84.8`} transform="rotate(-90 15 15)" />
+              </svg>
+              <Trees size={15} aria-hidden="true" />
+            </button>
+          )}
+          {docsEnabled && (
+            <button type="button" className={chat.iconBtn} onClick={() => setShowGroupDocs(true)}
+              aria-label={t('docs.groupDocsTitle')} title={t('docs.groupDocsTitle')}>
+              <FolderOpen size={17} aria-hidden="true" />
+            </button>
+          )}
+          <MuteButton user={user} type="groups" id={group.id} />
+          <button type="button" className={chat.faces} onClick={() => setShowMembers(true)}
+            aria-label={t('groups.membersCount', { count: members.length })}>
+            {members.slice(0, 4).map(([uid, m]) => (
+              <Avatar key={uid} name={m.pseudo} size={26} color={`hsl(${(uid.charCodeAt(0) * 47) % 360},60%,50%)`}
+                online={!!onlineMembers[uid]} photoURL={m.photoURL || null} />
+            ))}
+            {members.length > 4 && <span className={chat.more}>+{members.length - 4}</span>}
+          </button>
+        </div>
       </div>
 
-      {/* Pinned message bar */}
+      {/* Pinned message */}
       {pinned && (
-        <div onClick={() => jumpTo(pinned.id)}
-          style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '7px 14px', borderBottom: '1px solid var(--border)', background: 'var(--accent-subtle)', cursor: 'pointer' }}>
-          <Pin size={15} color="var(--accent)" aria-hidden="true" style={{ flexShrink: 0 }} />
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontSize: '.6rem', fontWeight: 700, color: 'var(--accent)', textTransform: 'uppercase', letterSpacing: '.04em' }}>{t('groups.pinned')}</div>
-            <div style={{ fontSize: '.74rem', color: 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{pinned.preview}</div>
-          </div>
-          <button onClick={e => { e.stopPropagation(); unpinMessage(); }}
-            style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', fontSize: '1rem', flexShrink: 0 }} title={t('groups.unpin')}>×</button>
+        <div className={chat.band} role="button" tabIndex={0} onClick={() => jumpTo(pinned.id)}
+          onKeyDown={e => e.target === e.currentTarget && openOnKey(e, () => jumpTo(pinned.id))}>
+          <Pin size={15} className={chat.bandIcon} aria-hidden="true" />
+          <span className={chat.bandText}>
+            <span className={chat.bandLabel}>{t('groups.pinned')}</span>
+            <span className={chat.bandLine}>{pinned.preview}</span>
+          </span>
+          <button type="button" className={chat.dismiss} onClick={e => { e.stopPropagation(); unpinMessage(); }}
+            title={t('groups.unpin')} aria-label={t('groups.unpin')}>
+            <X size={15} aria-hidden="true" />
+          </button>
         </div>
       )}
 
-      {/* Live session — sticky above the conversation while one is running */}
+      {/* Live quiz and live session — above the conversation while they run */}
       <AnimatePresence>
         {quizLive && (
-          <button type="button" onClick={() => setShowQuiz(true)}
-            style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', padding: '9px 14px', border: 'none', cursor: 'pointer',
-              background: 'var(--accent-subtle)', color: 'var(--text-primary)', textAlign: 'left', borderBottom: '1px solid var(--border)' }}>
-            <Trophy size={16} color="var(--accent)" aria-hidden="true" />
-            <span style={{ flex: 1, minWidth: 0, fontSize: '.78rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-              <strong>{t('quiz.banner')}</strong> · {quizLive.title}
+          <button type="button" className={chat.band} onClick={() => setShowQuiz(true)}>
+            <Trophy size={16} className={chat.bandIcon} aria-hidden="true" />
+            <span className={chat.bandText}>
+              <span className={chat.bandLabel}>{t('quiz.banner')}</span>
+              <span className={chat.bandLine}>{quizLive.title}</span>
             </span>
-            <span style={{ fontSize: '.74rem', fontWeight: 800, color: 'var(--accent)' }}>{t('quiz.open')}</span>
+            <span className={chat.bandAction}>{t('quiz.open')}</span>
           </button>
         )}
         {sessionVisible && (
@@ -1474,15 +1400,16 @@ function GroupChat({ group, user, prefs, onClose, onLeave, onDelete, onOpenConv 
       </AnimatePresence>
 
       {/* Messages */}
-      <div ref={scrollRef} onScroll={e => {
+      <div ref={scrollRef} className={chat.stream} onScroll={e => {
         const el = e.currentTarget;
         isAtBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
         if (isAtBottom.current) setUnread(0);
-      }}
-        style={{ flex: 1, overflowY: 'auto', padding: '14px 16px', display: 'flex', flexDirection: 'column', gap: 1, scrollbarWidth: 'thin', scrollbarColor: 'var(--border) transparent' }}>
-        {/* The running session, impossible to scroll past */}
+      }}>
+        {/* The running session, impossible to scroll past — only when the
+            header has no session button (sessions closed from the console):
+            otherwise that button already shows the time left and the action. */}
         <AnimatePresence>
-          {sessionVisible && sessionPhase.phase !== 'done' && (
+          {!sessionsOpen && sessionVisible && sessionPhase.phase !== 'done' && (
             <SessionSpotlight
               session={liveSession}
               phase={sessionPhase.phase}
@@ -1496,54 +1423,40 @@ function GroupChat({ group, user, prefs, onClose, onLeave, onDelete, onOpenConv 
         </AnimatePresence>
 
         {hasMore && messages.length > 0 && (
-          <button onClick={loadOlder}
-            style={{ alignSelf: 'center', margin: '2px 0 10px', padding: '5px 14px', borderRadius: 14, border: '1px solid var(--border)', background: 'var(--bg-card)', color: 'var(--text-muted)', fontSize: '.72rem', cursor: 'pointer' }}>
-            {t('groups.loadOlder')}
-          </button>
+          <button type="button" className={chat.loadOlder} onClick={loadOlder}>{t('groups.loadOlder')}</button>
         )}
         {shownMessages.length === 0 ? (
-          <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 12, color: 'var(--text-muted)' }}>
-            <MessagesSquare size={40} strokeWidth={1.6} aria-hidden="true" />
-            <span style={{ fontSize: '.85rem' }}>{t('groups.beFirst')}</span>
+          <div className={chat.empty}>
+            <span className={chat.emptyIcon}><MessagesSquare size={30} strokeWidth={1.8} aria-hidden="true" /></span>
+            {t('groups.beFirst')}
           </div>
         ) : shownMessages.map((m, i) => {
           const isMe = m.uid === user.uid;
           const prev = shownMessages[i - 1];
           const next = shownMessages[i + 1];
-          const showAv = prev?.uid !== m.uid;
-          const showTm = next?.uid !== m.uid || !next;
           const showDate = !prev || new Date(m.sentAt).toDateString() !== new Date(prev.sentAt).toDateString();
+          const showAv = prev?.uid !== m.uid || showDate;
+          const showTm = next?.uid !== m.uid || !next;
           return (
-            <div key={m.id}>
+            <Fragment key={m.id}>
               {showDate && (
-                <div style={{ textAlign: 'center', margin: '12px 0 8px', display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <div style={{ flex: 1, height: 1, background: 'var(--border)' }} />
-                  <span style={{ fontSize: '.62rem', color: 'var(--text-muted)', padding: '2px 10px', background: 'var(--bg-card)', borderRadius: 10 }}>
-                    {formatDate(m.sentAt, { weekday: 'long', day: 'numeric', month: 'long' })}
-                  </span>
-                  <div style={{ flex: 1, height: 1, background: 'var(--border)' }} />
-                </div>
+                <div className={chat.datePill}>{formatDate(m.sentAt, { weekday: 'long', day: 'numeric', month: 'long' })}</div>
               )}
               {m.type === 'sessionEnd' ? (
-                // A session closing is an event, not someone talking: render it
-                // as a centred notice rather than a chat bubble.
-                <div style={{ display: 'flex', justifyContent: 'center', margin: '8px 0' }}>
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '4px 12px',
-                    borderRadius: 20, background: 'var(--bg-card)', border: '1px solid var(--border)',
-                    fontSize: '.68rem', color: 'var(--text-muted)' }}>
-                    <Square size={11} strokeWidth={2.4} />
-                    {m.title ? `${m.text} · ${m.title}` : m.text}
-                  </span>
+                // A session closing is an event, not someone talking: a centred notice.
+                <div className={chat.notice}>
+                  <Square size={11} strokeWidth={2.4} aria-hidden="true" />
+                  {m.title ? `${m.text} · ${m.title}` : m.text}
                 </div>
               ) : (
-              <MessageBubble msg={m} isMe={isMe} showAvatar={showAv} showTime={showTm}
-                onReact={handleReact} onDelete={handleDeleteMsg} onViewUser={setViewUser}
-                myUid={user.uid} onVote={handleVote} onJoinFocus={handleJoinFocus} onSaveCard={handleSaveCard}
-                onReply={startReply} onEdit={startEdit} onPin={pinMessage} onJumpTo={jumpTo}
-                memberNames={memberNames} mentionsMe={Array.isArray(m.mentions) && m.mentions.includes(user.uid)}
-                user={user} onOpenDoc={docsEnabled ? setOpenDocMsg : undefined} onOpenQuiz={() => setShowQuiz(true)} />
+                <MessageBubble msg={m} isMe={isMe} showAvatar={showAv} showTime={showTm}
+                  onReact={handleReact} onDelete={handleDeleteMsg} onViewUser={setViewUser}
+                  myUid={user.uid} onVote={handleVote} onJoinFocus={handleJoinFocus} onSaveCard={handleSaveCard}
+                  onReply={startReply} onEdit={startEdit} onPin={pinMessage} onJumpTo={jumpTo}
+                  memberNames={memberNames} mentionsMe={Array.isArray(m.mentions) && m.mentions.includes(user.uid)}
+                  user={user} onOpenDoc={docsEnabled ? setOpenDocMsg : undefined} onOpenQuiz={() => setShowQuiz(true)} />
               )}
-            </div>
+            </Fragment>
           );
         })}
         <TypingIndicator typingUsers={typingUsers} />
@@ -1552,103 +1465,73 @@ function GroupChat({ group, user, prefs, onClose, onLeave, onDelete, onOpenConv 
 
       <AnimatePresence>
         {unread > 0 && !isAtBottom.current && (
-          <motion.button initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 10 }}
-            onClick={() => { bottomRef.current?.scrollIntoView({ behavior: 'smooth' }); setUnread(0); }}
-            style={{ position: 'absolute', bottom: 80, left: '50%', transform: 'translateX(-50%)', padding: '6px 16px', borderRadius: 20, border: 'none', background: 'var(--accent)', color: 'var(--bg-base)', fontSize: '.75rem', fontWeight: 700, cursor: 'pointer', zIndex: 10 }}>
+          <motion.button type="button" className={chat.newMessages} style={{ x: '-50%' }}
+            initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 10 }}
+            onClick={() => { bottomRef.current?.scrollIntoView({ behavior: 'smooth' }); setUnread(0); }}>
             {t('groups.newMessages', { count: unread })}
           </motion.button>
         )}
       </AnimatePresence>
 
-      {/* Tools bar */}
-      <AnimatePresence>
-        {showTools && (
-          <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }}
-            style={{ overflow: 'hidden', borderTop: '1px solid var(--border)', background: 'var(--bg-card)' }}>
-            <div style={{ padding: '10px 14px', display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              {[
-                { icon: <ChartColumn size={14} aria-hidden="true" />, label: t('groups.poll'), action: () => { setShowPoll(true); setShowTools(false); } },
-                { icon: <Layers size={14} aria-hidden="true" />, label: t('groups.flashcard'), action: () => { setShowCardShare(true); setShowTools(false); } },
-                { icon: <Link size={14} aria-hidden="true" />, label: t('groups.link'), action: () => { setShowLinkShare(true); setShowTools(false); } },
-                ...(docsEnabled ? [{ icon: <FolderOpen size={14} aria-hidden="true" />, label: t('groups.document'), action: () => { setShowDocPicker(true); setShowTools(false); } }] : []),
-                ...(quizOpen ? [{ icon: <Trophy size={14} aria-hidden="true" />, label: t('quiz.tool'), action: () => { openQuizTool(); setShowTools(false); } }] : []),
-                ...(groveOpen ? [{ icon: <Trees size={14} aria-hidden="true" />, label: t('grove.tool'), action: () => { setShowGrove(true); setShowTools(false); } }] : []),
-                ...(sessionsOpen ? [{ icon: <Timer size={14} aria-hidden="true" />, label: t('groups.sessionStart'), action: () => { setShowNewSession(true); setShowTools(false); } }] : []),
-              ].map((tool, i) => (
-                <motion.button key={i} whileHover={{ scale: 1.05 }} whileTap={{ scale: .95 }} onClick={tool.action}
-                  style={{ padding: '7px 14px', borderRadius: 10, border: '1px solid var(--border)', background: 'var(--bg-card-hover)', color: 'var(--text-secondary)', fontSize: '.78rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}>
-                  {tool.icon} {tool.label}
-                </motion.button>
-              ))}
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
       {/* Reply / edit banner */}
       {(replyTo || editing) && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '7px 14px', borderTop: '1px solid var(--border)', background: 'var(--bg-card)' }}>
+        <div className={chat.replyBar}>
           {editing
             ? <Pencil size={15} color="var(--accent)" aria-hidden="true" style={{ flexShrink: 0 }} />
             : <Reply size={15} color="var(--accent)" aria-hidden="true" style={{ flexShrink: 0 }} />}
-          <div style={{ flex: 1, minWidth: 0, borderLeft: '3px solid var(--accent)', paddingLeft: 8 }}>
-            <div style={{ fontSize: '.62rem', fontWeight: 700, color: 'var(--accent)' }}>
+          <div className={chat.replyText}>
+            <div className={chat.replyLabel}>
               {editing ? t('groups.editingMessage') : t('groups.replyingTo', { pseudo: replyTo.pseudo })}
             </div>
-            <div style={{ fontSize: '.72rem', color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-              {editing ? editing.text : replyTo.preview}
-            </div>
+            <div className={chat.replyLine}>{editing ? editing.text : replyTo.preview}</div>
           </div>
-          <button onClick={() => { setReplyTo(null); setEditing(null); setInput(''); }}
-            style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', fontSize: '1rem', flexShrink: 0 }}>×</button>
+          <button type="button" className={chat.dismiss} onClick={() => { setReplyTo(null); setEditing(null); setInput(''); }}
+            aria-label={t('common.cancel')} title={t('common.cancel')}>
+            <X size={15} aria-hidden="true" />
+          </button>
         </div>
       )}
 
-      {/* Input */}
-      <div style={{ position: 'relative', padding: '10px 14px', borderTop: (replyTo || editing) ? 'none' : '1px solid var(--border)', background: 'var(--bg-card)', display: 'flex', gap: 8, alignItems: 'flex-end' }}>
+      {/* Composer: the tools sheet ("+"), the message, send */}
+      <div className={chat.composer}>
         {/* @mention autocomplete */}
         <AnimatePresence>
           {mentionMatches.length > 0 && (
-            <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 6 }}
-              style={{ position: 'absolute', bottom: 'calc(100% + 4px)', left: 14, right: 14, background: 'var(--bg-modal)', border: '1px solid var(--border-strong)', borderRadius: 12, boxShadow: 'var(--card-shadow)', overflow: 'hidden', zIndex: 20 }}>
+            <motion.div className={chat.mentions} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 6 }}>
               {mentionMatches.map(([uid, m]) => (
-                <button key={uid} onClick={() => pickMention(m)}
-                  style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', padding: '7px 12px', background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--text-primary)', textAlign: 'left' }}
-                  onMouseEnter={e => e.currentTarget.style.background = 'var(--bg-card-hover)'}
-                  onMouseLeave={e => e.currentTarget.style.background = 'transparent'}>
+                <button key={uid} type="button" className={chat.mentionRow} onClick={() => pickMention(m)}>
                   <Avatar name={m.pseudo} size={24} color={`hsl(${(uid.charCodeAt(0) * 47) % 360},60%,50%)`} photoURL={m.photoURL || null} />
-                  <span style={{ fontSize: '.8rem', fontWeight: 600 }}>{m.pseudo}</span>
+                  {m.pseudo}
                 </button>
               ))}
             </motion.div>
           )}
         </AnimatePresence>
 
-        <button onClick={() => setShowTools(tl => !tl)}
-          style={{ width: 36, height: 36, borderRadius: 10, border: `1px solid ${showTools ? 'var(--accent)' : 'var(--border)'}`,
-            background: showTools ? 'var(--accent-subtle)' : 'transparent', color: showTools ? 'var(--accent)' : 'var(--text-muted)', cursor: 'pointer', flexShrink: 0,
-            display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <Plus size={18} aria-hidden="true" style={{ transform: showTools ? 'rotate(45deg)' : 'none', transition: 'transform .2s' }} />
+        <ChatToolSheet open={showTools} onClose={() => setShowTools(false)} tools={tools}
+          session={sessionsOpen ? {
+            state: sessionState, joined: joinedLiveSession, title: liveSession?.title || '', detail: sessionDetail,
+          } : null}
+          onSession={onSessionAction} />
+
+        <button type="button" className={chat.toolsBtn} onClick={() => setShowTools(v => !v)}
+          aria-expanded={showTools} aria-label={t('groups.toolsTitle')} title={t('groups.toolsTitle')}>
+          <Plus size={20} aria-hidden="true" />
         </button>
-        <div style={{ flex: 1, position: 'relative' }}>
-          <textarea ref={inputRef} value={input}
+        <div className={chat.field}>
+          <textarea ref={inputRef} value={input} rows={1}
             onChange={e => onInputChange(e.target.value)}
             onKeyDown={e => {
               if (e.key === 'Escape') { setReplyTo(null); setEditing(null); setInput(''); setMention(null); return; }
               if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); editing ? saveEdit() : send(); }
             }}
-            placeholder={t('groups.messagePlaceholder')}
-            rows={1}
-            style={{ width: '100%', padding: '9px 12px', borderRadius: 12, border: '1px solid var(--border-strong)', background: 'var(--bg-input)', color: 'var(--text-primary)', fontSize: '.83rem', fontFamily: 'var(--font-family)', resize: 'none', lineHeight: 1.5, boxSizing: 'border-box', maxHeight: 100, overflowY: 'auto', scrollbarWidth: 'none' }} />
+            placeholder={t('groups.messagePlaceholder')} aria-label={t('groups.messagePlaceholder')} />
         </div>
-        <motion.button whileHover={{ scale: 1.05 }} whileTap={{ scale: .95 }} onClick={() => editing ? saveEdit() : send()}
-          disabled={!input.trim() || sending}
-          style={{ width: 36, height: 36, borderRadius: 10, border: 'none', flexShrink: 0,
-            background: input.trim() ? 'var(--accent)' : 'var(--bg-card)',
-            color: input.trim() ? 'var(--on-accent, #fff)' : 'var(--text-muted)', cursor: input.trim() ? 'pointer' : 'default',
-            display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          {editing ? <Check size={17} aria-hidden="true" /> : <SendHorizontal size={17} aria-hidden="true" />}
-        </motion.button>
+        <button type="button" className={chat.send} data-ready={input.trim() ? '' : undefined}
+          onClick={() => editing ? saveEdit() : send()} disabled={!input.trim() || sending}
+          aria-label={editing ? t('common.save') : t('groups.send')} title={editing ? t('common.save') : t('groups.send')}>
+          {editing ? <Check size={18} aria-hidden="true" /> : <SendHorizontal size={18} aria-hidden="true" />}
+        </button>
       </div>
 
       <AnimatePresence>
@@ -1679,7 +1562,11 @@ function GroupChat({ group, user, prefs, onClose, onLeave, onDelete, onOpenConv 
             }} />
         )}
         {showQuiz && <LiveQuiz user={user} groupId={group.id} pseudo={pseudo} onClose={() => setShowQuiz(false)} />}
-        {showGrove && <GroupGrove user={user} group={group} onClose={() => setShowGrove(false)} />}
+        {showGrove && (
+          <GroupGrove user={user} group={group} onClose={() => setShowGrove(false)}
+            onStartSession={sessionsOpen && sessionState === 'none'
+              ? () => { setShowGrove(false); setShowNewSession(true); } : undefined} />
+        )}
         {showDocPicker && <GroupDocPicker user={user} groupId={group.id} onPick={sendDocHere} onClose={() => setShowDocPicker(false)} />}
         {showGroupDocs && (
           <GroupDocsPanel user={user} group={group} onClose={() => setShowGroupDocs(false)}
@@ -1782,6 +1669,13 @@ function GroupChat({ group, user, prefs, onClose, onLeave, onDelete, onOpenConv 
   );
 }
 
+/** A conversation row is a button for the keyboard too: Enter or Space opens it. */
+function openOnKey(e, open) {
+  if (e.key !== 'Enter' && e.key !== ' ') return;
+  e.preventDefault();
+  open();
+}
+
 function FriendRow({ friend, user, online, preview, unread = 0, onOpen }) {
   const { t, formatDate } = useTranslation();
   const mutes = useMutes();
@@ -1794,12 +1688,12 @@ function FriendRow({ friend, user, online, preview, unread = 0, onOpen }) {
   return (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }}
       whileHover={{ background: 'var(--bg-card-hover)' }}
-      onClick={onOpen}
+      onClick={onOpen} role="button" tabIndex={0} onKeyDown={e => openOnKey(e, onOpen)}
       style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '11px 12px', borderRadius: 12, cursor: 'pointer', background: 'transparent', transition: 'background .12s' }}>
       <div style={{ position: 'relative', flexShrink: 0 }}>
         <Avatar name={friend.pseudo} size={48} color={fColor} online={online} photoURL={friend.photoURL || null} />
         {unread > 0 && (
-          <span style={{ position: 'absolute', top: -4, right: -4, width: 14, height: 14, borderRadius: '50%', background: '#E74C3C', border: '2px solid var(--bg-base)' }} />
+          <span style={{ position: 'absolute', top: -3, right: -3, width: 14, height: 14, borderRadius: '50%', background: 'var(--accent)', border: '2px solid var(--bg-base)' }} />
         )}
       </div>
       <div style={{ flex: 1, minWidth: 0 }}>
@@ -1824,7 +1718,13 @@ function FriendRow({ friend, user, online, preview, unread = 0, onOpen }) {
   );
 }
 
-function PrivateChat({ friend, user, onClose }) {
+/**
+ * A conversation between two friends. It has the group's tools (the "+"
+ * sheet): a shared focus session, a live quiz, polls, decks, documents, links
+ * and a bamboo grove for two. What is live sits in the conversation's own room
+ * (lib/duoRoom); what is shared is a message with the same fields as in a group.
+ */
+function PrivateChat({ friend, user, prefs, onClose }) {
   const { t, formatDate } = useTranslation();
   const [messages, setMessages] = useState([]);
   const [input, setInput]       = useState('');
@@ -1838,6 +1738,46 @@ function PrivateChat({ friend, user, onClose }) {
   const isAtBottom = useRef(true);
   const pseudo = user.displayName || user.email?.split('@')[0] || 'Anonyme';
   const convId = convIdFor(user.uid, friend.uid);
+  const roomId = duoRoomId(user.uid, friend.uid);
+  // The grove and the documents speak of a "group": this one has two members.
+  const duo = useMemo(() => ({
+    id: roomId, name: friend.pseudo, memberIds: [user.uid, friend.uid],
+    members: { [user.uid]: { pseudo }, [friend.uid]: { pseudo: friend.pseudo, photoURL: friend.photoURL || null } },
+  }), [roomId, user.uid, pseudo, friend.uid, friend.pseudo, friend.photoURL]);
+
+  // Tools an administrator can close from the console (lib/features.js).
+  const quizOpen = useFeature('quiz');
+  const sessionsOpen = useFeature('groupSessions');
+  const groveOpen = useFeature('groupGrove');
+  const documentsOpen = useFeature('documents');
+  const docsEnabled = isDocsAvailable() && documentsOpen;
+  const [showTools, setShowTools] = useState(false);
+  // The window open over the conversation: 'poll' | 'cards' | 'link' | 'doc' | 'quizSetup' | 'quiz' | 'grove' | null.
+  const [panel, setPanel] = useState(null);
+  const [openDocMsg, setOpenDocMsg] = useState(null);
+  const [quizLive, setQuizLive] = useState(null);
+  const [grovePct, setGrovePct] = useState(0);
+  // A shared deck awaiting a destination, with my subjects and cards for the picker.
+  const [importing, setImporting] = useState(null); // { cards, title, subjects, flashcards }
+
+  const room = useRoomSession({
+    roomId, roomName: friend.pseudo, user, pseudo,
+    onCreated: (session, cfg) => send({
+      type: 'focus',
+      text: cfg.title ? t('groups.duoInviteTitled', { pseudo, title: cfg.title }) : t('groups.duoInvite', { pseudo }),
+      sessionId: session.id, title: cfg.title || '',
+      workMin: cfg.workMin, breakMin: cfg.breakMin, rounds: cfg.rounds, duration: cfg.workMin * cfg.rounds,
+      participants: { [user.uid]: pseudo },
+    }),
+    onEnded: session => send({
+      type: 'sessionEnd', text: t('groups.sessionEndedNotice', { pseudo }), title: session?.title || '',
+    }),
+  });
+
+  useEffect(() => subscribeQuiz(roomId, q => setQuizLive(q && !isQuizStale(q) ? q : null)), [roomId]);
+  useEffect(() => subscribeGrove(roomId, entries =>
+    setGrovePct(entries ? groveState(entries, [user.uid, friend.uid], user.uid).pct : 0)), [roomId, user.uid, friend.uid]);
+
   const fColor = `hsl(${(friend.uid?.charCodeAt(0) * 47 || 0) % 360},60%,50%)`;
 
   // Listen to conversation messages.
@@ -1875,18 +1815,18 @@ function PrivateChat({ friend, user, onClose }) {
     typingRef.current = setTimeout(() => set(myRef, false), 2000);
   }
 
-  async function send() {
-    if (!input.trim() || sending) return;
+  /** Sends what is typed, or something shared (`extra`: its type and fields, as in a group). */
+  async function send(extra = null) {
+    if ((!input.trim() && !extra) || sending) return;
     setSending(true);
     const sentAt = new Date().toISOString();
-    const text = input.trim();
     try {
       const msgRef = await addDoc(collection(db, 'privateMessages', convId, 'messages'), {
-        uid: user.uid, pseudo, text, sentAt, reactions: {}
+        uid: user.uid, pseudo, text: input.trim(), sentAt, reactions: {}, ...extra,
       });
       notifyUser(user, { kind: 'dm', toUid: friend.uid, messageId: msgRef.id });
       set(dbRef(rtdb, `privateTyping/${convId}/${user.uid}`), false);
-      setInput('');
+      if (!extra) setInput('');
       setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: 'smooth' }), 50);
     } catch (e) { reportSaveError(e); }
     setSending(false);
@@ -1907,83 +1847,208 @@ function PrivateChat({ friend, user, onClose }) {
     catch (e) { reportSaveError(e); }
   }
 
+  /** One field of a message both of us may write (a vote, a place in a session). */
+  const mark = (msgId, field, value) =>
+    updateDoc(doc(db, 'privateMessages', convId, 'messages', msgId), { [`${field}.${user.uid}`]: value })
+      .catch(e => reportSaveError(e, `Private chat — ${field}`));
+
+  async function handleJoinFocus(msg) {
+    if (msg.sessionId && room.session?.id === msg.sessionId) await room.join();
+    await mark(msg.id, 'participants', pseudo);
+  }
+
+  function sendDeck(cards, title) {
+    const clean = (cards || [])
+      .map(c => ({ q: String(c.q || '').trim(), a: String(c.a || '').trim() }))
+      .filter(c => c.q && c.a)
+      .slice(0, MAX_DECK_CARDS);
+    return clean.length
+      ? send({ type: 'deck', text: t('groups.deckShared', { count: clean.length }), title: title || '', cards: clean, count: clean.length })
+      : undefined;
+  }
+
+  // The worker lets the two of us read the document, then it is announced.
+  async function sendDocHere(d) {
+    await shareDocToGroup(user, d.id, roomId, pseudo);
+    await send({ type: 'doc', text: d.name, doc: docMessageSummary(d) });
+  }
+
+  /** Opens the importer, with my subjects and the cards I already have. */
+  async function openImport(msg) {
+    const cards = (msg.type === 'deck' ? msg.cards || [] : [{ q: msg.question, a: msg.answer }]).filter(c => c?.q && c?.a);
+    try {
+      const mine = (await getDoc(doc(db, 'users', user.uid, 'data', 'main'))).data() || {};
+      setImporting({ cards, title: msg.title || '', subjects: mine.subjects || [], flashcards: mine.flashcards || {} });
+    } catch (e) { reportSaveError(e, 'Private chat — load my cards'); }
+  }
+  async function confirmImport(cards, subjId, chapIdx) {
+    try {
+      const { added, skipped, flashcards } = await importDeck(user.uid, cards, subjId, chapIdx);
+      if (flashcards) setImporting(i => i && { ...i, flashcards });
+      return { added, skipped };
+    } catch (e) {
+      reportSaveError(e, 'Private chat — import deck');
+      return { added: 0, skipped: 0 };
+    }
+  }
+
+  // An invitation to something that is over leads nowhere: it is not shown
+  // (nothing is deleted), as in a group.
+  const lastQuizId = messages.findLast(m => m.type === 'quiz')?.id;
+  const shownMessages = messages.filter(m => (
+    m.type === 'quiz' ? quizLive && m.id === lastQuizId
+      : m.type === 'focus' ? room.running && room.session?.id === m.sessionId
+      : true));
+
+  const tools = [
+    ...(quizOpen ? [{ id: 'quiz', Icon: Trophy, label: t('quiz.tool'), tone: 'var(--xp-color, var(--accent))',
+      desc: t(quizLive ? 'groups.toolQuizLive' : 'groups.toolQuizDesc'), onClick: () => setPanel(quizLive ? 'quiz' : 'quizSetup') }] : []),
+    { id: 'poll', Icon: ChartColumn, label: t('groups.poll'), tone: 'var(--accent)',
+      desc: t('groups.duoPollDesc'), onClick: () => setPanel('poll') },
+    { id: 'cards', Icon: Layers, label: t('groups.toolCards'), tone: 'var(--warning)',
+      desc: t('groups.toolCardsDesc'), onClick: () => setPanel('cards') },
+    ...(docsEnabled ? [{ id: 'doc', Icon: FolderOpen, label: t('groups.document'), tone: 'var(--accent)',
+      desc: t('groups.toolDocDesc'), onClick: () => setPanel('doc') }] : []),
+    { id: 'link', Icon: Link, label: t('groups.link'), tone: 'var(--text-secondary)',
+      desc: t('groups.toolLinkDesc'), onClick: () => setPanel('link') },
+    ...(groveOpen ? [{ id: 'grove', Icon: Trees, label: t('grove.tool'), tone: 'var(--success)',
+      desc: t('groups.toolGroveDesc', { pct: grovePct }), onClick: () => setPanel('grove') }] : []),
+  ];
+  const closePanel = () => setPanel(null);
+  const sessionLabel = t(room.state === 'none' ? 'groups.sessionStart' : room.joined ? 'groups.sessionFullscreen' : 'groups.sessionJoin');
+
   return (
     <div style={{ display: 'flex', gap: 12, height: '76vh' }} className="group-chat-row">
-    <motion.div className="group-chat-inner" initial={{ opacity: 0 }} animate={{ opacity: 1 }}
-      style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', height: '100%', background: 'var(--bg-modal)', border: '1px solid var(--border)', borderRadius: 18, overflow: 'hidden', boxShadow: 'var(--card-shadow)' }}>
+    <motion.div className={`group-chat-inner ${chat.shell}`} initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
 
       {/* Header */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '12px 16px', borderBottom: '1px solid var(--border)', background: 'var(--bg-card)' }}>
-        <button aria-label="Retour" onClick={onClose} style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', fontSize: '1.1rem', cursor: 'pointer', padding: '4px 6px', borderRadius: 8 }}>←</button>
-        <div onClick={() => setViewProfile(true)} style={{ cursor: 'pointer' }}>
-          <Avatar name={friend.pseudo} size={36} color={fColor} online={friendOnline} photoURL={friend.photoURL || null} />
+      <div className={chat.head}>
+        <button type="button" className={chat.back} onClick={onClose} aria-label={t('common.back')} title={t('common.back')}>
+          <ArrowLeft size={19} aria-hidden="true" />
+        </button>
+        <button type="button" className={chat.identity} onClick={() => setViewProfile(true)}>
+          <Avatar name={friend.pseudo} size={40} color={fColor} online={friendOnline} photoURL={friend.photoURL || null} />
+          <span className={chat.headText}>
+            <span className={chat.headName}>{friend.pseudo}</span>
+            <span className={chat.headSub}>
+              {friendTyping ? t('groups.typing', { count: 1 }) : <PresenceLabel online={friendOnline} />}
+            </span>
+          </span>
+        </button>
+        <div className={chat.actions}>
+          {sessionsOpen && (
+            <button type="button" className={chat.sessionBtn} data-state={room.state} onClick={room.act}
+              aria-label={sessionLabel} title={room.detail || sessionLabel}>
+              {room.state === 'none'
+                ? <Timer size={16} strokeWidth={2.4} aria-hidden="true" />
+                : <span className={chat.sessionDot} aria-hidden="true" />}
+              {room.state === 'none' || room.state === 'lobby'
+                ? <span className={chat.sessionLabel}>{t(room.state === 'none' ? 'groups.headSession' : 'groups.headLobby')}</span>
+                : <span className={chat.sessionTime}>{fmtLeft(room.phase.leftMs)}</span>}
+            </button>
+          )}
+          <MuteButton user={user} type="users" id={friend.uid} />
         </div>
-        <div onClick={() => setViewProfile(true)} style={{ flex: 1, minWidth: 0, cursor: 'pointer' }}>
-          <div style={{ fontSize: '.92rem', fontWeight: 700, color: 'var(--text-primary)' }}>{friend.pseudo}</div>
-          <div style={{ fontSize: '.62rem', color: friendOnline ? '#27AE60' : 'var(--text-muted)' }}>
-            <PresenceLabel online={friendOnline} />
-          </div>
-        </div>
-        <MuteButton user={user} type="users" id={friend.uid} />
       </div>
 
+      {quizLive && (
+        <button type="button" className={chat.band} onClick={() => setPanel('quiz')}>
+          <Trophy size={16} className={chat.bandIcon} aria-hidden="true" />
+          <span className={chat.bandText}>
+            <span className={chat.bandLabel}>{t('quiz.banner')}</span>
+            <span className={chat.bandLine}>{quizLive.title}</span>
+          </span>
+          <span className={chat.bandAction}>{t('quiz.open')}</span>
+        </button>
+      )}
+      <RoomSessionBar room={room} ringStyle={prefs?.ringStyle} />
+
       {/* Messages */}
-      <div onScroll={e => {
+      <div className={chat.stream} onScroll={e => {
         const el = e.currentTarget;
         isAtBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
-      }}
-        style={{ flex: 1, overflowY: 'auto', padding: '14px 16px', display: 'flex', flexDirection: 'column', gap: 1, scrollbarWidth: 'thin', scrollbarColor: 'var(--border) transparent' }}>
-        {messages.length === 0 ? (
-          <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 12, color: 'var(--text-muted)' }}>
-            <MessagesSquare size={40} strokeWidth={1.6} aria-hidden="true" />
-            <span style={{ fontSize: '.85rem' }}>{t('groups.startConvWith', { pseudo: friend.pseudo })}</span>
+      }}>
+        {shownMessages.length === 0 ? (
+          <div className={chat.empty}>
+            <span className={chat.emptyIcon}><MessagesSquare size={30} strokeWidth={1.8} aria-hidden="true" /></span>
+            {t('groups.startConvWith', { pseudo: friend.pseudo })}
           </div>
-        ) : messages.map((m, i) => {
+        ) : shownMessages.map((m, i) => {
           const isMe = m.uid === user.uid;
-          const prev = messages[i - 1];
-          const next = messages[i + 1];
-          const showAv = prev?.uid !== m.uid;
-          const showTm = next?.uid !== m.uid || !next;
+          const prev = shownMessages[i - 1];
+          const next = shownMessages[i + 1];
           const showDate = !prev || new Date(m.sentAt).toDateString() !== new Date(prev.sentAt).toDateString();
+          const showAv = prev?.uid !== m.uid || showDate;
+          const showTm = next?.uid !== m.uid || !next;
           return (
-            <div key={m.id}>
+            <Fragment key={m.id}>
               {showDate && (
-                <div style={{ textAlign: 'center', margin: '12px 0 8px', display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <div style={{ flex: 1, height: 1, background: 'var(--border)' }} />
-                  <span style={{ fontSize: '.62rem', color: 'var(--text-muted)', padding: '2px 10px', background: 'var(--bg-card)', borderRadius: 10 }}>
-                    {formatDate(m.sentAt, { weekday: 'long', day: 'numeric', month: 'long' })}
-                  </span>
-                  <div style={{ flex: 1, height: 1, background: 'var(--border)' }} />
-                </div>
+                <div className={chat.datePill}>{formatDate(m.sentAt, { weekday: 'long', day: 'numeric', month: 'long' })}</div>
               )}
-              <MessageBubble msg={m} isMe={isMe} showAvatar={showAv} showTime={showTm} onReact={handleReact} onDelete={handleDeleteMsg} />
-            </div>
+              <MessageBubble msg={m} isMe={isMe} showAvatar={showAv} showTime={showTm} onReact={handleReact} onDelete={handleDeleteMsg}
+                user={user} myUid={user.uid} onVote={(poll, index) => mark(poll.id, 'votes', index)}
+                onJoinFocus={handleJoinFocus} onSaveCard={openImport}
+                onOpenDoc={docsEnabled ? setOpenDocMsg : undefined} onOpenQuiz={() => setPanel('quiz')} />
+            </Fragment>
           );
         })}
         <TypingIndicator typingUsers={friendTyping ? [friend.pseudo] : []} />
         <div ref={bottomRef} />
       </div>
 
-      {/* Input */}
-      <div style={{ padding: '10px 14px', borderTop: '1px solid var(--border)', background: 'var(--bg-card)', display: 'flex', gap: 8, alignItems: 'flex-end' }}>
-        <div style={{ flex: 1, position: 'relative' }}>
-          <textarea ref={inputRef} value={input}
+      {/* Composer */}
+      <div className={chat.composer}>
+        <ChatToolSheet open={showTools} onClose={() => setShowTools(false)} tools={tools}
+          session={sessionsOpen ? {
+            state: room.state, joined: room.joined, title: room.session?.title || '', detail: room.detail,
+          } : null}
+          onSession={room.act} duoWith={friend.pseudo} />
+        <button type="button" className={chat.toolsBtn} onClick={() => setShowTools(v => !v)}
+          aria-expanded={showTools} aria-label={t('groups.toolsTitle')} title={t('groups.toolsTitle')}>
+          <Plus size={20} aria-hidden="true" />
+        </button>
+        <div className={chat.field}>
+          <textarea ref={inputRef} value={input} rows={1}
             onChange={e => { setInput(e.target.value); handleTyping(); }}
             onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }}
-            placeholder={t('groups.messagePlaceholder')}
-            rows={1}
-            style={{ width: '100%', padding: '9px 12px', borderRadius: 12, border: '1px solid var(--border-strong)', background: 'var(--bg-input)', color: 'var(--text-primary)', fontSize: '.83rem', fontFamily: 'var(--font-family)', resize: 'none', lineHeight: 1.5, boxSizing: 'border-box', maxHeight: 100, overflowY: 'auto', scrollbarWidth: 'none' }} />
+            placeholder={t('groups.messagePlaceholder')} aria-label={t('groups.messagePlaceholder')} />
         </div>
-        <motion.button whileHover={{ scale: 1.05 }} whileTap={{ scale: .95 }} onClick={send}
-          disabled={!input.trim() || sending}
-          style={{ width: 36, height: 36, borderRadius: 10, border: 'none', flexShrink: 0,
-            background: input.trim() ? 'linear-gradient(135deg,var(--accent),#6366f1)' : 'var(--bg-card)',
-            color: input.trim() ? '#fff' : 'var(--text-muted)', cursor: input.trim() ? 'pointer' : 'default',
-            display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <SendHorizontal size={17} aria-hidden="true" />
-        </motion.button>
+        <button type="button" className={chat.send} data-ready={input.trim() ? '' : undefined}
+          onClick={() => send()} disabled={!input.trim() || sending} aria-label={t('groups.send')} title={t('groups.send')}>
+          <SendHorizontal size={18} aria-hidden="true" />
+        </button>
       </div>
+
+      <AnimatePresence>
+        {panel === 'poll' && (
+          <PollModal onClose={closePanel}
+            onSend={(question, options) => send({ type: 'poll', text: '', question, options, votes: {} })} />
+        )}
+        {panel === 'cards' && <ShareDeckModal user={user} onSend={sendDeck} onClose={closePanel} />}
+        {panel === 'link' && <LinkShareModal onSend={(title, url) => send({ type: 'link', text: '', title, url })} onClose={closePanel} />}
+        {panel === 'doc' && <GroupDocPicker user={user} groupId={roomId} onPick={sendDocHere} onClose={closePanel} />}
+        {panel === 'quizSetup' && (
+          <QuizSetupModal user={user} groupId={roomId} pseudo={pseudo}
+            deckMessages={messages.filter(m => m.type === 'deck')} onClose={closePanel}
+            onCreated={({ title }) => { setPanel('quiz'); send({ type: 'quiz', text: title }); }} />
+        )}
+        {panel === 'quiz' && <LiveQuiz user={user} groupId={roomId} pseudo={pseudo} onClose={closePanel} />}
+        {panel === 'grove' && (
+          <GroupGrove user={user} group={duo} onClose={closePanel}
+            onStartSession={sessionsOpen && room.state === 'none' ? () => { closePanel(); room.ask(); } : undefined} />
+        )}
+        {importing && (
+          <ImportDeckModal cards={importing.cards} title={importing.title} subjects={importing.subjects}
+            flashcards={importing.flashcards} onConfirm={confirmImport} onClose={() => setImporting(null)} />
+        )}
+        {openDocMsg && (
+          <DocViewer user={user} index={0} onIndexChange={() => {}} onClose={() => setOpenDocMsg(null)}
+            docs={[{ ...openDocMsg.doc, sharedBy: openDocMsg.pseudo, mine: openDocMsg.uid === user.uid, createdAt: openDocMsg.sentAt }]} />
+        )}
+      </AnimatePresence>
     </motion.div>
+
+    <RoomSessionViews room={room} ringStyle={prefs?.ringStyle} duoWith={friend.pseudo} />
 
     <AnimatePresence>
       {viewProfile && (
@@ -2017,16 +2082,17 @@ function GroupRow({ group, user, onOpen, unread = 0, session = null }) {
   return (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }}
       whileHover={{ background: 'var(--bg-card-hover)' }}
-      onClick={() => onOpen(group)}
+      onClick={() => onOpen(group)} role="button" tabIndex={0} onKeyDown={e => openOnKey(e, () => onOpen(group))}
       style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '11px 12px', borderRadius: 12, cursor: 'pointer', background: 'transparent', transition: 'background .12s' }}>
 
       {/* Group emblem */}
-      <div style={{ width: 48, height: 48, borderRadius: 14, flexShrink: 0, position: 'relative',
-        background: 'linear-gradient(135deg,var(--accent),#9B59B6)',
+      <div style={{ width: 48, height: 48, borderRadius: 15, flexShrink: 0, position: 'relative',
+        background: 'linear-gradient(145deg, color-mix(in srgb, var(--accent) 24%, var(--bg-modal)), color-mix(in srgb, var(--accent) 10%, var(--bg-modal)))',
+        boxShadow: 'inset 0 0 0 1px color-mix(in srgb, var(--accent) 22%, transparent)',
         display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-        <GroupEmblem emoji={group.emoji} size={22} color="var(--on-accent, #fff)" />
+        <GroupEmblem emoji={group.emoji} size={22} color="var(--accent)" />
         {unread > 0 && (
-          <span style={{ position: 'absolute', top: -4, right: -4, minWidth: 18, height: 18, padding: '0 5px', borderRadius: 9, background: '#E74C3C', color: '#fff', fontSize: '.62rem', fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center', border: '2px solid var(--bg-base)' }}>
+          <span style={{ position: 'absolute', top: -5, right: -5, minWidth: 18, height: 18, padding: '0 5px', boxSizing: 'border-box', borderRadius: 9, background: 'var(--accent)', color: 'var(--bg-base)', fontSize: '.62rem', fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center', border: '2px solid var(--bg-base)' }}>
             {unread > 9 ? '9+' : unread}
           </span>
         )}
@@ -2036,7 +2102,7 @@ function GroupRow({ group, user, onOpen, unread = 0, session = null }) {
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
           <span style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
-            <span style={{ fontSize: '.9rem', fontWeight: 700, color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+            <span style={{ fontSize: '.9rem', fontWeight: unread > 0 ? 800 : 700, color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
               {group.name}
             </span>
             {mutes.groups.has(group.id) && <BellOff size={12} color="var(--text-muted)" aria-label={t('mute.muted')} style={{ flexShrink: 0 }} />}
@@ -2048,7 +2114,7 @@ function GroupRow({ group, user, onOpen, unread = 0, session = null }) {
                   animate={sessionPhase === 'lobby' ? { opacity: .5 } : { opacity: [1, .25, 1] }}
                   transition={sessionPhase === 'lobby' ? {} : { duration: 1.6, repeat: Infinity, ease: 'easeInOut' }}
                   style={{ width: 5, height: 5, borderRadius: '50%', flexShrink: 0,
-                    background: sessionPhase === 'break' ? '#27AE60' : 'var(--accent)' }} />
+                    background: sessionPhase === 'break' ? 'var(--success)' : 'var(--accent)' }} />
                 <span style={{ fontSize: '.58rem', fontWeight: 800, color: 'var(--accent)', whiteSpace: 'nowrap' }}>
                   {sessionPhase === 'lobby' ? t('groups.sessionLobbyBadge') : t('groups.sessionRunningBadge')}
                 </span>
@@ -2056,7 +2122,7 @@ function GroupRow({ group, user, onOpen, unread = 0, session = null }) {
             )}
           </span>
           {last?.sentAt && (
-            <span style={{ fontSize: '.62rem', color: 'var(--text-muted)', flexShrink: 0 }}>
+            <span style={{ fontSize: '.62rem', color: unread > 0 ? 'var(--accent)' : 'var(--text-muted)', fontWeight: unread > 0 ? 700 : 400, flexShrink: 0 }}>
               {formatTime(last.sentAt, t, formatDate)}
             </span>
           )}
@@ -2074,80 +2140,7 @@ function GroupRow({ group, user, onOpen, unread = 0, session = null }) {
   );
 }
 
-function CreateGroupModal({ user, photoURL, onCreated, onClose }) {
-  const { t } = useTranslation();
-  const [name, setName]   = useState('');
-  const [desc, setDesc]   = useState('');
-  // The emblem is stored as an emoji glyph in `groups/{id}.emoji` (data
-  // contract); GroupEmblem draws each of these glyphs as an icon.
-  const [emoji, setEmoji] = useState('👥');
-  const [loading, setLoading] = useState(false);
-  const emojis = ['👥', '📚', '🎯', '🔬', '💻', '🎨', '🏆', '⚡', '🌟', '🧠'];
-  const inp = { width: '100%', padding: '8px 10px', borderRadius: 8, border: '1px solid var(--border-strong)', background: 'var(--bg-input)', color: 'var(--text-primary)', fontSize: '.83rem', fontFamily: 'var(--font-family)' };
-
-  async function handleCreate() {
-    if (!name.trim()) return;
-    setLoading(true);
-    const code = generateCode();
-    const pseudo = user.displayName || user.email?.split('@')[0] || 'Anonyme';
-    const groupId = `${user.uid}_${Date.now()}`;
-    try {
-      await setDoc(doc(db, 'groups', groupId), {
-        id: groupId, name: name.trim(), desc: desc.trim(), emoji, code,
-        createdBy: user.uid, createdByPseudo: pseudo,
-        createdAt: new Date().toISOString(), typing: {},
-        members: { [user.uid]: { pseudo, joinedAt: new Date().toISOString(), photoURL: photoURL || null } },
-        memberIds: [user.uid]
-      });
-      onCreated(); onClose();
-    } catch (e) { reportSaveError(e); }
-    setLoading(false);
-  }
-
-  return (
-    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-      style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.75)', backdropFilter: 'blur(12px)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}
-      onClick={e => e.target === e.currentTarget && onClose()}>
-      <motion.div initial={{ scale: .92, y: 20 }} animate={{ scale: 1, y: 0 }}
-        style={{ background: 'var(--bg-modal)', border: '1px solid var(--border-strong)', borderRadius: 20, padding: '1.5rem', width: 400, maxWidth: '100%', boxSizing: 'border-box', display: 'flex', flexDirection: 'column', gap: 14 }}>
-        <h3 style={{ ...ICON_LABEL, gap: 8, color: 'var(--text-primary)', fontWeight: 800, fontSize: '1rem', margin: 0 }}>
-          <Sparkles size={18} color="var(--accent)" aria-hidden="true" /> {t('groups.createGroup')}
-        </h3>
-        <div>
-          <label style={{ fontSize: '.7rem', color: 'var(--text-muted)', display: 'block', marginBottom: 6 }}>{t('groups.icon')}</label>
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-            {emojis.map(e => (
-              <button key={e} onClick={() => setEmoji(e)} aria-pressed={emoji === e}
-                style={{ width: 36, height: 36, borderRadius: 9, border: `1px solid ${emoji === e ? 'var(--accent)' : 'var(--border)'}`, background: emoji === e ? 'var(--accent-subtle)' : 'transparent', cursor: 'pointer',
-                  color: emoji === e ? 'var(--accent)' : 'var(--text-secondary)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                <GroupEmblem emoji={e} size={18} />
-              </button>
-            ))}
-          </div>
-        </div>
-        <div>
-          <label style={{ fontSize: '.7rem', color: 'var(--text-muted)', display: 'block', marginBottom: 4 }}>{t('groups.name')} *</label>
-          <input value={name} onChange={e => setName(e.target.value)} placeholder={t('groups.namePlaceholder')} style={inp} autoFocus />
-        </div>
-        <div>
-          <label style={{ fontSize: '.7rem', color: 'var(--text-muted)', display: 'block', marginBottom: 4 }}>{t('groups.description')}</label>
-          <input value={desc} onChange={e => setDesc(e.target.value)} placeholder={t('groups.descPlaceholder')} style={inp} />
-        </div>
-        <div style={{ display: 'flex', gap: 8 }}>
-          <button onClick={onClose} style={{ flex: 1, padding: '10px', borderRadius: 10, border: '1px solid var(--border)', background: 'transparent', color: 'var(--text-muted)', cursor: 'pointer', fontSize: '.82rem' }}>{t('common.cancel')}</button>
-          <motion.button whileHover={{ scale: 1.02 }} whileTap={{ scale: .98 }} onClick={handleCreate} disabled={!name.trim() || loading}
-            style={{ flex: 2, padding: '10px', borderRadius: 10, border: 'none',
-              background: name.trim() ? 'linear-gradient(135deg,var(--accent),#6366f1)' : 'var(--bg-card)',
-              color: name.trim() ? '#fff' : 'var(--text-muted)', fontWeight: 700, cursor: name.trim() ? 'pointer' : 'default', fontSize: '.82rem' }}>
-            {loading ? t('groups.creating') : t('groups.create')}
-          </motion.button>
-        </div>
-      </motion.div>
-    </motion.div>
-  );
-}
-
-export default function PageGroups({ user, prefs, unreadByGroup = {}, onMarkRead, pendingConv = null, onConvOpened }) {
+export default function PageGroups({ user, prefs, unreadByGroup = {}, onMarkRead, pendingConv = null, onConvOpened, onNavigate }) {
   const { t } = useTranslation();
   const tour = useGuidedTour('groups');
   const [groups, setGroups]       = useState([]);
@@ -2159,8 +2152,14 @@ export default function PageGroups({ user, prefs, unreadByGroup = {}, onMarkRead
   const [openGroup, setOpenGroup] = useState(null);
   const [joinError, setJoinError] = useState('');
   const [confirmModal, setConfirmModal] = useState(null); // { title, message, confirmLabel, danger, onConfirm }
-  const [tab, setTab] = useState('all'); // 'all' | 'groups' | 'private'
+  const [tab, setTab] = useState('messages'); // 'messages' | 'ranking' — narrow screens only
+  // Messaging or the public shares; another page may ask for one (lib/pageIntent).
+  const [intent] = useState(() => peekPageIntent('groups'));
+  const [section, setSection] = useState(intent?.section === 'shares' ? 'shares' : 'messages');
+  useEffect(() => { if (intent) clearPageIntent('groups'); }, [intent]);
+  const wide = useMediaQuery(WIDE);
   const [search, setSearch] = useState('');
+  const [listFilter, setListFilter] = useState('all'); // 'all' | 'unread'
   const [friends, setFriends] = useState([]);
   const [friendsOnline, setFriendsOnline] = useState({});
   const [openPrivate, setOpenPrivate] = useState(null); // friend we're chatting with
@@ -2181,9 +2180,6 @@ export default function PageGroups({ user, prefs, unreadByGroup = {}, onMarkRead
     });
     return unsub;
   }, [user.uid]);
-
-  // Kept for compat: manual reload (now a no-op, real-time handles everything).
-  function loadGroups() {}
 
   // The administrators this account may already have a thread with. Their
   // pseudo comes from the public leaderboard document; a missing one falls back
@@ -2258,11 +2254,26 @@ export default function PageGroups({ user, prefs, unreadByGroup = {}, onMarkRead
     } catch (e) { reportSaveError(e); }
   }
 
+  // "Mark all as read": the groups through the app's own marker, the private
+  // conversations in ONE write of the same `lastReadPrivate.{convId}` fields.
+  async function markAllRead(list) {
+    const now = new Date().toISOString();
+    const privateFields = {};
+    list.forEach(it => {
+      if (it.kind === 'group') onMarkRead?.(it.data.id);
+      else privateFields[`lastReadPrivate.${convIdFor(user.uid, it.data.uid)}`] = now;
+    });
+    if (!Object.keys(privateFields).length) return;
+    try { await updateDoc(doc(db, 'users', user.uid, 'data', 'main'), privateFields); }
+    catch (e) { reportSaveError(e); }
+  }
+
   // Auto-open a private conversation requested from a profile.
   useEffect(() => {
     if (pendingConv) {
       setOpenPrivate(pendingConv);
-      setTab('private');
+      setSection('messages');
+      setTab('messages');
       if (onConvOpened) onConvOpened();
     }
   }, [pendingConv]);
@@ -2344,7 +2355,7 @@ export default function PageGroups({ user, prefs, unreadByGroup = {}, onMarkRead
         }
       `}</style>
       <div className="group-chat-wrapper" style={{ maxWidth: 720, margin: '0 auto', position: 'relative' }}>
-        <PrivateChat friend={openPrivate} user={user} onClose={() => setOpenPrivate(null)} />
+        <PrivateChat friend={openPrivate} user={user} prefs={prefs} onClose={() => setOpenPrivate(null)} />
       </div>
     </>
   );
@@ -2377,33 +2388,110 @@ export default function PageGroups({ user, prefs, unreadByGroup = {}, onMarkRead
     </>
   );
 
+  // ── The conversation list ──
+  // 1. Groups and private conversations, normalized into comparable items.
+  const groupItems = groups.map(g => ({
+    kind: 'group',
+    key: 'g_' + g.id,
+    ts: g.lastMessage?.sentAt || g.createdAt || '',
+    unread: unreadByGroup[g.id] || 0,
+    data: g,
+  }));
+  // An administrator only appears once there is something to read: no
+  // empty thread with the staff in everyone's list.
+  const partners = conversationPartners(
+    friends,
+    adminContacts.map(a => ({ ...a, pseudo: a.pseudo || t('groups.adminContact') })),
+  );
+  const privateItems = partners.map(f => {
+    const cid = convIdFor(user.uid, f.uid);
+    const prev = privatePreviews[cid];
+    const lastRead = lastReadPrivate[cid];
+    // Unread if: there's a last message, not from me, sent after my last read (or never read).
+    const isUnread = !!prev && prev.uid !== user.uid && (!lastRead || prev.sentAt > lastRead);
+    return {
+      kind: 'private',
+      key: 'p_' + f.uid,
+      ts: prev?.sentAt || '',
+      unread: isUnread ? 1 : 0,
+      data: f,
+      preview: prev,
+    };
+  }).filter(it => !it.data.isAdmin || it.ts);
+  // 2. One list, unread first, then by last-message date descending.
+  const allItems = [...groupItems, ...privateItems].sort((a, b) => {
+    if ((b.unread > 0) !== (a.unread > 0)) return (b.unread > 0) - (a.unread > 0);
+    return (b.ts || '').localeCompare(a.ts || '');
+  });
+  const unreadItems = allItems.filter(it => it.unread > 0);
+  // 3. What is shown: the unread switch, then the search (by name).
+  const q = search.trim().toLowerCase();
+  const shownItems = (listFilter === 'unread' ? unreadItems : allItems).filter(it => {
+    if (!q) return true;
+    const name = it.kind === 'group' ? (it.data.name || '') : (it.data.pseudo || '');
+    return name.toLowerCase().includes(q);
+  });
+  const openGroupFromList = g => { if (onMarkRead) onMarkRead(g.id); setOpenGroup(g); };
+  const openFriendFromList = f => { markPrivateRead(f.uid); setOpenPrivate(f); };
+
   return (
-    <div style={{ maxWidth: PAGE_MAX_W, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 20 }}>
+    <div style={{ maxWidth: wide ? 1360 : PAGE_MAX_W, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 20 }}>
 
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
         <h1 style={{ display: 'flex', alignItems: 'center', gap: 9, fontSize: '1.2rem', fontWeight: 800, color: 'var(--text-primary)', margin: 0 }}>
           <MessagesSquare size={21} color="var(--accent)" aria-hidden="true" /> {t('groups.title')}
         </h1>
+        {section === 'messages' && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           <TourButton onClick={tour.start} label={t('common.guidedTour')} />
-          {tab === 'groups' && (
-            <motion.button data-tour="tour-groups-create" whileHover={{ scale: 1.03 }} whileTap={{ scale: .97 }} onClick={() => setShowCreate(true)}
-              style={{ padding: '8px 18px', borderRadius: 10, border: 'none', background: 'linear-gradient(135deg,var(--accent),#6366f1)', color: '#fff', fontSize: '.82rem', fontWeight: 700, cursor: 'pointer', boxShadow: '0 4px 16px var(--accent-glow)' }}>
-              {t('groups.createGroupBtn')}
-            </motion.button>
-          )}
         </div>
+        )}
       </div>
+
+      {/* Messaging | public shares: two separate worlds */}
+      <div role="tablist" aria-label={t('groups.sectionsLabel')}
+        style={{ display: 'flex', alignSelf: 'flex-start', maxWidth: '100%', gap: 4, padding: 5, borderRadius: 16, background: 'var(--bg-card)' }}>
+        {[
+          { v: 'messages', l: t('groups.sectionMessages'), Icon: MessagesSquare },
+          { v: 'shares',   l: t('groups.sectionShares'),   Icon: Share2 },
+        ].map(s => {
+          const on = section === s.v;
+          return (
+            <button key={s.v} type="button" role="tab" aria-selected={on} onClick={() => setSection(s.v)}
+              style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', gap: 7, padding: '9px 18px', borderRadius: 12,
+                border: 'none', cursor: 'pointer', fontSize: '.84rem', fontWeight: 800, background: 'transparent',
+                color: on ? 'var(--text-primary)' : 'var(--text-muted)' }}>
+              {on && (
+                <motion.span layoutId="social-section-pill" transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+                  style={{ position: 'absolute', inset: 0, borderRadius: 12, background: 'var(--bg-modal)', boxShadow: 'var(--card-shadow)' }} />
+              )}
+              <s.Icon size={15} aria-hidden="true" style={{ position: 'relative', color: on ? 'var(--accent)' : 'currentColor' }} />
+              <span style={{ position: 'relative' }}>{s.l}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {section === 'shares' ? (
+        <SharesHub user={user} initial={intent?.shares} onNavigate={onNavigate} />
+      ) : (<>
 
       {/* Pending friend requests — only shown when there are some */}
       <FriendRequestsCard user={user} />
 
-      {/* Filter: all / groups / private */}
+      {/* Right now: live group sessions and friends online (hidden when none) */}
+      <SocialNow groups={groups} sessions={liveGroupSessions} friends={friends} online={friendsOnline}
+        onOpenGroup={openGroupFromList} onOpenFriend={openFriendFromList} />
+
+      {/* Focus sessions open to every student, no group needed */}
+      <OpenSessions user={user} prefs={prefs} />
+
+      {/* Narrow screens: messages or the leaderboard, one at a time */}
+      {!wide && (
       <div style={{ display: 'flex', gap: 4, background: 'var(--bg-card)', padding: 4, borderRadius: 12 }}>
         {[
-          { v: 'all',     l: t('groups.tabAll'),     Icon: MessagesSquare },
-          { v: 'groups',  l: t('groups.tabGroups'),  Icon: Users },
-          { v: 'private', l: t('groups.tabPrivate'), Icon: Mail },
+          { v: 'messages', l: t('groups.colMessages'), Icon: MessagesSquare },
+          { v: 'ranking',  l: t('groups.tabRanking'),  Icon: Trophy },
         ].map(tb => (
           <button key={tb.v} onClick={() => setTab(tb.v)} aria-pressed={tab === tb.v}
             style={{ flex: 1, padding: '8px', borderRadius: 8, border: 'none', cursor: 'pointer', fontSize: '.78rem', fontWeight: 500,
@@ -2415,139 +2503,139 @@ export default function PageGroups({ user, prefs, unreadByGroup = {}, onMarkRead
           </button>
         ))}
       </div>
+      )}
 
-      {/* Search bar */}
-      <div style={{ position: 'relative' }}>
-        <Search size={15} color="var(--text-muted)" aria-hidden="true"
-          style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none' }} />
-        <input value={search} onChange={e => setSearch(e.target.value)}
-          placeholder={t('groups.searchPlaceholder')}
-          style={{ width: '100%', padding: '9px 12px 9px 34px', borderRadius: 10, boxSizing: 'border-box', border: '1px solid var(--border-strong)', background: 'var(--bg-input)', color: 'var(--text-primary)', fontSize: '.83rem', fontFamily: 'var(--font-family)' }} />
-        {search && (
-          <button onClick={() => setSearch('')}
-            style={{ position: 'absolute', right: 8, top: '50%', transform: 'translateY(-50%)', background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', fontSize: '1rem' }}>
-            ×
-          </button>
-        )}
+      <div style={{ display: 'grid', alignItems: 'start', gap: wide ? 56 : 20,
+        gridTemplateColumns: wide ? 'minmax(0, 1.3fr) minmax(0, 1fr)' : 'minmax(0, 1fr)' }}>
+
+      {(wide || tab === 'messages') && (
+      <section aria-label={t('groups.colMessages')} style={{ display: 'flex', flexDirection: 'column', gap: 16, minWidth: 0 }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: wide ? 'space-between' : 'flex-end', gap: 10, flexWrap: 'wrap' }}>
+        {wide && <h2 style={COLUMN_TITLE}><MessagesSquare size={17} color="var(--accent)" aria-hidden="true" /> {t('groups.colMessages')}</h2>}
+        <motion.button type="button" data-tour="tour-groups-create" whileHover={{ scale: 1.03 }} whileTap={{ scale: .97 }} onClick={() => setShowCreate(true)}
+          style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 15px', borderRadius: 999, border: 'none', background: 'var(--accent)', color: 'var(--bg-base)', fontSize: '.8rem', fontWeight: 800, cursor: 'pointer', fontFamily: 'var(--font-family)', boxShadow: '0 6px 18px -8px var(--accent-glow)', ...(wide ? null : { flex: 1, justifyContent: 'center', minHeight: 40 }) }}>
+          <Plus size={15} strokeWidth={2.6} aria-hidden="true" /> {t('groups.createGroup')}
+        </motion.button>
       </div>
 
+      {/* Search, and joining a group by its code */}
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+        <div style={{ position: 'relative', flex: '2 1 220px', minWidth: 0 }}>
+          <Search size={15} color="var(--text-muted)" aria-hidden="true"
+            style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none' }} />
+          <input value={search} onChange={e => setSearch(e.target.value)}
+            placeholder={t('groups.searchPlaceholder')} aria-label={t('groups.searchPlaceholder')}
+            style={{ width: '100%', minHeight: 40, padding: '9px 36px 9px 34px', borderRadius: 12, boxSizing: 'border-box', border: '1px solid var(--border-strong)', background: 'var(--bg-input)', color: 'var(--text-primary)', fontSize: '.83rem', fontFamily: 'var(--font-family)' }} />
+          {search && (
+            <button type="button" onClick={() => setSearch('')} aria-label={t('groups.clearSearch')} title={t('groups.clearSearch')}
+              style={{ position: 'absolute', right: 6, top: '50%', transform: 'translateY(-50%)', display: 'grid', placeItems: 'center', width: 28, height: 28, borderRadius: 8, background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}>
+              <X size={15} strokeWidth={2.4} aria-hidden="true" />
+            </button>
+          )}
+        </div>
 
-      {/* Join by code (only in All or Groups) */}
-      {(tab === 'all' || tab === 'groups') && (
-        <div data-tour="tour-groups-join" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-          <div style={{ display: 'flex', gap: 8 }}>
-            <input value={joinCode} onChange={e => { setJoinCode(e.target.value.toUpperCase()); setJoinError(''); }}
-              onKeyDown={e => e.key === 'Enter' && handleJoin()}
-              placeholder={t('groups.joinPlaceholder')}
-              style={{ flex: 1, padding: '9px 12px', borderRadius: 10, border: `1px solid ${joinError ? 'rgba(231,76,60,.4)' : 'var(--border-strong)'}`, background: 'var(--bg-input)', color: 'var(--text-primary)', fontSize: '.83rem', letterSpacing: '.05em' }} />
-            <motion.button whileHover={{ scale: 1.03 }} whileTap={{ scale: .97 }} onClick={handleJoin} disabled={!joinCode.trim()}
-              style={{ padding: '9px 18px', borderRadius: 10, border: '1px solid var(--accent)', background: 'var(--accent-subtle)', color: 'var(--accent)', fontSize: '.82rem', fontWeight: 600, cursor: joinCode.trim() ? 'pointer' : 'default' }}>
+        <div data-tour="tour-groups-join" style={{ display: 'flex', flexDirection: 'column', gap: 6, flex: '1 1 220px', minWidth: 0 }}>
+          <div style={{ display: 'flex', gap: 6 }}>
+            <div style={{ position: 'relative', flex: 1, minWidth: 0 }}>
+              <KeyRound size={14} color="var(--text-muted)" aria-hidden="true"
+                style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none' }} />
+              <input value={joinCode} onChange={e => { setJoinCode(e.target.value.toUpperCase()); setJoinError(''); }}
+                onKeyDown={e => e.key === 'Enter' && handleJoin()}
+                placeholder={t('groups.joinPlaceholder')} aria-label={t('groups.joinPlaceholder')} aria-invalid={joinError ? true : undefined}
+                style={{ width: '100%', minHeight: 40, boxSizing: 'border-box', padding: '9px 12px 9px 32px', borderRadius: 12, border: `1px solid ${joinError ? 'color-mix(in srgb, var(--danger) 55%, transparent)' : 'var(--border-strong)'}`, background: 'var(--bg-input)', color: 'var(--text-primary)', fontSize: '.83rem', letterSpacing: '.05em', fontFamily: 'var(--font-family)' }} />
+            </div>
+            <motion.button type="button" whileHover={{ scale: 1.03 }} whileTap={{ scale: .97 }} onClick={handleJoin} disabled={!joinCode.trim()}
+              style={{ padding: '9px 16px', borderRadius: 12, border: 'none', background: 'var(--accent-subtle)', color: 'var(--accent)', fontSize: '.82rem', fontWeight: 800, cursor: joinCode.trim() ? 'pointer' : 'default', opacity: joinCode.trim() ? 1 : .6 }}>
               {t('groups.join')}
             </motion.button>
           </div>
-          {joinError && <span style={{ fontSize: '.72rem', color: '#E74C3C' }}>{joinError}</span>}
+          {joinError && <span role="alert" style={{ fontSize: '.72rem', color: 'var(--danger)' }}>{joinError}</span>}
+        </div>
+      </div>
+
+      {/* All or unread only, and "mark all as read" */}
+      {!loading && allItems.length > 0 && (
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+          <div role="group" aria-label={t('groups.colMessages')} style={{ display: 'inline-flex', gap: 4, padding: 3, borderRadius: 99, background: 'var(--bg-card)' }}>
+            {[
+              { v: 'all', l: t('groups.listAll'), n: null },
+              { v: 'unread', l: t('groups.listUnread'), n: unreadItems.length },
+            ].map(f => {
+              const on = listFilter === f.v;
+              return (
+                <button key={f.v} type="button" aria-pressed={on} onClick={() => setListFilter(f.v)}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minHeight: 32, padding: '5px 14px', borderRadius: 99, border: 'none', cursor: 'pointer',
+                    background: on ? 'var(--bg-modal)' : 'transparent', boxShadow: on ? 'var(--card-shadow)' : 'none',
+                    color: on ? 'var(--text-primary)' : 'var(--text-muted)', fontSize: '.76rem', fontWeight: 800, fontFamily: 'var(--font-family)' }}>
+                  {f.l}
+                  {f.n > 0 && (
+                    <span style={{ minWidth: 18, height: 18, padding: '0 5px', boxSizing: 'border-box', borderRadius: 9, display: 'grid', placeItems: 'center',
+                      background: 'var(--accent)', color: 'var(--bg-base)', fontSize: '.62rem', fontWeight: 900 }}>{f.n > 99 ? '99+' : f.n}</span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+          {unreadItems.length > 0 && (
+            <button type="button" onClick={() => markAllRead(unreadItems)}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minHeight: 32, padding: '5px 12px', borderRadius: 99, border: 'none', cursor: 'pointer',
+                background: 'transparent', color: 'var(--text-secondary)', fontSize: '.74rem', fontWeight: 700, fontFamily: 'var(--font-family)' }}>
+              <CheckCheck size={15} strokeWidth={2.2} aria-hidden="true" /> {t('groups.markAllRead')}
+            </button>
+          )}
         </div>
       )}
 
       {/* Unified list sorted by activity */}
       <div data-tour="tour-groups-list">
-      {(() => {
-        // 1. Normalize groups and private conversations into comparable items.
-        const groupItems = groups.map(g => ({
-          kind: 'group',
-          key: 'g_' + g.id,
-          ts: g.lastMessage?.sentAt || g.createdAt || '',
-          unread: unreadByGroup[g.id] || 0,
-          data: g,
-        }));
-        // An administrator only appears once there is something to read: no
-        // empty thread with the staff in everyone's list.
-        const partners = conversationPartners(
-          friends,
-          adminContacts.map(a => ({ ...a, pseudo: a.pseudo || t('groups.adminContact') })),
-        );
-        const privateItems = partners.map(f => {
-          const cid = convIdFor(user.uid, f.uid);
-          const prev = privatePreviews[cid];
-          const lastRead = lastReadPrivate[cid];
-          // Unread if: there's a last message, not from me, sent after my last read (or never read).
-          const isUnread = !!prev && prev.uid !== user.uid && (!lastRead || prev.sentAt > lastRead);
-          return {
-            kind: 'private',
-            key: 'p_' + f.uid,
-            ts: prev?.sentAt || '',
-            unread: isUnread ? 1 : 0,
-            data: f,
-            preview: prev,
-          };
-        }).filter(it => !it.data.isAdmin || it.ts);
-
-        // 2. Filter by tab.
-        let items;
-        if (tab === 'all') items = [...groupItems, ...privateItems];
-        else if (tab === 'groups') items = groupItems;
-        else items = privateItems;
-
-        // 2b. Filter by search (by name).
-        const q = search.trim().toLowerCase();
-        if (q) {
-          items = items.filter(it => {
-            const name = it.kind === 'group' ? (it.data.name || '') : (it.data.pseudo || '');
-            return name.toLowerCase().includes(q);
-          });
-        }
-
-        // 3. Sort: unread first, then by last-message date descending.
-        items.sort((a, b) => {
-          if ((b.unread > 0) !== (a.unread > 0)) return (b.unread > 0) - (a.unread > 0);
-          return (b.ts || '').localeCompare(a.ts || '');
-        });
-
-        // 4. Loading / empty state.
-        if (loading) {
-          return <div style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>{t('common.loading')}</div>;
-        }
-        if (items.length === 0) {
-          return (
-            <div style={{ textAlign: 'center', padding: '3rem', color: 'var(--text-muted)', background: 'var(--bg-card)', border: '1px dashed var(--border)', borderRadius: 14 }}>
-              {(() => {
-                const EmptyIcon = q ? Search : tab === 'private' ? Mail : MessagesSquare;
-                return <EmptyIcon size={38} strokeWidth={1.6} aria-hidden="true" style={{ marginBottom: 10 }} />;
-              })()}
-              <div style={{ fontSize: '.88rem' }}>
-                {q
-                  ? t('groups.noMatch', { search: search.trim() })
-                  : tab === 'private'
-                  ? t('groups.emptyPrivate')
-                  : t('groups.emptyAll')}
-              </div>
-            </div>
-          );
-        }
-
-        // 5. Render the list.
-        return (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 2, background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 14, padding: 6 }}>
-            {items.map(item => item.kind === 'group' ? (
-              <GroupRow key={item.key} group={item.data} user={user} session={liveGroupSessions[item.data.id]}
-                unread={item.unread}
-                onOpen={(g) => { if (onMarkRead) onMarkRead(g.id); setOpenGroup(g); }} />
-            ) : (
-              <FriendRow key={item.key} friend={item.data} user={user}
-                online={!!friendsOnline[item.data.uid]}
-                preview={item.preview}
-                unread={item.unread}
-                onOpen={() => { markPrivateRead(item.data.uid); setOpenPrivate(item.data); }} />
-            ))}
+      {loading ? (
+        <div style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>{t('common.loading')}</div>
+      ) : shownItems.length === 0 ? (
+        <div style={{ textAlign: 'center', padding: '2.5rem 1rem', color: 'var(--text-muted)' }}>
+          {q ? <Search size={38} strokeWidth={1.6} aria-hidden="true" style={{ marginBottom: 10 }} />
+            : listFilter === 'unread' ? <CheckCheck size={38} strokeWidth={1.6} aria-hidden="true" style={{ marginBottom: 10 }} />
+            : <MessagesSquare size={38} strokeWidth={1.6} aria-hidden="true" style={{ marginBottom: 10 }} />}
+          <div style={{ fontSize: '.88rem' }}>
+            {q ? t('groups.noMatch', { search: search.trim() })
+              : listFilter === 'unread' ? t('groups.noUnread')
+              : t('groups.emptyAll')}
           </div>
-        );
-      })()}
-
-      <AnimatePresence>
-        {showCreate && <CreateGroupModal user={user} photoURL={myPhoto} onCreated={loadGroups} onClose={() => setShowCreate(false)} />}
-      </AnimatePresence>
+        </div>
+      ) : (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 2, margin: '0 -12px' }}>
+          {shownItems.map(item => item.kind === 'group' ? (
+            <GroupRow key={item.key} group={item.data} user={user} session={liveGroupSessions[item.data.id]}
+              unread={item.unread} onOpen={openGroupFromList} />
+          ) : (
+            <FriendRow key={item.key} friend={item.data} user={user}
+              online={!!friendsOnline[item.data.uid]}
+              preview={item.preview}
+              unread={item.unread}
+              onOpen={() => openFriendFromList(item.data)} />
+          ))}
+        </div>
+      )}
 
       </div>
+      </section>
+      )}
+
+      {/* The leaderboard: beside the messages, or on its own switch */}
+      {(wide || tab === 'ranking') && (
+        <section aria-label={t('groups.tabRanking')} style={{ minWidth: 0 }}>
+          {wide && <h2 style={{ ...COLUMN_TITLE, marginBottom: 16 }}><Trophy size={17} color="var(--accent)" aria-hidden="true" /> {t('groups.tabRanking')}</h2>}
+          <RankingPanel user={user} onOpenConv={setOpenPrivate} />
+        </section>
+      )}
+      </div>
+      </>)}
+
+      <AnimatePresence>
+        {showCreate && (
+          <CreateGroupModal user={user} photoURL={myPhoto} friends={friends}
+            onOpen={g => { setShowCreate(false); setOpenGroup(g); }} onClose={() => setShowCreate(false)} />
+        )}
+      </AnimatePresence>
 
       <AnimatePresence>
         {confirmModal && (

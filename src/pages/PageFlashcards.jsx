@@ -5,7 +5,10 @@
  *   flashcards = { "<subjectId>_<chapterIndex>": [{ q, a, ok }] }
  *   - ok: true (mastered) | false (to review) | null (new)
  *
- * Public decks live in the top-level `public_decks` collection.
+ * Public decks live in the top-level `public_decks` collection. Decks are
+ * published from here (PublishModal); browsing and importing the community's
+ * decks moved to Social → "Partages" (components/CommunityDecks), reached
+ * from the link under the title.
  *
  * Each chapter has two review types: the flashcards (swipe quiz) and the
  * multiple-choice questions ("QCM", lib/mcq.js), whose wrong answers are
@@ -23,12 +26,19 @@
  * `shareCode` field would be the proper long-term fix. Behavior is unchanged
  * here (we just reuse the already-loaded list instead of refetching).
  *
- * Props: { user }
+ * ONE SUBJECT (`subjectId`, the subject page of the Cours tab): the decks of
+ * that subject only — no page title, no subject row. Everything else (quiz,
+ * QCM, adding / generating cards, publishing) works as on the full page.
+ * Mount it with a `key` per subject: the subject is read once.
+ * `initialChapter` opens straight on that chapter's deck (the chapter book of
+ * the Cours tab, "Review the cards").
+ *
+ * Props: { user, onNavigate(tab), subjectId?, initialChapter? }
  */
 
 import { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { doc, onSnapshot, updateDoc, setDoc, deleteField, collection, addDoc, getDocs, query, orderBy, limit, increment, arrayUnion, arrayRemove, deleteDoc } from '../firebase/firestore';
+import { doc, onSnapshot, updateDoc, setDoc, deleteField, collection, addDoc } from '../firebase/firestore';
 import { db } from '../firebase/config';
 import FlashcardStack from '../components/FlashcardStack';
 import FlashcardMasonry from '../components/FlashcardMasonry';
@@ -40,8 +50,8 @@ import { useFeature } from '../lib/appConfig';
 import { GuidedTour, useGuidedTour, TourButton } from '../components/GuidedTour';
 import { reportSaveError, notify } from '../lib/notify';
 import {
-  Sparkles, X, Pencil, Layers, Download, Send, Copy, Check, Search, Heart, Eye, Trash2, Repeat,
-  BookOpen, Globe, Link2, Lock, Plus,
+  Sparkles, X, Pencil, Layers, Download, Send, Copy, Check, Repeat,
+  Globe, Link2, Lock, Plus, ArrowRight,
 } from 'lucide-react';
 import { EmptyState } from '../components/ui';
 
@@ -52,6 +62,7 @@ import {
   AI_MIN_TEXT_CHARS, AI_MAX_TEXT_CHARS, AI_CARD_COUNTS,
 } from '../lib/aiFlashcards';
 import { PAGE_MAX_W } from '../components/ui/scale';
+import { setPageIntent } from '../lib/pageIntent';
 
 /** Worker error code → i18n key shown under the AI generator. */
 const AI_ERROR_KEYS = {
@@ -350,238 +361,32 @@ function PublishModal({ deck, author, user, onClose }) {
   );
 }
 
-// ── Import destination picker ────────────────────────────────────────────────
-function ImportDestModal({ deck, subjects, onConfirm, onClose }) {
-  const { t } = useTranslation();
-  const [subjId, setSubjId] = useState(subjects[0] ? String(subjects[0].id) : '');
-  const [chapIdx, setChapIdx] = useState(0);
-  const subj = subjects.find(s => String(s.id) === subjId);
-  const chaps = subj?.chapters?.length ? subj.chapters : Array.from({ length: subj?.chaps || 0 }, (_, i) => ({ name: t('flashcards.chapterFull', { count: i + 1 }) }));
-  const inp = { width: '100%', padding: '9px 11px', borderRadius: 9, border: '1px solid var(--border-strong)', background: 'var(--bg-input)', color: 'var(--text-primary)', fontSize: '.83rem', boxSizing: 'border-box' };
-
-  return (
-    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-      style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.8)', backdropFilter: 'blur(14px)', zIndex: 1001, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}
-      onClick={e => e.target === e.currentTarget && onClose()}>
-      <motion.div initial={{ scale: .92, y: 20 }} animate={{ scale: 1, y: 0 }}
-        style={{ background: 'var(--bg-modal)', border: '1px solid var(--border-strong)', borderRadius: 20, padding: '1.6rem', width: 380, maxWidth: '100%', display: 'flex', flexDirection: 'column', gap: 12 }}>
-        <h3 style={{ ...WITH_ICON, gap: 8, justifyContent: 'flex-start', color: 'var(--text-primary)', fontWeight: 800, margin: 0 }}>
-          <Download size={16} strokeWidth={2.2} color="var(--accent)" style={{ flexShrink: 0 }} /> {t('flashcards.importBtn')} · {deck.title}
-        </h3>
-        <p style={{ fontSize: '.72rem', color: 'var(--text-muted)', margin: 0 }}>{t('flashcards.importDestHint')}</p>
-        {subjects.length === 0 ? (
-          <div style={{ fontSize: '.8rem', color: 'var(--text-muted)' }}>{t('flashcards.noSubjectsDeck')}</div>
-        ) : (
-          <>
-            <div>
-              <label style={{ fontSize: '.68rem', color: 'var(--text-muted)', display: 'block', marginBottom: 3 }}>{t('common.subject')}</label>
-              <select value={subjId} onChange={e => { setSubjId(e.target.value); setChapIdx(0); }} style={inp}>
-                {subjects.map(s => <option key={s.id} value={String(s.id)}>{s.name}</option>)}
-              </select>
-            </div>
-            <div>
-              <label style={{ fontSize: '.68rem', color: 'var(--text-muted)', display: 'block', marginBottom: 3 }}>{t('common.chapter')}</label>
-              <select value={chapIdx} onChange={e => setChapIdx(parseInt(e.target.value, 10))} style={inp}>
-                {chaps.map((c, i) => <option key={i} value={i}>{c.name || t('flashcards.chapterFull', { count: i + 1 })}</option>)}
-              </select>
-            </div>
-            <motion.button whileHover={{ scale: 1.02 }} whileTap={{ scale: .98 }}
-              onClick={() => onConfirm(deck, parseInt(subjId, 10), chapIdx)}
-              style={{ padding: '11px', borderRadius: 11, border: 'none', background: '#27AE60', color: '#fff', fontWeight: 700, cursor: 'pointer' }}>
-              {t('flashcards.importBtn')} ({deck.cards?.length || 0})
-            </motion.button>
-          </>
-        )}
-      </motion.div>
-    </motion.div>
-  );
-}
-
-// ── Community hub (inline tab) ───────────────────────────────────────────────
-// Browse shared decks: search, subject filter, sort by recent/popular, card
-// preview, like, and import (into a chosen chapter). Reads the newest decks
-// server-side (orderBy createdAt, single-field auto-index) then filters/sorts
-// in memory.
-function HubView({ onImport, likedDecks, onToggleLike, myUid }) {
-  const { t } = useTranslation();
-  const [decks, setDecks] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [code, setCode] = useState('');
-  const [search, setSearch] = useState('');
-  const [subjFilter, setSubjFilter] = useState('');
-  const [sort, setSort] = useState('recent'); // 'recent' | 'popular'
-  const [preview, setPreview] = useState(null); // deck id whose cards are shown
-  const [confirmDel, setConfirmDel] = useState(null); // deck id awaiting delete confirmation
-  const likedSet = new Set(likedDecks || []);
-
-  // Popularity = imports + likes combined (both signal a useful deck).
-  const popularity = d => (d.importCount || 0) + (d.likes || 0);
-
-  // Unpublish one of your own decks (allowed for the author by the rules).
-  function del(deck) {
-    setDecks(prev => prev.filter(d => d.id !== deck.id));
-    setConfirmDel(null);
-    deleteDoc(doc(db, 'public_decks', deck.id)).catch(e => reportSaveError(e, 'Flashcards — unpublish'));
-  }
-
-  useEffect(() => {
-    getDocs(query(collection(db, 'public_decks'), orderBy('createdAt', 'desc'), limit(80)))
-      .then(snap => { setDecks(snap.docs.map(d => ({ id: d.id, ...d.data() }))); setLoading(false); })
-      .catch(e => { reportSaveError(e, 'Flashcards — community load'); setLoading(false); });
-  }, []);
-
-  function importByCode() {
-    if (!code.trim()) return;
-    const found = decks.find(d => d.id.slice(0, 8).toUpperCase() === code.trim().toUpperCase());
-    if (found) onImport(found);
-  }
-
-  // Optimistic like: reflect the new count locally + delegate the writes.
-  function like(deck) {
-    const willLike = !likedSet.has(deck.id);
-    setDecks(prev => prev.map(d => d.id === deck.id ? { ...d, likes: Math.max(0, (d.likes || 0) + (willLike ? 1 : -1)) } : d));
-    onToggleLike(deck);
-  }
-
-  const subjectTags = [...new Set(decks.filter(d => d.public !== false && d.subject).map(d => d.subject))];
-  const q = search.trim().toLowerCase();
-  let list = decks.filter(d => d.public !== false);
-  if (subjFilter) list = list.filter(d => d.subject === subjFilter);
-  if (q) list = list.filter(d => `${d.title} ${d.author} ${d.subject} ${d.description || ''}`.toLowerCase().includes(q));
-  list = [...list].sort((a, b) => sort === 'popular' ? popularity(b) - popularity(a) : (b.createdAt || 0) - (a.createdAt || 0));
-
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-      {/* Search + code import */}
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-        <div style={{ flex: 2, minWidth: 140, position: 'relative', display: 'flex' }}>
-          <Search size={14} strokeWidth={2.2} color="var(--text-muted)" aria-hidden="true"
-            style={{ position: 'absolute', left: 11, top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none' }} />
-          <input value={search} onChange={e => setSearch(e.target.value)} placeholder={t('common.search')} aria-label={t('common.search')}
-            style={{ flex: 1, minWidth: 0, padding: '9px 12px 9px 32px', borderRadius: 10, border: '1px solid var(--border-strong)', background: 'var(--bg-input)', color: 'var(--text-primary)', fontSize: '.83rem' }} />
-        </div>
-        <input value={code} onChange={e => setCode(e.target.value)} onKeyDown={e => e.key === 'Enter' && importByCode()} placeholder={t('flashcards.codePlaceholder')}
-          style={{ flex: 1, minWidth: 120, padding: '9px 12px', borderRadius: 10, border: '1px solid var(--border-strong)', background: 'var(--bg-input)', color: 'var(--text-primary)', fontSize: '.83rem' }} />
-        <button onClick={importByCode} style={{ padding: '9px 16px', borderRadius: 10, border: 'none', background: '#4A90D9', color: '#fff', fontWeight: 700, cursor: 'pointer', fontSize: '.83rem' }}>{t('flashcards.importBtn')}</button>
-      </div>
-
-      {/* Sort + subject filters */}
-      <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-        {[{ v: 'recent', l: t('flashcards.sortRecent') }, { v: 'popular', l: t('flashcards.sortPopular') }].map(o => (
-          <button key={o.v} onClick={() => setSort(o.v)}
-            style={{ padding: '5px 12px', borderRadius: 20, cursor: 'pointer', fontSize: '.72rem', fontWeight: 600,
-              border: `1px solid ${sort === o.v ? 'var(--accent)' : 'var(--border)'}`, background: sort === o.v ? 'var(--accent-subtle)' : 'transparent', color: sort === o.v ? 'var(--accent)' : 'var(--text-muted)' }}>{o.l}</button>
-        ))}
-        {subjectTags.length > 0 && <div style={{ width: 1, height: 18, background: 'var(--border)', margin: '0 2px' }} />}
-        {subjectTags.slice(0, 8).map(sTag => (
-          <button key={sTag} onClick={() => setSubjFilter(subjFilter === sTag ? '' : sTag)}
-            style={{ padding: '5px 12px', borderRadius: 20, cursor: 'pointer', fontSize: '.72rem', fontWeight: 600,
-              border: `1px solid ${subjFilter === sTag ? 'var(--accent)' : 'var(--border)'}`, background: subjFilter === sTag ? 'var(--accent-subtle)' : 'transparent', color: subjFilter === sTag ? 'var(--accent)' : 'var(--text-muted)' }}>{sTag}</button>
-        ))}
-      </div>
-
-      {/* Decks */}
-      {loading ? (
-        <div style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>{t('common.loading')}</div>
-      ) : list.length === 0 ? (
-        <div style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)', fontSize: '.85rem', background: 'var(--bg-card)', border: '1px dashed var(--border)', borderRadius: 14 }}>{t('flashcards.noDecks')}</div>
-      ) : (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(240px,1fr))', gap: 10 }}>
-          {list.map(deck => {
-            const col = deck.subjectColor || '#4A90D9';
-            const liked = likedSet.has(deck.id);
-            return (
-              <div key={deck.id} style={{ padding: '14px', borderRadius: 14, background: 'var(--bg-card)', border: `1px solid ${col}30`, display: 'flex', flexDirection: 'column', gap: 8 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  {deck.subject && <span style={{ fontSize: '.6rem', fontWeight: 700, padding: '2px 8px', borderRadius: 20, background: `${col}22`, color: col, whiteSpace: 'nowrap' }}>{deck.subject}</span>}
-                  {(deck.importCount > 0) && <span style={{ fontSize: '.62rem', color: 'var(--text-muted)', marginLeft: 'auto' }}>↓ {t('flashcards.importedTimes', { count: deck.importCount })}</span>}
-                </div>
-                <div style={{ fontSize: '.88rem', fontWeight: 700, color: 'var(--text-primary)' }}>{deck.title || t('flashcards.untitledDeck')}</div>
-                {deck.description && <div style={{ fontSize: '.7rem', color: 'var(--text-secondary)', lineHeight: 1.4 }}>{deck.description}</div>}
-                <div style={{ fontSize: '.66rem', color: 'var(--text-muted)' }}>{t('flashcards.by')} {deck.author} · {t('flashcards.deckCount', { count: deck.cardCount ?? deck.cards?.length ?? 0 })}</div>
-
-                {preview === deck.id && deck.cards?.length > 0 && (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 220, overflowY: 'auto',
-                    background: 'var(--bg-card-hover)', borderRadius: 8, padding: '8px' }}>
-                    {deck.cards.map((c, ci) => (
-                      <div key={ci} style={{ fontSize: '.68rem', color: 'var(--text-secondary)', paddingBottom: 5, borderBottom: ci < deck.cards.length - 1 ? '1px solid var(--border)' : 'none' }}>
-                        <div style={{ fontWeight: 700, color: 'var(--text-primary)' }}>{ci + 1}. {c.q}</div>
-                        <div>{c.a}</div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                {confirmDel === deck.id ? (
-                  <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 2 }}>
-                    <span style={{ fontSize: '.72rem', color: '#E74C3C', flex: 1 }}>{t('flashcards.unpublishConfirm')}</span>
-                    <button onClick={() => setConfirmDel(null)}
-                      style={{ padding: '6px 12px', borderRadius: 9, border: '1px solid var(--border)', background: 'transparent', color: 'var(--text-muted)', fontSize: '.72rem', cursor: 'pointer' }}>{t('common.cancel')}</button>
-                    <button onClick={() => del(deck)}
-                      style={{ padding: '6px 12px', borderRadius: 9, border: 'none', background: 'rgba(231,76,60,.8)', color: '#fff', fontSize: '.72rem', fontWeight: 700, cursor: 'pointer' }}>{t('common.delete')}</button>
-                  </div>
-                ) : (
-                  <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 2 }}>
-                    <button onClick={() => like(deck)}
-                      style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '6px 10px', borderRadius: 9, cursor: 'pointer', fontSize: '.72rem', fontWeight: 700,
-                        border: `1px solid ${liked ? '#E74C3C' : 'var(--border)'}`, background: liked ? 'rgba(231,76,60,.12)' : 'transparent', color: liked ? '#E74C3C' : 'var(--text-muted)' }}>
-                      <Heart size={13} strokeWidth={2.2} fill={liked ? 'currentColor' : 'none'} /> {deck.likes || 0}
-                    </button>
-                    {deck.cards?.length > 0 && (
-                      <button onClick={() => setPreview(preview === deck.id ? null : deck.id)}
-                        style={{ ...WITH_ICON, gap: 5, padding: '6px 10px', borderRadius: 9, cursor: 'pointer', fontSize: '.72rem', border: '1px solid var(--border)', background: 'transparent', color: 'var(--text-muted)' }}>
-                        <Eye size={13} strokeWidth={2.2} /> {t('flashcards.preview')}
-                      </button>
-                    )}
-                    {deck.authorId === myUid && (
-                      <button onClick={() => setConfirmDel(deck.id)} title={t('flashcards.unpublish')} aria-label={t('flashcards.unpublish')}
-                        style={{ ...WITH_ICON, padding: '6px 10px', borderRadius: 9, cursor: 'pointer', fontSize: '.72rem', border: '1px solid rgba(231,76,60,.25)', background: 'rgba(231,76,60,.08)', color: '#E74C3C' }}>
-                        <Trash2 size={13} strokeWidth={2.2} />
-                      </button>
-                    )}
-                    <button onClick={() => onImport(deck)}
-                      style={{ marginLeft: 'auto', padding: '6px 14px', borderRadius: 9, border: 'none', background: 'rgba(74,144,217,.2)', color: '#4A90D9', fontWeight: 700, fontSize: '.76rem', cursor: 'pointer' }}>
-                      {t('flashcards.importBtn')}
-                    </button>
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      )}
-    </div>
-  );
-}
-
 // ── Page ─────────────────────────────────────────────────────────────────────
-export default function PageFlashcards({ user }) {
+export default function PageFlashcards({ user, onNavigate, subjectId = null, initialChapter = null }) {
+  const scoped = subjectId != null;
   const tour = useGuidedTour('flashcards');
   const { t } = useTranslation();
   const [subjects, setSubjects]     = useState([]);
   const [flashcards, setFlashcards] = useState({});
   const [srData, setSrData]         = useState({}); // spaced-repetition schedule (shared with PageRepetition)
   const [pseudo, setPseudo]         = useState('');  // author name for published decks
-  const [likedDecks, setLikedDecks] = useState([]);  // ids of hub decks this user liked
   const [scheduledToast, setScheduledToast] = useState(false); // brief "chapter scheduled for review" notice
   const [loading, setLoading]       = useState(true);
-  const [selSubj, setSelSubj]       = useState('');
-  const [selChap, setSelChap]       = useState(0);
-  const selSubjRef = useRef('');
+  const [selSubj, setSelSubj]       = useState(scoped ? String(subjectId) : '');
+  const [selChap, setSelChap]       = useState(initialChapter ?? 0);
+  const selSubjRef = useRef(scoped ? String(subjectId) : '');
 
   function setSelSubjSafe(v) { selSubjRef.current = v; setSelSubj(v); }
-  const [tab, setTab]                     = useState('mine');  // 'mine' | 'hub'
   // The shared decks can be closed from the console (lib/features.js).
   const hubOpen = useFeature('publicDecks');
   const mcqOpen = useFeature('mcq');
-  const [view, setView]                   = useState('grid');  // 'grid' | 'deck' | 'quiz'
+  const [view, setView]                   = useState(initialChapter != null ? 'deck' : 'grid');  // 'grid' | 'deck' | 'quiz'
   const [deckMode, setDeckMode]           = useState('cards'); // 'cards' | 'mcq' — review type inside a chapter
   const [mcqSets, setMcqSets]             = useState({});      // { "<subjectId>_<chapterIndex>": McqItem[] }
   const [quizSubset, setQuizSubset]       = useState('all');   // 'all' | 'missed'
   const [showCardModal, setShowCardModal] = useState(false);
   const [editCard, setEditCard]           = useState(null);
   const [showShare, setShowShare]         = useState(false);
-  const [importDeck, setImportDeck]       = useState(null); // hub deck awaiting a destination pick
   // Unfinished quizzes, keyed by subject_chapter_subset (see quizKeyFor).
   const [quizSessions, setQuizSessions]   = useState({});
   const [resumePrompt, setResumePrompt]   = useState(null); // { subset, saved } awaiting resume/restart
@@ -596,7 +401,6 @@ export default function PageFlashcards({ user }) {
         setFlashcards(d.flashcards || {});
         setSrData(d.srData || {});
         setPseudo(d.profile?.pseudo || user.displayName || user.email?.split('@')[0] || 'Anonyme');
-        setLikedDecks(Array.isArray(d.likedDecks) ? d.likedDecks : []);
         if (!selSubjRef.current && d.subjects?.length) setSelSubjSafe(String(d.subjects[0].id));
       }
       setLoading(false);
@@ -692,27 +496,6 @@ export default function PageFlashcards({ user }) {
     }
   }
 
-  // Import a hub deck's cards into a chosen subject/chapter, and bump the
-  // deck's public import counter (best-effort — allowed by the security rules).
-  function handleImportTo(deck, subjId, chapIdx) {
-    if (!deck.cards?.length) return;
-    const k = `${subjId}_${chapIdx}`;
-    const updated = { ...flashcards, [k]: [...(flashcards[k] || []), ...deck.cards.map(c => ({ q: c.q, a: c.a, ok: null })) ] };
-    setFlashcards(updated); save(updated);
-    if (deck.id) updateDoc(doc(db, 'public_decks', deck.id), { importCount: increment(1) }).catch(() => {});
-    setImportDeck(null);
-  }
-
-  // Toggle a like on a hub deck: record it on the user's own doc (dedup) and
-  // adjust the deck's public like counter.
-  function handleToggleLike(deck) {
-    if (!deck.id) return;
-    const willLike = !likedDecks.includes(deck.id);
-    setLikedDecks(prev => willLike ? [...prev, deck.id] : prev.filter(id => id !== deck.id));
-    updateDoc(doc(db, 'users', user.uid, 'data', 'main'), { likedDecks: willLike ? arrayUnion(deck.id) : arrayRemove(deck.id) }).catch(() => {});
-    updateDoc(doc(db, 'public_decks', deck.id), { likes: increment(willLike ? 1 : -1) }).catch(() => {});
-  }
-
   const subj  = subjects.find(s => String(s.id) === selSubj);
   const chapters = subj?.chapters?.length ? subj.chapters : Array.from({ length: subj?.chaps || 0 }, (_, i) => ({ name: t('flashcards.chapterFull', { count: i + 1 }) }));
   const cardsOf = (ci) => flashcards[`${selSubj}_${ci}`] || [];
@@ -720,6 +503,12 @@ export default function PageFlashcards({ user }) {
   const missedCards = openCards.filter(c => c.ok === false);
 
   function openDeck(ci) { setSelChap(ci); setView('deck'); }
+
+  /** The community's decks: Social → Partages → Communauté. */
+  function openCommunity() {
+    setPageIntent('groups', { section: 'shares', shares: 'decks' });
+    onNavigate('groups');
+  }
 
   /** A quiz is identified by its chapter AND its subset: the decks differ. */
   function quizKeyFor(subset) { return `${selSubj}_${selChap}_${subset}`; }
@@ -803,31 +592,31 @@ export default function PageFlashcards({ user }) {
         )}
       </AnimatePresence>
 
-      {/* Header + tabs */}
+      {/* Header (the Cours tab's subject page names the subject itself) */}
+      {!scoped && (
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
         <h1 style={{ ...WITH_ICON, gap: 8, fontSize: '1.1rem', fontWeight: 800, color: 'var(--text-primary)', margin: 0 }}>
           <Layers size={19} strokeWidth={2.2} color="var(--accent)" /> {t('flashcards.title')}
         </h1>
       </div>
+      )}
       <TourButton onClick={tour.start} label={t('common.guidedTour')} />
 
-      <div data-tour="tour-flash-tabs" style={{ display: 'flex', gap: 4, background: 'var(--bg-card)', padding: 4, borderRadius: 12, alignSelf: 'flex-start' }}>
-        {[{ v: 'mine', l: t('flashcards.myCards'), Icon: BookOpen }, ...(hubOpen ? [{ v: 'hub', l: t('flashcards.community'), Icon: Globe }] : [])].map(tb => (
-          <button key={tb.v} onClick={() => { setTab(tb.v); setView('grid'); }}
-            style={{ ...WITH_ICON, padding: '7px 16px', borderRadius: 9, border: 'none', cursor: 'pointer', fontSize: '.82rem', fontWeight: 700,
-              background: tab === tb.v ? 'var(--accent-subtle)' : 'transparent',
-              color: tab === tb.v ? 'var(--accent)' : 'var(--text-muted)', transition: 'all .15s' }}>
-            <tb.Icon size={14} strokeWidth={2.2} />
-            {tb.l}
-          </button>
-        ))}
-      </div>
+      {/* The community's decks live in Social → Partages now */}
+      {hubOpen && onNavigate && (
+        <button type="button" data-tour="tour-flash-tabs" onClick={openCommunity}
+          style={{ ...WITH_ICON, alignSelf: 'flex-start', gap: 8, padding: '8px 12px 8px 10px', borderRadius: 12, border: '1px dashed var(--border)',
+            background: 'transparent', cursor: 'pointer', color: 'var(--text-secondary)', fontSize: '.76rem', fontWeight: 600 }}>
+          <Globe size={15} strokeWidth={2.2} color="var(--accent)" aria-hidden="true" />
+          <span>{t('flashcards.communityMoved')}</span>
+          <span style={{ ...WITH_ICON, gap: 4, color: 'var(--accent)', fontWeight: 800 }}>
+            {t('flashcards.communityOpen')} <ArrowRight size={13} strokeWidth={2.4} aria-hidden="true" />
+          </span>
+        </button>
+      )}
 
-      {/* ── HUB TAB ── */}
-      {tab === 'hub' && <HubView onImport={setImportDeck} likedDecks={likedDecks} onToggleLike={handleToggleLike} myUid={user.uid} />}
-
-      {/* ── MY CARDS TAB ── */}
-      {tab === 'mine' && (
+      {/* ── MY CARDS ── */}
+      {(
         <AnimatePresence mode="wait">
 
           {/* Deck grid — subjects + visual chapter decks */}
@@ -841,6 +630,7 @@ export default function PageFlashcards({ user }) {
               ) : (
                 <>
                   {/* Subject pills */}
+                  {!scoped && (
                   <div data-tour="tour-flash-subjects" style={{ display: 'flex', gap: 6, overflowX: 'auto', paddingBottom: 4, scrollbarWidth: 'none' }}>
                     {subjects.map(s => {
                       const active = String(s.id) === selSubj;
@@ -857,6 +647,7 @@ export default function PageFlashcards({ user }) {
                       );
                     })}
                   </div>
+                  )}
 
                   {/* Chapter decks grid */}
                   <div data-tour="tour-flash-decks" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(150px,1fr))', gap: 10 }}>
@@ -1047,10 +838,6 @@ export default function PageFlashcards({ user }) {
             deck={{ title: `${subj.name} — ${chapters[selChap]?.name || t('flashcards.chapterFull', { count: selChap + 1 })}`, cards: openCards,
               subject: subj.name, subjectColor: subj.color }}
             author={pseudo} user={user} onClose={() => setShowShare(false)} />
-        )}
-        {importDeck && (
-          <ImportDestModal deck={importDeck} subjects={subjects}
-            onConfirm={handleImportTo} onClose={() => setImportDeck(null)} />
         )}
       </AnimatePresence>
 

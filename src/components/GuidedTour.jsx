@@ -78,10 +78,10 @@ export const TOUR_STEPS = {
       mascot: asset('soso/id%C3%A9e2.png'),
     },
     {
-      target: 'tour-progress-agenda',
+      target: 'tour-progress-grades',
       titleKey: 'tour.progress.s3.title',
       textKey: 'tour.progress.s3.text',
-      position: 'left',
+      position: 'left', // the calculator is tucked at the right edge
       mascot: asset('soso/pointe.png'),
     },
   ],

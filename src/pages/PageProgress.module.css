@@ -1,0 +1,215 @@
+/* PageProgress — the layout (see the .jsx header).
+   Two sub-tabs; on "statistics", 12 columns on a computer, 2 on a tablet, 1
+   on a phone. Every part is one panel: a single raised surface with air
+   around it — clear separations, never a box inside a box. */
+
+.page {
+  box-sizing: border-box;
+  max-width: 1400px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px 20px;
+}
+
+.title {
+  margin: 0;
+  font-size: clamp(1.5rem, 3vw, 2.1rem);
+  font-weight: 900;
+  letter-spacing: -.03em;
+  color: var(--text-primary);
+}
+
+.lead { margin: 4px 0 0; font-size: .84rem; color: var(--text-muted); }
+
+/* Embedded in the Cours tab: only the guided-tour button, on the right. */
+.embeddedTour { display: flex; justify-content: flex-end; margin-bottom: -10px; }
+.lead::first-letter { text-transform: uppercase; }
+
+/* ── The two sub-tabs ───────────────────────────────────────────────────── */
+
+.tabs {
+  display: inline-flex;
+  align-self: flex-start;
+  gap: 4px;
+  padding: 5px;
+  border-radius: 18px;
+  background: var(--bg-card);
+}
+.tabs button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 9px 22px;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: .88rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition: color .15s;
+}
+.tabs button > svg,
+.tabs button > span:last-child { position: relative; }
+.tabs button:hover { color: var(--text-primary); }
+.tabs button[aria-selected='true'] { color: var(--text-primary); }
+.tabs button[aria-selected='true'] > svg { color: var(--accent); }
+.tabs button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.tabPill {
+  position: absolute;
+  inset: 0;
+  border-radius: 14px;
+  background: var(--bg-modal);
+  box-shadow: var(--card-shadow);
+}
+@media (max-width: 599px) {
+  .tabs { align-self: stretch; }
+  .tabs button { flex: 1; padding: 9px 12px; }
+}
+
+/* ── Panels ─────────────────────────────────────────────────────────────── */
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 22px;
+  align-items: stretch;
+}
+
+.stack { display: flex; flex-direction: column; gap: 22px; }
+
+/* Progression: the synthesis overview and, at its side, the revision tally.
+   Stacked below 1180px. */
+.duo {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(320px, 1fr);
+  gap: 22px;
+  align-items: start;
+}
+@media (max-width: 1179px) {
+  .duo { grid-template-columns: minmax(0, 1fr); }
+}
+
+.panel {
+  box-sizing: border-box;
+  min-width: 0;
+  padding: clamp(16px, 2.3vw, 28px);
+  border-radius: 24px;
+  background: var(--bg-modal);
+  border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+  box-shadow: var(--card-shadow);
+}
+.panel[data-span='5'] { grid-column: span 5; }
+.panel[data-span='6'] { grid-column: span 6; }
+.panel[data-span='7'] { grid-column: span 7; }
+.panel[data-span='12'] { grid-column: 1 / -1; }
+
+/* Tablet: two columns; the pairs marked "half" share a row, the rest spans. */
+@media (max-width: 1179px) {
+  .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+  .panel[data-span] { grid-column: 1 / -1; }
+  .panel[data-span][data-tablet='half'] { grid-column: auto; }
+}
+
+/* Phone: one column, tighter panels. */
+@media (max-width: 719px) {
+  .grid { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .stack, .duo { gap: 14px; }
+  .panel[data-span],
+  .panel[data-span][data-tablet='half'] { grid-column: 1 / -1; }
+  .panel { border-radius: 20px; }
+}
+
+.asideNote { font-size: .74rem; font-weight: 700; color: var(--text-muted); }
+
+/* ── 1. Level beside the key figures ────────────────────────────────────── */
+
+.hero {
+  display: grid;
+  grid-template-columns: minmax(260px, 340px) minmax(0, 1fr);
+  align-items: center;
+  gap: 24px 44px;
+}
+.heroLevel { min-width: 0; }
+.heroFigures {
+  min-width: 0;
+  padding-left: 44px;
+  border-left: 1px solid var(--border);
+}
+/* The panel is measured, not the screen: the eight figures need about
+   600px beside the level, so below that they go underneath it. */
+.heroPanel { container-type: inline-size; }
+@container (max-width: 999px) {
+  .hero { grid-template-columns: minmax(0, 1fr); }
+  .heroFigures { padding: 22px 0 0; border-left: 0; border-top: 1px solid var(--border); }
+}
+
+/* ── 4. The planner ─────────────────────────────────────────────────────── */
+
+.score { display: flex; align-items: center; gap: 16px; margin-bottom: 18px; }
+.scoreRing { position: relative; flex-shrink: 0; width: 84px; height: 84px; }
+.scoreRing svg { position: absolute; inset: 0; transform: rotate(-90deg); }
+.scoreValue {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+.scoreValue strong { font-size: 1.2rem; font-weight: 900; line-height: 1; color: var(--text-primary); }
+.scoreValue small { font-size: .5rem; color: var(--text-muted); }
+
+.motivation {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  font-size: .86rem;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--text-primary);
+}
+.motivation svg { flex-shrink: 0; margin-top: 2px; }
+
+.scoreFigures {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px 18px;
+  margin: 0;
+}
+@media (max-width: 479px) { .scoreFigures { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.scoreFigures div { display: flex; flex-direction: column-reverse; }
+.scoreFigures dd { margin: 0; font-size: 1.2rem; font-weight: 900; line-height: 1.15; }
+.scoreFigures dt { font-size: .7rem; color: var(--text-muted); }
+
+.planWeek { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border); }
+.planWeekHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.planWeekHead > span:first-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: .78rem;
+  font-weight: 800;
+  color: var(--text-secondary);
+}
+.planWeekHead svg { color: var(--accent); }

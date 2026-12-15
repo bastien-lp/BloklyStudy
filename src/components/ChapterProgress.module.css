@@ -1,0 +1,240 @@
+/* ChapterProgress — chapters and confidence (see the .jsx).
+   One surface level: the subject card. Inside it, chapter rows are separated
+   by hairlines. Status colours: done = --success, in progress = a warm amber
+   (inked with --text-primary for text), to do = muted. --c is the subject's
+   colour. Text on --accent is --bg-base. */
+
+/* A container: beside the revision tally the column is narrow, so the
+   overview and the cards follow the column's width, not the window's. */
+.root { display: flex; flex-direction: column; gap: 22px; min-width: 0; container-type: inline-size; }
+.loading { margin: 32px 0; text-align: center; color: var(--text-muted); font-size: .85rem; }
+
+.head { display: flex; flex-direction: column; gap: 4px; }
+.title {
+  display: flex; align-items: center; gap: 9px;
+  margin: 0;
+  font-size: 1.1rem; font-weight: 900; letter-spacing: -.01em;
+  color: var(--text-primary);
+}
+.title svg { color: var(--accent); flex-shrink: 0; }
+.sub { margin: 0; font-size: .78rem; color: var(--text-muted); }
+
+/* ── Overview ─────────────────────────────────────────────────────────── */
+
+.overview {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 18px 32px;
+}
+
+.donut { position: relative; width: 96px; height: 96px; flex-shrink: 0; }
+.donut svg { position: absolute; inset: 0; transform: rotate(-90deg); }
+.donutText {
+  position: absolute; inset: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+}
+.donutText strong { font-size: 1.35rem; font-weight: 900; line-height: 1; color: var(--text-primary); }
+.donutText small { margin-top: 2px; font-size: .55rem; letter-spacing: .06em; text-transform: uppercase; color: var(--text-muted); }
+
+.split { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.splitBar {
+  display: flex;
+  height: 12px;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--text-primary) 8%, transparent);
+  overflow: hidden;
+}
+.splitBar span { height: 100%; transition: width .6s ease; }
+.splitBar [data-status='done'] { background: var(--success); }
+.splitBar [data-status='wip'] { background: #E8B21A; }
+
+.splitLegend {
+  display: flex; flex-wrap: wrap; gap: 10px 22px;
+  margin: 0;
+}
+.splitLegend div { display: flex; align-items: baseline; gap: 6px; }
+.splitLegend div::before {
+  content: '';
+  align-self: center;
+  width: 9px; height: 9px; border-radius: 3px;
+  background: color-mix(in srgb, var(--text-primary) 14%, transparent);
+}
+.splitLegend [data-status='done']::before { background: var(--success); }
+.splitLegend [data-status='wip']::before { background: #E8B21A; }
+.splitLegend [data-status='total']::before { display: none; }
+.splitLegend dt { order: 2; font-size: .72rem; color: var(--text-muted); }
+.splitLegend dd { order: 1; margin: 0; font-size: 1rem; font-weight: 900; color: var(--text-primary); font-variant-numeric: tabular-nums; }
+
+/* Kept narrow so its sentence wraps instead of squeezing the split bar. */
+.conf { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; max-width: 220px; text-align: right; }
+.confValue { display: inline-flex; align-items: center; gap: 6px; font-size: 1.5rem; font-weight: 900; line-height: 1; }
+.confValue small { font-size: .8rem; font-weight: 700; color: var(--text-muted); }
+.confLabel { font-size: .7rem; color: var(--text-muted); }
+/* A narrow column (beside the revision tally): the confidence takes its own row. */
+@container (max-width: 720px) {
+  .overview { grid-template-columns: auto minmax(0, 1fr); }
+  .conf { grid-column: 1 / -1; flex-direction: row; align-items: baseline; gap: 10px; max-width: none; text-align: left; }
+}
+
+/* ── Filters ──────────────────────────────────────────────────────────── */
+
+.filters { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chips button {
+  display: inline-flex; align-items: center; gap: 6px;
+  min-height: 32px; padding: 5px 13px;
+  border: 0; border-radius: 99px; cursor: pointer;
+  background: var(--bg-card-hover);
+  color: var(--text-secondary);
+  font: inherit; font-size: .74rem; font-weight: 600;
+  transition: background .15s, color .15s;
+}
+.chips button:hover { color: var(--text-primary); }
+.chips button[aria-pressed='true'] { background: var(--accent); color: var(--bg-base); font-weight: 700; }
+.chips button[data-tone='rework'][aria-pressed='true'] { background: var(--danger); }
+.chips button[data-tone='done'][aria-pressed='true'] { background: var(--success); }
+.chips button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.count { font-size: .66rem; opacity: .75; }
+@media (pointer: coarse) { .chips button { min-height: 44px; } }
+
+/* ── Subjects ─────────────────────────────────────────────────────────── */
+
+.subjects {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 540px), 1fr));
+  gap: 14px;
+  align-items: start;
+}
+
+.subject {
+  min-width: 0;
+  border-radius: 18px;
+  background: var(--bg-card);
+  box-shadow: inset 4px 0 0 var(--c);
+  overflow: hidden;
+}
+.subject[data-complete] { background: color-mix(in srgb, var(--success) 9%, var(--bg-card)); }
+/* A subject's own page: the chapters straight on the page, no card. */
+.subject[data-bare] { background: transparent; box-shadow: none; border-radius: 0; overflow: visible; }
+.subject[data-bare] .chapters { padding: 0; border-top: 1px solid var(--border); }
+.subject[data-bare] .addChapter { margin: 12px 0 0; }
+.bareBadges { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+
+.subjectHead {
+  display: flex; flex-direction: column; gap: 10px;
+  width: 100%;
+  padding: 15px 18px 14px 22px;
+  border: 0; background: transparent; cursor: pointer;
+  font: inherit; text-align: left; color: inherit;
+}
+.subjectHead:hover { background: color-mix(in srgb, var(--text-primary) 3%, transparent); }
+.subjectHead:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 18px; }
+
+.subjectTop { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.subjectName {
+  font-size: .98rem; font-weight: 800; color: var(--text-primary);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%;
+}
+.pct {
+  padding: 2px 9px; border-radius: 99px;
+  background: color-mix(in srgb, var(--c) 18%, transparent);
+  color: color-mix(in srgb, var(--c) 55%, var(--text-primary));
+  font-size: .7rem; font-weight: 900;
+}
+.badge {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 2px 9px; border-radius: 99px;
+  font-size: .66rem; font-weight: 700;
+}
+.badge[data-tone='done'] { background: color-mix(in srgb, var(--success) 16%, transparent); color: color-mix(in srgb, var(--success) 70%, var(--text-primary)); }
+.badge[data-tone='conf'] { background: var(--bg-card-hover); color: color-mix(in srgb, var(--tone) 75%, var(--text-primary)); }
+.badge[data-tone='rework'] { background: color-mix(in srgb, var(--danger) 14%, transparent); color: var(--danger); }
+.chevron { margin-left: auto; color: var(--text-muted); transition: transform .2s ease; }
+.subjectHead[aria-expanded='true'] .chevron { transform: rotate(180deg); }
+
+/* One bead per chapter. */
+.beads { display: flex; flex-wrap: wrap; gap: 4px; }
+.beads span {
+  width: 14px; height: 14px; border-radius: 4px;
+  background: color-mix(in srgb, var(--text-primary) 10%, transparent);
+}
+.beads [data-status='wip'] { background: #E8B21A; }
+.beads [data-status='done'] { background: var(--c); }
+.subjectMeta { font-size: .7rem; color: var(--text-muted); }
+
+/* ── Chapters ─────────────────────────────────────────────────────────── */
+
+.chapters {
+  list-style: none;
+  margin: 0; padding: 0 14px 0 22px;
+  border-top: 1px solid var(--border);
+}
+.chapter { border-bottom: 1px solid var(--border); transition: background .2s; }
+.chapter[data-over] { background: var(--accent-subtle); border-radius: 10px; }
+
+.chapterLine {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px;
+  padding: 10px 0;
+}
+.chapterDot {
+  width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0;
+  background: color-mix(in srgb, var(--text-primary) 20%, transparent);
+}
+.chapter[data-status='wip'] .chapterDot { background: #E8B21A; }
+.chapter[data-status='done'] .chapterDot { background: var(--success); }
+.chapterNum { min-width: 30px; font-size: .66rem; font-weight: 700; color: var(--text-muted); }
+.chapterName {
+  flex: 1 1 120px; min-width: 0;
+  font-size: .83rem; font-weight: 600; color: var(--text-primary);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  cursor: text;
+}
+.chapter[data-status='done'] .chapterName { color: var(--text-secondary); }
+
+.status {
+  display: inline-flex; gap: 2px; padding: 3px;
+  border-radius: 10px;
+  background: var(--bg-card-hover);
+}
+.status button {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 4px 9px;
+  border: 0; border-radius: 7px; cursor: pointer;
+  background: transparent; color: var(--text-muted);
+  font: inherit; font-size: .66rem; font-weight: 600;
+  transition: background .15s, color .15s;
+}
+.status button[aria-pressed='true'] { background: var(--bg-modal); box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+.status button[data-status='todo'][aria-pressed='true'] { color: var(--text-primary); }
+.status button[data-status='wip'][aria-pressed='true'] { color: color-mix(in srgb, #E8B21A 55%, var(--text-primary)); }
+.status button[data-status='done'][aria-pressed='true'] { color: color-mix(in srgb, var(--success) 80%, var(--text-primary)); }
+.status button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.rename { display: flex; gap: 6px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+.rename input {
+  flex: 1; min-width: 0;
+  padding: 7px 10px; border-radius: 8px;
+  border: 1px solid var(--border-strong); background: var(--bg-input);
+  color: var(--text-primary); font: inherit; font-size: .82rem;
+}
+.rename button {
+  display: grid; place-items: center;
+  width: 36px; border: 0; border-radius: 8px; cursor: pointer;
+  background: var(--accent); color: var(--bg-base);
+}
+
+.addChapter {
+  display: inline-flex; align-items: center; gap: 6px;
+  margin: 10px 14px 14px 22px;
+  padding: 6px 14px; border-radius: 99px; cursor: pointer;
+  border: 1px dashed var(--border-strong); background: transparent;
+  color: var(--text-secondary); font: inherit; font-size: .74rem; font-weight: 600;
+}
+.addChapter:hover { border-style: solid; color: var(--accent); }
+
+.emptyLine { margin: 0; padding: 14px 0; text-align: center; font-size: .78rem; color: var(--text-muted); list-style: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .splitBar span, .chevron { transition: none; }
+}

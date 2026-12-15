@@ -1,0 +1,113 @@
+/* ReviewDayMarker — a planner day's spaced reviews (see ReviewDayMarker.jsx). */
+
+/* A solid chip in the accent colour: the icon, "Rév. J" and the count. Text on
+   the accent uses --bg-base (never a fixed white: --accent is pale on some
+   themes). */
+.marker {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  min-height: 20px;
+  padding: 2px 2px 2px 6px;
+  border: none;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--bg-base);
+  font: inherit;
+  font-size: .66rem;
+  font-weight: 800;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 2px 7px -2px color-mix(in srgb, var(--accent) 75%, transparent);
+  transition: filter .15s, transform .15s;
+}
+.marker svg { flex-shrink: 0; }
+.marker:hover { filter: brightness(1.08); transform: translateY(-1px); }
+@media (prefers-reduced-motion: reduce) { .marker:hover { transform: none; } }
+
+.count {
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--bg-base);
+  color: var(--accent);
+  font-size: .64rem;
+}
+
+/* Icon and count only: asked for (`compact`), or when the day column is too
+   narrow for the label. */
+.compact { padding-left: 5px; }
+@container (max-width: 86px) {
+  .label { display: none; }
+  .marker { padding-left: 5px; }
+}
+.marker:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* A finger needs more than the drawn pill: the hit area grows, not the pill. */
+@media (pointer: coarse) {
+  .marker { position: relative; }
+  .marker::after { content: ''; position: absolute; inset: -12px -8px; }
+}
+
+.panel {
+  position: fixed;
+  z-index: 1300;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 14px;
+  background: var(--bg-modal);
+  box-shadow: 0 18px 40px -18px rgba(0, 0, 0, .55), 0 0 0 1px var(--border);
+  font-family: var(--font-family);
+  animation: panel-in .16s ease-out;
+}
+@keyframes panel-in { from { opacity: 0; transform: translateY(-4px); } }
+@media (prefers-reduced-motion: reduce) { .panel { animation: none; } }
+
+.title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: .72rem;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+.title::first-letter { text-transform: uppercase; }
+.title svg { color: var(--accent); flex-shrink: 0; }
+
+.list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.item { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--c); flex-shrink: 0; }
+.names { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.subject { font-size: .7rem; font-weight: 700; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chapter { font-size: .64rem; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.late { font-size: .58rem; font-weight: 800; color: var(--danger); white-space: nowrap; }
+/* The item's day, when the list covers several days (exam timeline). */
+.day { font-size: .6rem; font-weight: 700; color: var(--text-muted); white-space: nowrap; text-transform: capitalize; }
+
+.link {
+  align-self: flex-end;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+  padding: 6px 12px;
+  border: none;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--bg-base);
+  font: inherit;
+  font-size: .7rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+.link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (pointer: coarse) { .link { min-height: 44px; } }

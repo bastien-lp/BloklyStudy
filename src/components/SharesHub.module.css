@@ -1,0 +1,120 @@
+/* SharesHub — Social → "Partages" (see the .jsx header).
+   Two big tiles pick a place; the place itself sits in one raised panel
+   below them. No box inside a box: the tiles are the only "cards" of the
+   top row, and the panel is the only surface of the content. */
+
+.root { display: flex; flex-direction: column; gap: 18px; }
+
+.lead { margin: 0; font-size: .8rem; color: var(--text-muted); max-width: 60ch; }
+
+/* ── The two tiles ──────────────────────────────────────────────────────── */
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 12px;
+}
+
+.tile {
+  position: relative;
+  display: grid;
+  grid-template-columns: 46px minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  align-items: center;
+  gap: 3px 14px;
+  padding: 16px 18px;
+  border-radius: 20px;
+  border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+  background: var(--bg-card);
+  text-align: left;
+  cursor: pointer;
+  transition: background .2s, transform .2s;
+}
+.tile:hover { background: var(--bg-card-hover); }
+.tile[aria-selected='true'] { background: transparent; border-color: transparent; }
+.tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+/* The raised, outlined surface slides from one tile to the other. */
+.tileOn {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+  background: var(--bg-modal);
+  box-shadow: var(--card-shadow), inset 0 0 0 2px var(--accent);
+}
+
+.tileIcon, .tileTitle, .tileText { position: relative; z-index: 1; }
+.tileIcon {
+  grid-row: span 2;
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 15px;
+  background: var(--accent-subtle);
+  color: var(--accent);
+}
+.tile[aria-selected='true'] .tileIcon { background: var(--accent); color: var(--bg-base); }
+.tileTitle { align-self: end; font-size: .95rem; font-weight: 800; color: var(--text-primary); }
+.tileText { align-self: start; font-size: .74rem; line-height: 1.4; color: var(--text-muted); }
+
+/* ── The chosen place ───────────────────────────────────────────────────── */
+
+.stage {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  padding: clamp(14px, 2.5vw, 24px);
+  border-radius: 24px;
+  border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+  background: var(--bg-modal);
+  box-shadow: var(--card-shadow);
+}
+
+.stageHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--border);
+}
+.stageTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: .92rem;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+.stageTitle svg { color: var(--accent); }
+
+.publish {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: .74rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.publish:hover { color: var(--accent); border-color: var(--accent); }
+.publish:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.loading { margin: 0; padding: 2rem; text-align: center; color: var(--text-muted); font-size: .84rem; }
+
+@media (max-width: 479px) {
+  .tile { grid-template-columns: 40px minmax(0, 1fr); padding: 13px 14px; }
+  .tileIcon { width: 40px; height: 40px; border-radius: 13px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tile { transition: none; }
+}

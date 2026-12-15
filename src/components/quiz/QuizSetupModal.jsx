@@ -22,6 +22,7 @@ import { db } from '../../firebase/config';
 import { useTranslation } from '../../i18n';
 import { buildQuestions, createQuiz, QUIZ_COUNTS, QUIZ_SECONDS, QUIZ_REVEALS, REVEAL_SEC, MIN_CARDS } from '../../lib/groupQuiz';
 import { buildMcqQuestions, loadMcqSets } from '../../lib/mcq';
+import { isDuoRoom } from '../../lib/duoRoom';
 import { useFeature } from '../../lib/appConfig';
 import { Button } from '../ui';
 
@@ -139,7 +140,7 @@ export default function QuizSetupModal({ user, groupId, pseudo, deckMessages, on
           </span>
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontSize: '.98rem', fontWeight: 800, color: 'var(--text-primary)' }}>{t('quiz.setupTitle')}</div>
-            <div style={{ fontSize: '.7rem', color: 'var(--text-muted)' }}>{t('quiz.setupHint')}</div>
+            <div style={{ fontSize: '.7rem', color: 'var(--text-muted)' }}>{t(isDuoRoom(groupId) ? 'quiz.setupHintDuo' : 'quiz.setupHint')}</div>
           </div>
           <button type="button" onClick={onClose} aria-label={t('docs.close')}
             style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', display: 'flex' }}>

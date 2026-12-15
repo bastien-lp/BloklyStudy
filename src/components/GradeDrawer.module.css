@@ -1,0 +1,173 @@
+/* GradeDrawer — a pocket calculator at the screen's right edge, and the
+   drawer it opens (see the .jsx). The calculator's own colours (graphite
+   body, green LCD) are an object's, like the to-do board's wood: they read
+   the same on every theme. The orange key is the theme's accent. */
+
+.tag,
+.drawer {
+  --graphite: #2F2A25;
+  --graphite-light: #47403A;
+  --key: #57504A;
+  --lcd: #C9D8B2;
+  --lcd-ink: #26301B;
+}
+
+/* ── The calculator at the edge ───────────────────────────────────────── */
+
+.tag {
+  position: fixed;
+  right: 0;
+  top: 52%;
+  z-index: 80;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  transform: translate(42%, -50%) rotate(-8deg);
+  transition: transform .35s cubic-bezier(.2, .9, .3, 1.2), opacity .2s;
+}
+.tag:hover,
+.tag:focus-visible { transform: translate(14%, -50%) rotate(-3deg); }
+.tag[data-open] { opacity: 0; pointer-events: none; }
+.tag[data-still],
+.tag[data-still]:hover,
+.tag[data-still]:focus-visible { transition: opacity .2s; transform: translate(30%, -50%); }
+.tag:focus-visible { outline: none; }
+.tag:focus-visible .tagBody { box-shadow: 0 0 0 3px var(--bg-base), 0 0 0 5px var(--accent); }
+
+.tagBody {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  width: 66px;
+  padding: 9px 9px 10px;
+  box-sizing: border-box;
+  border-radius: 13px;
+  background: linear-gradient(160deg, var(--graphite-light), var(--graphite) 60%);
+  box-shadow: -6px 10px 22px rgba(30, 18, 8, .28), inset 0 1px 0 rgba(255, 255, 255, .12);
+}
+.tagScreen {
+  display: block;
+  padding: 5px 4px 4px;
+  border-radius: 4px;
+  background: var(--lcd);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, .35);
+  color: var(--lcd-ink);
+  font-family: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  font-size: .58rem;
+  font-weight: 800;
+  letter-spacing: .04em;
+  text-align: right;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.tagKeys {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+}
+.tagKeys span {
+  aspect-ratio: 1.25;
+  border-radius: 3px;
+  background: var(--key);
+  box-shadow: inset 0 -1.5px 0 rgba(0, 0, 0, .35);
+}
+.tagKeys span[data-accent] { background: var(--accent); }
+
+/* On a computer there is room: a bigger calculator, mostly out of the
+   edge, that nudges twice when the page opens so the eye finds it. */
+@media (min-width: 900px) {
+  .tag { transform: translate(18%, -50%) rotate(-6deg); }
+  .tag:hover,
+  .tag:focus-visible { transform: translate(4%, -50%) rotate(-2deg); }
+  .tag[data-still],
+  .tag[data-still]:hover,
+  .tag[data-still]:focus-visible { transform: translate(10%, -50%); }
+  .tagBody { width: 92px; gap: 9px; padding: 11px 11px 12px; border-radius: 16px; }
+  .tagScreen { padding: 7px 6px 6px; font-size: .74rem; }
+  .tagKeys { gap: 5px; }
+  .tag:not([data-still]) .tagBody { animation: nudge 1.1s ease-in-out .9s 2; }
+}
+@keyframes nudge {
+  0%, 100% { transform: none; }
+  30% { transform: translateX(-12px) rotate(-4deg); }
+  55% { transform: translateX(-4px) rotate(1deg); }
+}
+
+@media (max-width: 639px) {
+  .tag { top: 58%; }
+  .tagBody { width: 54px; padding: 7px 7px 8px; gap: 5px; border-radius: 11px; }
+  .tagScreen { font-size: .5rem; }
+}
+
+/* ── The drawer ───────────────────────────────────────────────────────── */
+
+.layer { position: fixed; inset: 0; z-index: 1050; }
+.scrim { position: absolute; inset: 0; background: rgba(24, 14, 6, .45); }
+
+.drawer {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(640px, 100vw);
+  box-sizing: border-box;
+  padding: 12px;
+  border-radius: 26px 0 0 26px;
+  background: linear-gradient(170deg, var(--graphite-light), var(--graphite) 45%);
+  box-shadow: -18px 0 48px rgba(20, 12, 4, .35);
+  outline: none;
+}
+@media (max-width: 639px) { .drawer { border-radius: 0; padding: 8px; } }
+
+.lcd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 10px 10px 16px;
+  border-radius: 12px;
+  background: var(--lcd);
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, .35);
+}
+.lcdText {
+  min-width: 0;
+  color: var(--lcd-ink);
+  font-family: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  font-size: .82rem;
+  font-weight: 800;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.close {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 40px;
+  height: 36px;
+  border: 0;
+  border-radius: 9px;
+  cursor: pointer;
+  background: var(--accent);
+  color: var(--bg-base);
+  box-shadow: inset 0 -2px 0 rgba(0, 0, 0, .25);
+}
+.close:focus-visible { outline: 2px solid var(--lcd-ink); outline-offset: 2px; }
+
+.paper {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: clamp(14px, 3vw, 24px);
+  border-radius: 16px;
+  background: var(--bg-modal);
+  scrollbar-width: thin;
+}
+
+.loading { margin: 40px 0; text-align: center; color: var(--text-muted); font-size: .85rem; }

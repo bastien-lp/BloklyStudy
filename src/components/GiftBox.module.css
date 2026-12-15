@@ -1,0 +1,67 @@
+.box {
+  --wrap: #C65D32;
+  --wrap-dark: #A24622;
+  --cord: #F4D58A;
+  --cord-dark: #E0B559;
+  position: relative;
+  display: inline-block;
+  width: var(--size);
+  height: var(--size);
+  flex-shrink: 0;
+  line-height: 0;
+}
+.box[data-tone='forest'] { --wrap: #4F8A4B; --wrap-dark: #3A6B38; }
+.box[data-tone='gold'] { --wrap: #E0A83C; --wrap-dark: #BC8423; --cord: #FFF3D3; --cord-dark: #F2DCA3; }
+
+.art { overflow: visible; transform-origin: 50% 92%; animation: shiver 3.4s ease-in-out infinite; }
+.shade { fill: rgba(0, 0, 0, .2); }
+.body, .cover { fill: var(--wrap); }
+.fold { fill: var(--wrap-dark); opacity: .55; }
+.ribbon, .bow { fill: var(--cord); }
+.bow { stroke: var(--cord-dark); stroke-width: 1.6; }
+.knot { fill: var(--cord-dark); }
+.lid { transform-origin: 62px 40px; }
+
+.box[data-still] .art, .box[data-open] .art { animation: none; }
+.box[data-open] .lid { animation: lidOff .7s cubic-bezier(.2, .8, .3, 1) forwards; }
+.box[data-open] .art { animation: pop .45s ease-out; }
+
+.coin {
+  position: absolute;
+  left: 38%;
+  top: 34%;
+  width: var(--size);
+  height: var(--size);
+  opacity: 0;
+  animation: fly 1.25s cubic-bezier(.2, .7, .4, 1) var(--d) forwards;
+}
+
+@keyframes shiver {
+  0%, 62%, 100% { transform: none; }
+  66% { transform: rotate(-5deg) translateY(-2px); }
+  70% { transform: rotate(5deg) translateY(-3px); }
+  74% { transform: rotate(-4deg) translateY(-2px); }
+  78% { transform: rotate(3deg); }
+  84% { transform: scale(1.04, .96); }
+}
+@keyframes pop {
+  0% { transform: scale(1.12, .86); }
+  55% { transform: scale(.95, 1.08); }
+  100% { transform: none; }
+}
+@keyframes lidOff {
+  0% { transform: none; opacity: 1; }
+  100% { transform: translate(26px, -34px) rotate(58deg); opacity: 0; }
+}
+@keyframes fly {
+  0% { transform: translate(0, 0) scale(.5); opacity: 0; }
+  18% { opacity: 1; }
+  60% { transform: translate(var(--x), var(--y)) scale(1); opacity: 1; }
+  100% { transform: translate(var(--x), calc(var(--y) + 40%)) scale(.9); opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .art, .box[data-open] .art { animation: none; }
+  .box[data-open] .lid { animation: none; opacity: 0; }
+  .coin { display: none; }
+}

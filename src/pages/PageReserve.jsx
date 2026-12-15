@@ -44,6 +44,8 @@
  * (HouseWelcome, `seen`; its contact button leads to the About page's
  * contact form), and the developer's gift of RELAUNCH_GIFT coins, claimed at
  * the top of the shop (`gift`, paid by a transaction, so once).
+ * Presents an administrator sends to one account wait in front of the house
+ * (`gifts`, lib/houseGifts, components/home/HouseGift).
  *
  * The shop sells the garden's objects and trees too: a copy bought goes to
  * the garden's shed (`house.garden.stock`, as before), every other item to
@@ -70,6 +72,8 @@ import {
 } from '../lib/bambooGarden';
 import { readHouse, writeHouse, addToShed, ownedCopies } from '../lib/house/houseModel';
 import { refundedLookCoins, RELAUNCH_GIFT } from '../lib/house/housePrices';
+import { readGifts } from '../lib/houseGifts';
+import HouseGift from '../components/home/HouseGift';
 import HouseWelcome from '../components/home/HouseWelcome';
 import { openAboutContact } from '../lib/aboutIntent';
 import { questState, claimQuest } from '../lib/dailyQuests';
@@ -109,6 +113,7 @@ function readReserve(d = {}, rules) {
     gardenNote: d.gardenNote || null,
     retiredRefund: d.retiredRefund || null,
     relaunch: d.relaunch || null,
+    gifts: readGifts(d),
     purchasedCounts: d.purchasedCounts || {},
     quests: d.quests || null,
     studyTime: d.studyTime || {},
@@ -517,7 +522,8 @@ export default function PageReserve({ user, prefs, onNavigate }) {
                 note={reserve.gardenNote} refund={reserve.retiredRefund} lookRefund={lookRefund}
                 onSaveHouse={saveHouse} onCut={cutGarden}
                 onGoShop={() => setTab('shop')} onDismissNote={dismissNote} onDismissRefund={dismissRefund}
-                onDismissLookRefund={() => setLookRefund(0)} />
+                onDismissLookRefund={() => setLookRefund(0)}
+                gift={welcomeOpen || !user ? null : <HouseGift user={user} gifts={reserve.gifts} />} />
               {questsOpen && (
                 <DailyQuests state={questState(main || {}, reserve, user.uid, questDay)}
                   onClaim={claimDailyQuest} busyId={claiming} />

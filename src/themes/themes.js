@@ -936,6 +936,7 @@ export const DEFAULT_PREFERENCES = {
   cardBorderColor: 'accent',
   tabColorMode:    'accent',
   tabUniformColor: '#4A90D9',
+  navStyle:        'top',    // 'top' (tab bar) | 'dock' (bottom of the screen) — added field, older saves take this
   textColor:   'auto',  // 'auto' = suit le thème, ou '#hexcustom'
   borderWidth: 1,
   ringStyle:   'default',

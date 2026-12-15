@@ -1,0 +1,103 @@
+/* Over the scene, in its own fixed colours. */
+.game {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  overflow: hidden;
+  background: rgba(18, 28, 12, .34);
+  color: #FBF4E0;
+  touch-action: manipulation;
+  user-select: none;
+}
+.close {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: none;
+  border-radius: 50%;
+  background: rgba(18, 28, 12, .62);
+  color: inherit;
+  cursor: pointer;
+}
+.hud {
+  position: absolute;
+  top: 12px;
+  left: 14px;
+  right: 60px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: .9rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, .5);
+  pointer-events: none;
+}
+.hud span { display: inline-flex; align-items: center; gap: 5px; }
+.time { flex: 1; height: 8px; border-radius: 4px; background: rgba(18, 28, 12, .55); overflow: hidden; }
+.time i { height: 100%; border-radius: 4px; background: #F0CF7A; transition: width .25s linear; }
+.leaf {
+  position: absolute;
+  top: -50px;
+  display: grid;
+  place-items: center;
+  width: 54px;
+  height: 54px;
+  margin-left: -7px;
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: pointer;
+  animation: leafFall var(--ms) linear forwards;
+}
+.leaf svg { transform: rotate(var(--turn)); filter: drop-shadow(0 2px 3px rgba(0, 0, 0, .35)); animation: leafSpin 1.5s ease-in-out infinite alternate; }
+.leaf[data-still] { animation: leafStay 1.5s linear forwards; }
+.leaf[data-still] svg { animation: none; }
+.blade { fill: #9CCB5E; stroke: #55822F; stroke-width: 1.6; }
+.vein { fill: none; stroke: #55822F; stroke-width: 1.6; stroke-linecap: round; }
+.leaf[data-golden] .blade { fill: #FFD866; stroke: #C58A1A; }
+.leaf[data-golden] .vein { stroke: #C58A1A; }
+.card {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: min(320px, calc(100% - 32px));
+  box-sizing: border-box;
+  padding: 18px 20px;
+  border-radius: 22px;
+  background: rgba(28, 38, 20, .9);
+  text-align: center;
+  transform: translate(-50%, -50%);
+}
+.card strong { font-size: 1.1rem; font-weight: 900; }
+.card p { margin: 6px 0 0; font-size: .8rem; line-height: 1.5; color: #E4E3C8; }
+.play {
+  min-height: 46px;
+  margin-top: 14px;
+  padding: 0 20px;
+  border: none;
+  border-radius: 23px;
+  background: #F0CF7A;
+  color: #33260C;
+  font: inherit;
+  font-size: .84rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+.play:focus-visible, .close:focus-visible, .leaf:focus-visible { outline: 3px solid #FFE9A8; outline-offset: 2px; }
+
+@keyframes leafFall {
+  0% { transform: translate(0, 0); }
+  25% { transform: translate(20px, 110px); }
+  50% { transform: translate(-14px, 215px); }
+  75% { transform: translate(16px, 320px); }
+  100% { transform: translate(0, 430px); }
+}
+@keyframes leafSpin { from { rotate: -24deg; } to { rotate: 28deg; } }
+@keyframes leafStay { 0% { opacity: 0; } 12%, 88% { opacity: 1; } 100% { opacity: 0; } }

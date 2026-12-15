@@ -1,0 +1,189 @@
+/* ChatCards (see the .jsx). --tone is the kind's colour (a theme token).
+   A card is one surface: a soft wash of its tone at the top, hairline-free
+   inside. Text on a toned button is --bg-base, never a fixed white. */
+
+.card {
+  box-sizing: border-box;
+  width: 300px;
+  max-width: 100%;
+  border-radius: 18px;
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--tone) 12%, transparent), transparent 64px),
+    var(--bg-modal);
+  box-shadow: var(--card-shadow), inset 0 0 0 1px color-mix(in srgb, var(--tone) 22%, var(--border));
+  color: var(--text-primary);
+  overflow: hidden;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px 0;
+}
+.icon {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--tone) 20%, var(--bg-modal));
+  color: color-mix(in srgb, var(--tone) 80%, var(--text-primary));
+}
+.kind {
+  font-size: .64rem;
+  font-weight: 800;
+  letter-spacing: .07em;
+  text-transform: uppercase;
+  color: color-mix(in srgb, var(--tone) 65%, var(--text-secondary));
+}
+.meta { margin-left: auto; font-size: .64rem; font-weight: 700; color: var(--text-muted); white-space: nowrap; }
+
+.body { display: flex; flex-direction: column; gap: 10px; padding: 10px 12px 12px; }
+
+.title {
+  margin: 0;
+  font-size: .9rem;
+  font-weight: 800;
+  line-height: 1.35;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+.note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: .7rem;
+  color: color-mix(in srgb, var(--tone) 70%, var(--text-primary));
+}
+.liveDot { width: 7px; height: 7px; border-radius: 50%; background: var(--tone); flex-shrink: 0; }
+
+/* The card's one action. */
+.action {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 7px 14px;
+  border: 0;
+  border-radius: 99px;
+  background: var(--tone);
+  color: var(--bg-base);
+  font: inherit;
+  font-size: .76rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition: filter .15s, transform .15s;
+}
+.action:hover:not(:disabled) { filter: brightness(1.06); transform: translateY(-1px); }
+.action:disabled { background: var(--bg-card-hover); color: var(--text-muted); cursor: default; }
+.action[data-quiet] { background: var(--bg-card-hover); color: var(--text-secondary); }
+.action:focus-visible,
+.option:focus-visible,
+.flash:focus-visible,
+.link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ── Poll ─────────────────────────────────────────────────────────────── */
+
+.options { display: flex; flex-direction: column; gap: 6px; }
+.option {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 8px 11px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  isolation: isolate;
+}
+.fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  z-index: -1;
+  background: color-mix(in srgb, var(--tone) 16%, transparent);
+  transition: width .5s ease;
+}
+.option[data-lead] .fill { background: color-mix(in srgb, var(--tone) 26%, transparent); }
+.option[aria-pressed='true'] { box-shadow: inset 0 0 0 1.5px var(--tone); }
+.optionText { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; font-size: .8rem; font-weight: 600; overflow-wrap: anywhere; }
+.check {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px var(--border-strong);
+}
+.option[aria-pressed='true'] .check { background: var(--tone); color: var(--bg-base); box-shadow: none; }
+.pct { font-size: .72rem; font-weight: 800; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+
+/* ── Flashcard ────────────────────────────────────────────────────────── */
+
+.flash {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 92px;
+  padding: 12px 14px;
+  border: 0;
+  border-radius: 14px;
+  background:
+    repeating-linear-gradient(180deg, transparent 0 21px, color-mix(in srgb, var(--tone) 14%, transparent) 21px 22px),
+    var(--bg-card);
+  box-shadow: 0 6px 14px -10px rgba(0, 0, 0, .35);
+  color: var(--text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: transform .3s ease, background .3s ease;
+}
+.flash[data-flipped] {
+  background:
+    repeating-linear-gradient(180deg, transparent 0 21px, color-mix(in srgb, var(--success) 16%, transparent) 21px 22px),
+    color-mix(in srgb, var(--success) 10%, var(--bg-card));
+}
+.flash:hover { transform: rotate(-.6deg) translateY(-1px); }
+.flashSide {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: .62rem;
+  font-weight: 800;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.flashText { font-size: .88rem; font-weight: 700; line-height: 1.4; overflow-wrap: anywhere; }
+.flashHint { display: inline-flex; align-items: center; gap: 4px; margin-top: auto; font-size: .62rem; color: var(--text-muted); }
+
+/* ── Link ─────────────────────────────────────────────────────────────── */
+
+.link {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--bg-card);
+  color: inherit;
+  text-decoration: none;
+}
+.link:hover { background: var(--bg-card-hover); }
+.linkTitle { font-size: .84rem; font-weight: 800; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.linkHost { display: inline-flex; align-items: center; gap: 3px; font-size: .68rem; font-weight: 700; color: var(--accent); }
+
+@media (prefers-reduced-motion: reduce) {
+  .fill, .flash, .action { transition: none; }
+  .flash:hover, .action:hover:not(:disabled) { transform: none; }
+}

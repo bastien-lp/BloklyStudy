@@ -17,6 +17,7 @@
  */
 
 import { DEFAULT_PREFERENCES, LEGACY_DEFAULT_THEME_ID } from '../themes/themes';
+import { knownBadges } from '../data/badges';
 
 /** Themes an account may be on without ever choosing one (old and new default). */
 const DEFAULT_THEME_IDS = new Set([DEFAULT_PREFERENCES.themeId, LEGACY_DEFAULT_THEME_ID]);
@@ -72,7 +73,7 @@ export function usageProfile(main = {}) {
     xp: Number(doc.xp) || 0,
     streak: Number(doc.streak) || 0,
     totalFocusHours: Number(doc.totalFocusHours) || 0,
-    badges: asArray(doc.earnedBadges).length,
+    badges: knownBadges(doc.earnedBadges).length,
 
     subjects: subjects.length,
     chapters,

@@ -7,7 +7,9 @@
  * miniature of the app beside their settings (AppPreview): pointing at or
  * focusing a setting outlines the part of the miniature it changes, so each
  * setting explains itself. The preferences keep their shape (blokly-prefs-v3):
- * only how they are presented changed.
+ * only how they are presented changed; `navStyle` ('dock' | 'top': the
+ * navigation at the bottom of the screen or as a bar at the top, Interface →
+ * Tabs) was added, older saves take the default.
  *
  * Props: { prefs, userXp, onSave(draft), onClose, customAllowed }
  */
@@ -117,6 +119,18 @@ const varKey = key => `themeEditor.var_${key.slice(2).replace(/-/g, '_')}`;
 // Corner radius of the miniature for each radius style (the app's, scaled down).
 const MINI_RADIUS = { sharp: 2, normal: 8, bubbly: 16 };
 // The tabs of the miniature, the first one open, each with its own colour.
+/** A small picture of a screen with its navigation at the bottom (dock) or at the top. */
+function NavPicture({ top }) {
+  return (
+    <span aria-hidden="true" style={{ position:'relative', width:34, height:24, borderRadius:5,
+      border:'1.5px solid currentColor', opacity:.85, display:'block' }}>
+      <span style={top
+        ? { position:'absolute', left:2, right:2, top:2, height:4, borderRadius:2, background:'currentColor' }
+        : { position:'absolute', left:'50%', bottom:2, width:18, height:5, marginLeft:-9, borderRadius:3, background:'currentColor' }} />
+    </span>
+  );
+}
+
 const MINI_TABS = [['previewTabPlanning', '#4A90D9', CalendarDays], ['previewTabCards', '#9B59B6', Layers], ['previewTabFocus', '#E67E22', Timer]];
 
 /** The timer ring as each ring style draws it (also the style buttons' picture). */
@@ -842,6 +856,13 @@ export default function ThemeEditor({ prefs, userXp=0, onSave, onClose, customAl
                 </SettingsGroup>
 
                 <SettingsGroup title={t('themeEditor.secTabs')}>
+                  <Setting {...part('tabs')} title={t('themeEditor.navTitle')} hint={t('themeEditor.navHint')}>
+                    <Choice label={t('themeEditor.navTitle')} value={draft.navStyle === 'dock' ? 'dock' : 'top'} onChange={v=>update('navStyle',v)}
+                      options={[
+                        { v:'dock', l:t('themeEditor.navDock'), desc:t('themeEditor.navDockDesc'), visual:<NavPicture /> },
+                        { v:'top', l:t('themeEditor.navTop'), desc:t('themeEditor.navTopDesc'), visual:<NavPicture top /> },
+                      ]} />
+                  </Setting>
                   <Setting {...part('tabs')} title={t('themeEditor.tabColor')} hint={t('themeEditor.secTabsHint')}>
                     <div style={{ display:'flex', gap:6, alignItems:'center', flexWrap:'wrap' }}>
                       <div style={{ flex:'1 1 280px' }}>

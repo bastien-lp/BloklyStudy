@@ -15,8 +15,8 @@
 
 /** Screenshots, in display order. */
 export const SHOT_IDS = [
-  'planning', 'study', 'flashcards', 'repetition', 'exams', 'syntheses',
-  'stats', 'progress', 'reserve', 'journal', 'todo',
+  'planning', 'subjects', 'syntheses', 'study', 'flashcards', 'repetition',
+  'todo', 'stats', 'exams', 'progress', 'reserve',
 ];
 
 /** The eight families and their features, in reading order. */

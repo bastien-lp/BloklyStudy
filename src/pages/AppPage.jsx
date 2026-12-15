@@ -3,16 +3,46 @@
  * Owns cross-cutting state: XP/level, presence, unread counts (groups + DMs),
  * subjects CRUD, theme editor, dev panel and the per-page tutorial.
  *
- * Page routing: PAGE_MAP holds a render fn per tab. `groups`, `profile` and
- * `stats` are special-cased in the render (they need extra props); everything
- * else goes through the generic <ActivePage user prefs onTuto onNavigate
- * onManageSubjects/> (the last one opens the subject dialog).
+ * Page routing: PAGE_MAP holds a render fn per tab. `groups` and `profile`
+ * are special-cased in the render (they need extra props); everything else
+ * goes through the generic <ActivePage user prefs onTuto onNavigate
+ * onManageSubjects onOpenConv/> (onManageSubjects opens the subject dialog,
+ * onOpenConv opens a private conversation in Social).
+ *
+ * The To-do, Exams and Stats tabs are gone; what they held lives on elsewhere:
+ * the to-do list hangs on a cord above the planning (components/TodoCord), the
+ * exam timeline sits under the planning, the grade calculator and the stats
+ * overview are in Cours → Statistics, the leaderboard in Social (the groups tab), the
+ * badges in the profile and "Blokly right now" in About. Links and
+ * notifications that still name an old tab are redirected (MOVED_TABS); "todo"
+ * also lowers the to-do panel (lib/todoPanel).
+ *
+ * The Cours tab (pages/PageCours) took over Syntheses, Flashcards, Rév. J,
+ * Journal and Progression: its subjects overview opens each subject (chapters,
+ * documents, flashcards, spaced reviews), and Statistics, Progression and
+ * Journal are its sub-tabs. The public library and the community decks moved
+ * to Social → "Partages". Pages that point at one of those parts pass a
+ * one-shot intent (lib/pageIntent) and switch tab through onNavigate.
+ *
+ * Every switch a page, a link or a notification asks for goes through
+ * navigate(): an old tab id (MOVED_TABS) opens where its content lives now,
+ * with the intent that shows the right part of it.
  *
  * The account's settings (language, appearance editor, the About page, sign
  * out) live in the profile view (components/AccountActions), not in the top
- * bar: About left the tab bar but is still a page (`whoarewe`). The dock holds
- * Planning, Groups, the study timer, Home (the Réserve) and Syntheses; the
- * subject dialog opens from the Planning and Exams pages.
+ * bar: About left the tab bar but is still a page (`whoarewe`). The subject
+ * dialog opens from the Planning page (and its exam timeline) and from Cours.
+ *
+ * NAVIGATION, one of two (prefs.navStyle, Personnaliser → Interface → Tabs):
+ * a bar under the top bar (default) or the floating dock at the bottom of the
+ * screen (DraggableDock). Both hold the same places, in the same order:
+ * Planning, Cours, the study timer (bigger), Home (the Réserve) and Social
+ * (the groups tab). The notebooks are not in it: they open from Cours. With the
+ * bar, `--dock-h` is 0, so nothing keeps room for a dock that is not there.
+ * Moving between two of these places slides the page sideways, in the
+ * direction of the move along the bar (left to right = the new page comes
+ * from the right); any other switch (profile, About…) fades. With reduced
+ * motion (MotionConfig in App), only the fade remains.
  *
  * Referral (components/ReferralHub, lib/referral): the hub is mounted under
  * the tab bar; "Invite" sits in the top bar and in the profile's actions, and a
@@ -21,7 +51,7 @@
  * Props: { user, prefs, setPrefs, setUserXp, devUnlocked, setDevUnlocked }
  */
 
-import { useState, useEffect, useRef, lazy, Suspense } from 'react';
+import { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react';
 import { signOut } from 'firebase/auth';
 import { motion, AnimatePresence } from 'motion/react';
 import { auth, db, rtdb } from '../firebase/config';
@@ -31,10 +61,9 @@ import Aurora from '../components/Aurora';
 import { TutoModal } from '../components/TutoModal';
 import AccountActions from '../components/AccountActions';
 import {
-  CalendarDays, CheckSquare, TrendingUp, FileText,
-  Layers, RefreshCw, CalendarClock, BarChart2, Users,
-  BookOpen, Zap, Play, Home, Gift,
-  LibraryBig, TreePine, Wrench, NotebookPen, ChevronRight, Settings, Pencil, Trash2,
+  CalendarDays, GraduationCap, Users,
+  Zap, Play, Home, Gift,
+  LibraryBig, Wrench, NotebookPen, ChevronRight, Settings, Pencil, Trash2,
 } from 'lucide-react';
 import { useTranslation } from '../i18n';
 import { isDue } from '../data/repetition';
@@ -45,8 +74,9 @@ import { resolveOwnPhoto, adoptAccountPhoto } from '../lib/profilePhoto';
 import { adoptPublicName } from '../lib/publicName';
 import { visibleTabs, featureOfTab, isEnabled } from '../lib/features';
 import { startPresence, clearPresence } from '../lib/presence';
+import OnlineBadge from '../components/OnlineBadge';
 import { isAdmin, ADMIN_UIDS } from '../lib/admin';
-import { auditBadges } from '../lib/badgeAudit';
+import BadgeWatcher from '../components/BadgeWatcher';
 import InstallPrompt from '../components/InstallPrompt';
 import DraggableDock, { DockSeparator } from '../components/DraggableDock';
 import { dockLift } from '../lib/dockEdge';
@@ -64,24 +94,22 @@ import { BloklyMark } from '../components/BloklyLogo';
 import { endGuestSession } from '../firebase/guest';
 import { PAGE_MAX_W } from '../components/ui/scale';
 import ReferralHub from '../components/ReferralHub';
+import PresenceCheck from '../components/PresenceCheck';
+import PodiumReward from '../components/PodiumReward';
 import { openInviteSheet, signalLevelUp } from '../lib/referral';
+import { requestTodoPanel } from '../lib/todoPanel';
+import { setPageIntent } from '../lib/pageIntent';
+import { useMediaQuery } from '../lib/useMediaQuery';
 
 // Each tab is a separate chunk, loaded the first time it is opened. This keeps
 // the initial authenticated bundle small — a user who never opens Stats or the
 // Study timer never downloads their code (or their heavy chart/animation deps).
 // Aurora (always-visible background) and TutoModal (always mounted) stay static.
-const PageExams      = lazy(() => import('./PageExams'));
-const PageTodo       = lazy(() => import('./PageTodo'));
 const PageStudy      = lazy(() => import('./PageStudy'));
 const PagePlanning   = lazy(() => import('./PagePlanning'));
-const PageSyntheses  = lazy(() => import('./PageSyntheses'));
-const PageRepetition = lazy(() => import('./PageRepetition'));
+const PageCours      = lazy(() => import('./PageCours'));
 const PageGroups     = lazy(() => import('./PageGroups'));
-const PageStats      = lazy(() => import('./PageStats'));
 const PageWhoarewe   = lazy(() => import('./PageWhoarewe'));
-const PageFlashcards = lazy(() => import('./PageFlashcards'));
-const PageProgress   = lazy(() => import('./PageProgress'));
-const PageJournal    = lazy(() => import('./PageJournal'));
 const PageProfile    = lazy(() => import('./PageProfile'));
 const PageReserve    = lazy(() => import('./PageReserve'));
 const PageNotebooks  = lazy(() => import('./PageNotebooks'));
@@ -111,40 +139,30 @@ function playPing() {
 }
 
 // Generic page renderers per tab. `onNavigate` lets a page jump to another tab
-// (e.g. PageTodo's "see in spaced review" link).
+// (e.g. the planning's review chips, which lead to the spaced reviews in Cours).
 const PAGE_MAP = {
   planning:   ({ user, onTuto, onNavigate, onManageSubjects }) => <PagePlanning user={user} onTuto={onTuto} onNavigate={onNavigate} onManageSubjects={onManageSubjects} />,
-  todo:       ({ user, onTuto, onNavigate }) => <PageTodo user={user} onTuto={onTuto} onNavigate={onNavigate} />,
-  progress:   ({ user, onTuto }) => <PageProgress user={user} onTuto={onTuto} />,
-  syntheses:  ({ user, onTuto, onNavigate }) => <PageSyntheses user={user} onTuto={onTuto} onNavigate={onNavigate} />,
-  flashcards: ({ user, onTuto }) => <PageFlashcards user={user} onTuto={onTuto} />,
-  repetition: ({ user, onTuto, onNavigate }) => <PageRepetition user={user} onTuto={onTuto} onNavigate={onNavigate} />,
-  exams:      ({ user, onTuto, onManageSubjects }) => <PageExams user={user} onTuto={onTuto} onManageSubjects={onManageSubjects} />,
-  stats:      ({ user, onTuto }) => <PageStats user={user} onTuto={onTuto} />,
-  journal:    ({ user, onTuto }) => <PageJournal user={user} onTuto={onTuto} />,
-  whoarewe:   ({ user, onTuto }) => <PageWhoarewe user={user} onTuto={onTuto} />,
+  cours:      ({ user, onTuto, onNavigate, onManageSubjects }) => <PageCours user={user} onTuto={onTuto} onNavigate={onNavigate} onManageSubjects={onManageSubjects} />,
+  whoarewe:   ({ user, onTuto, onOpenConv }) => <PageWhoarewe user={user} onTuto={onTuto} onOpenConv={onOpenConv} />,
   study:      ({ user, prefs, onTuto }) => <PageStudy user={user} prefs={prefs} onTuto={onTuto} />,
   profile:    ({ user }) => <PageProfile user={user} />,
   reserve:    ({ user, prefs, onNavigate }) => <PageReserve user={user} prefs={prefs} onNavigate={onNavigate} />,
-  notebooks:  ({ user }) => <PageNotebooks user={user} />,
+  notebooks:  ({ user, onNavigate }) => <PageNotebooks user={user} onNavigate={onNavigate} />,
 };
 
-// Tab bar definition. `labelKey` resolves to a localized label.
+// Navigation (dock or top bar) definition. `labelKey` resolves to a localized
+// label. The study timer sits between Cours and Home (see the render).
 const TABS = [
   { id: 'planning',   Icon: CalendarDays,  labelKey: 'app.tabPlanning',   color: '#4A90D9' },
-  { id: 'todo',       Icon: CheckSquare,   labelKey: 'app.tabTodo',       color: '#27AE60' },
-  { id: 'progress',   Icon: TrendingUp,    labelKey: 'app.tabProgress',   color: '#9B59B6' },
-  { id: 'syntheses',  Icon: FileText,      labelKey: 'app.tabSyntheses',  color: '#4A90D9' },
-  { id: 'flashcards', Icon: Layers,        labelKey: 'app.tabFlashcards', color: '#9B59B6' },
-  { id: 'repetition', Icon: RefreshCw,     labelKey: 'app.tabRepetition', color: '#E74C3C' },
-  { id: 'exams',      Icon: CalendarClock, labelKey: 'app.tabExams',      color: '#E74C3C' },
-  { id: 'stats',      Icon: BarChart2,     labelKey: 'app.tabStats',      color: '#E74C3C' },
-  { id: 'reserve',    Icon: TreePine,      labelKey: 'app.tabReserve',    color: '#27AE60' },
+  { id: 'cours',      Icon: GraduationCap, labelKey: 'app.tabCours',      color: '#9B59B6' },
+  { id: 'reserve',    Icon: Home,          labelKey: 'app.tabReserve',    color: '#27AE60' },
   { id: 'groups',     Icon: Users,         labelKey: 'app.tabGroups',     color: '#27AE60' },
-  { id: 'journal',    Icon: BookOpen,      labelKey: 'app.tabJournal',    color: '#E67E22' },
   // About ('whoarewe') is not in the bar any more: it opens from the profile.
+  // Progression, Syntheses, Flashcards, Rév. J and Journal live in Cours.
   // In development: administrators only (see visibleTabs). Drop `adminOnly` to release it.
-  { id: 'notebooks',  Icon: NotebookPen,   labelKey: 'app.tabNotebooks',  color: '#E67E22', adminOnly: true },
+  // Not in the navigation (`offNav`): the notebooks open from Cours — a
+  // chapter's notebook ("Notes") or the subject "Sans matière".
+  { id: 'notebooks',  Icon: NotebookPen,   labelKey: 'app.tabNotebooks',  color: '#E67E22', adminOnly: true, offNav: true },
 ];
 
 /** Screens that need a real account: a guest session shows GuestLocked instead. */
@@ -153,16 +171,56 @@ const GUEST_LOCKED_TABS = new Set(['groups', 'profile']);
 /** Tabs a link or a notification may open (`?tab=…`), so nothing else can be injected. */
 const OPENABLE_TABS = new Set([...TABS.filter(tab => !tab.adminOnly).map(tab => tab.id), 'study', 'profile', 'whoarewe']);
 
-/** Tab requested by the URL (e.g. a tapped notification), if valid. */
-function tabFromUrl() {
+/**
+ * Old tab ids that links, notifications and pages may still name, where their
+ * content lives now, and the part of it to open there (lib/pageIntent):
+ *   - Cours: Statistics (progress, stats), Progression (confidence), Journal,
+ *     the subjects (flashcards), all the spaced reviews (repetition) and all
+ *     the documents (syntheses);
+ *   - the planning: the exam timeline and the to-do cord ("todo" also lowers
+ *     the to-do panel: see the notification effect).
+ */
+const MOVED_TABS = {
+  progress:   { tab: 'cours', intent: { section: 'stats' } },
+  stats:      { tab: 'cours', intent: { section: 'stats' } },
+  confidence: { tab: 'cours', intent: { section: 'progression' } },
+  journal:    { tab: 'cours', intent: { section: 'journal' } },
+  flashcards: { tab: 'cours', intent: { section: 'subjects' } },
+  repetition: { tab: 'cours', intent: { section: 'subjects', all: 'reviews' } },
+  syntheses:  { tab: 'cours', intent: { section: 'subjects', all: 'docs' } },
+  exams:      { tab: 'planning' },
+  todo:       { tab: 'planning' },
+};
+
+/** Where an old tab id went, or null for a current one. */
+function movedTab(asked) {
+  return Object.prototype.hasOwnProperty.call(MOVED_TABS, asked ?? '') ? MOVED_TABS[asked] : null;
+}
+
+/** Leave the intent an old tab id asks for, before the page that reads it mounts. */
+function primeMovedTab(asked) {
+  const moved = movedTab(asked);
+  if (moved?.intent) setPageIntent(moved.tab, moved.intent);
+}
+
+/** The tab to open for an asked id, once moved tabs are redirected; null if not openable. */
+function openableTab(asked) {
+  const tab = movedTab(asked)?.tab ?? asked;
+  return OPENABLE_TABS.has(tab) ? tab : null;
+}
+
+/** The raw `?tab=` value of the URL, or null. */
+function askedTab() {
   try {
-    const asked = new URLSearchParams(window.location.search).get('tab');
-    // The confidence ratings now live on the Syntheses page.
-    const tab = asked === 'confidence' ? 'syntheses' : asked;
-    return OPENABLE_TABS.has(tab) ? tab : null;
+    return new URLSearchParams(window.location.search).get('tab');
   } catch {
     return null;
   }
+}
+
+/** Tab requested by the URL (e.g. a tapped notification), if valid. */
+function tabFromUrl() {
+  return openableTab(askedTab());
 }
 
 const COLORS = ['#E74C3C', '#E67E22', '#F1C40F', '#27AE60', '#4A90D9', '#9B59B6', '#1ABC9C', '#E91E63', '#FF5722', '#607D8B'];
@@ -510,23 +568,83 @@ function PageFallback() {
   );
 }
 
+/**
+ * The page's entrance and exit between tabs; `dir` is the move along the bar
+ * (+1 forward, -1 back, 0 elsewhere). The old page leaves on the side the
+ * move points away from, the new one comes from the other side.
+ */
+const SLIDE_X = 56;
+const SLIDE_EASE = [0.22, 1, 0.36, 1];
+const PAGE_SLIDE = {
+  enter: dir => ({ opacity: 0, x: dir * SLIDE_X, y: dir ? 0 : 12 }),
+  shown: { opacity: 1, x: 0, y: 0, transition: { duration: 0.28, ease: SLIDE_EASE } },
+  leave: dir => ({ opacity: 0, x: dir * -SLIDE_X, y: dir ? 0 : -12, transition: { duration: 0.14, ease: 'easeIn' } }),
+};
+
 export default function AppPage({ user, prefs, setPrefs, setUserXp, devUnlocked, setDevUnlocked, features = {} }) {
   const { t, lang } = useTranslation();
-  const [activeTab, setActiveTab] = useState(() => tabFromUrl() || 'planning');
+  const [activeTab, setActiveTab] = useState(() => {
+    primeMovedTab(askedTab()); // before the page that reads it mounts
+    return tabFromUrl() || 'planning';
+  });
+  // Bumped when a switch carries an intent, so the page mounts again and reads
+  // it even when it is already the open tab.
+  const [pageSeq, setPageSeq] = useState(0);
+
+  /** Switch tab for a page, a link or a notification: old ids open where their content went. */
+  const navigate = useCallback(asked => {
+    const moved = movedTab(asked);
+    if (moved?.intent) {
+      setPageIntent(moved.tab, moved.intent);
+      setPageSeq(n => n + 1);
+    }
+    setActiveTab(moved ? moved.tab : asked);
+  }, [setActiveTab]);
   // What the tab bar offers, and what a closed tab does (lib/features.js).
   const admin = isAdmin(user);
   const shownTabs = visibleTabs(TABS, features, admin);
   const activeClosed = !isEnabled(features, featureOfTab(activeTab));
+  // Dock (default) or top bar; either way Planning and Cours come before the
+  // study timer, the rest after it.
+  const navTop = prefs?.navStyle !== 'dock';
+  const navTabs = shownTabs.filter(tab => !tab.offNav);
+  const navLead = navTabs.filter(tab => tab.id === 'planning' || tab.id === 'cours');
+  const navTail = navTabs.filter(tab => !navLead.includes(tab));
+
+  // The side the page slides from: +1 when the new tab is further along the
+  // bar, -1 when it is before, 0 (a fade) off the bar. Updated during render
+  // when the tab changes (React's pattern for state derived from a change).
+  const [tabMove, setTabMove] = useState({ tab: activeTab, dir: 0 });
+  if (tabMove.tab !== activeTab) {
+    const order = [...navLead.map(tab => tab.id), 'study', ...navTail.map(tab => tab.id)];
+    const from = order.indexOf(tabMove.tab);
+    const to = order.indexOf(activeTab);
+    setTabMove({ tab: activeTab, dir: from < 0 || to < 0 ? 0 : Math.sign(to - from) });
+  }
+  const phoneNav = useMediaQuery('(max-width: 599px)');
+
+  // No dock, no room kept for it (main column, planner grids, Home scene).
+  useEffect(() => {
+    if (!navTop) return undefined;
+    const rootStyle = document.documentElement.style;
+    rootStyle.setProperty('--dock-h', '0px');
+    return () => rootStyle.removeProperty('--dock-h');
+  }, [navTop]);
 
   // Notifications: open the requested tab (URL on a cold start, message when already open).
+  // The old "todo" tab opens the planning with its to-do panel lowered.
   useEffect(() => {
+    if (askedTab() === 'todo') requestTodoPanel();
     if (tabFromUrl()) window.history.replaceState(null, '', window.location.pathname + window.location.hash);
     const onMessage = e => {
-      if (e.data?.type === 'blokly:open-tab' && OPENABLE_TABS.has(e.data.tab)) setActiveTab(e.data.tab);
+      if (e.data?.type !== 'blokly:open-tab') return;
+      if (!openableTab(e.data.tab)) return;
+      navigate(e.data.tab);
+      if (e.data.tab === 'todo') requestTodoPanel();
     };
     navigator.serviceWorker?.addEventListener('message', onMessage);
     return () => navigator.serviceWorker?.removeEventListener('message', onMessage);
-  }, []);
+  }, [navigate]);
   const [pendingConv, setPendingConv] = useState(null); // friend to open as DM from profile
   const [xp, setXp]               = useState(0);
   const [level, setLevel]         = useState(1);
@@ -561,13 +679,82 @@ export default function AppPage({ user, prefs, setPrefs, setUserXp, devUnlocked,
   const [showAddSubject, setShowAddSubject] = useState(false);
   const [showThemeEditor, setShowThemeEditor] = useState(false);
   const [subjects, setSubjects] = useState([]);
-  const badgeAuditRef = useRef(false); // retroactive badge catch-up runs once per session
   const lastLevelRef = useRef(null);   // the level last seen, to notice a new one (referral reminder)
   const [devClicks, setDevClicks]       = useState(0);
   const [devCodeInput, setDevCodeInput] = useState('');
   const [showDevCode, setShowDevCode]   = useState(false);
   const [showDevPanel, setShowDevPanel] = useState(false);
   const [tutoPage, setTutoPage] = useState(null);
+
+  /** A place's badge: the reviews due on Cours, the unread messages on Social. */
+  const navBadge = id => (id === 'cours' ? srDueCount : id === 'groups' ? unreadBadge : 0);
+  const BADGE_TONE = { cours: '#E74C3C', groups: '#27AE60' };
+
+  /** The colours of the active place, by the tab colour preference. */
+  function tabTint(tab) {
+    if (prefs?.tabColorMode === 'accent') return { fg: 'var(--accent)', bg: 'var(--accent-subtle)', ring: 'var(--accent-glow)' };
+    const own = prefs?.tabColorMode === 'uniform' ? (prefs?.tabUniformColor || '#4A90D9') : tab.color;
+    return { fg: own, bg: `${own}18`, ring: `${own}30` };
+  }
+
+  /** One place of the top navigation. */
+  function renderTopTab(tab) {
+    const isActive = activeTab === tab.id;
+    const closed = !isEnabled(features, featureOfTab(tab.id));
+    const tint = tabTint(tab);
+    const badge = navBadge(tab.id);
+    return (
+      <button key={tab.id} type="button" onClick={() => setActiveTab(tab.id)}
+        ref={isActive ? activeTabRef : undefined}
+        aria-current={isActive ? 'page' : undefined}
+        className="app-tab"
+        style={{ display: 'flex', flexDirection: phoneNav ? 'column' : 'row', alignItems: 'center', gap: phoneNav ? 2 : 6,
+          padding: phoneNav ? '5px 8px' : '7px 12px', border: 'none', cursor: 'pointer', borderRadius: 10,
+          whiteSpace: 'nowrap', flexShrink: 0, transition: 'background .2s, color .2s',
+          background: isActive ? tint.bg : 'transparent',
+          outline: isActive ? `1px solid ${tint.ring}` : 'none',
+          color: isActive ? tint.fg : 'var(--text-muted)',
+          opacity: closed ? .55 : 1,
+          fontFamily: 'inherit', fontSize: phoneNav ? '.62rem' : '.8rem', fontWeight: isActive ? 700 : 500,
+          position: 'relative' }}>
+        <tab.Icon size={phoneNav ? 18 : 15} strokeWidth={isActive ? 2.3 : 1.9} aria-hidden="true" />
+        {t(tab.labelKey)}
+        {badge > 0 && (
+          <span style={{ position: 'absolute', top: 2, right: 2, minWidth: 14, height: 14, borderRadius: 7, background: BADGE_TONE[tab.id], color: '#fff', fontSize: '.5rem', fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '0 3px', lineHeight: 1 }}>
+            {badge}
+          </span>
+        )}
+      </button>
+    );
+  }
+
+  /** One place of the dock: an icon, its name on hover. */
+  function renderDockTab(tab, edge) {
+    const isActive = activeTab === tab.id;
+    const closed = !isEnabled(features, featureOfTab(tab.id));
+    const badge = navBadge(tab.id);
+    const label = t(tab.labelKey);
+    return (
+      <motion.button key={tab.id}
+        onClick={() => setActiveTab(tab.id)}
+        whileHover={{ scale: 1.2, ...dockLift(edge, 4) }} whileTap={{ scale: .95 }}
+        title={label} aria-label={label} aria-current={isActive ? 'page' : undefined}
+        style={{ width: 40, height: 40, borderRadius: 12, border: 'none', cursor: 'pointer',
+          background: isActive ? 'var(--accent-subtle)' : 'var(--bg-card)',
+          display: 'flex', alignItems: 'center', justifyContent: 'center',
+          color: isActive ? 'var(--accent)' : 'var(--text-muted)',
+          boxShadow: isActive ? '0 0 12px var(--accent-glow)' : 'none',
+          opacity: closed ? .55 : 1,
+          transition: 'background .2s, box-shadow .2s, color .2s', position: 'relative' }}>
+        <tab.Icon size={18} strokeWidth={isActive ? 2.2 : 1.8} aria-hidden="true" />
+        {badge > 0 && (
+          <span style={{ position: 'absolute', top: -3, right: -3, minWidth: 16, height: 16, borderRadius: 8, background: BADGE_TONE[tab.id], color: '#fff', fontSize: '.52rem', fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '0 3px', lineHeight: 1 }}>
+            {badge}
+          </span>
+        )}
+      </motion.button>
+    );
+  }
 
   // Thirteen tabs, four of them visible on a phone: the active one is
   // scrolled into view whenever it changes, so the page you are on is never
@@ -757,17 +944,6 @@ export default function AppPage({ user, prefs, setPrefs, setUserXp, devUnlocked,
         adoptPublicName(user, d).catch(() => {});
         setShowOnline(d.profile?.privacy?.online !== false);
         setMainDoc(d);
-
-        // Badges added to the catalogue after a threshold was already passed
-        // are never re-checked by the Cloud Function, so they stayed locked.
-        // Catch them up once per session, from this first real snapshot.
-        if (!badgeAuditRef.current) {
-          badgeAuditRef.current = true;
-          auditBadges(user.uid, d);
-        } else {
-          // Client-only badges unlock live (see lib/badgeAudit.js). Writes only when one is due.
-          auditBadges(user.uid, d, { liveOnly: true });
-        }
       }
     });
     return unsub;
@@ -919,15 +1095,10 @@ export default function AppPage({ user, prefs, setPrefs, setUserXp, devUnlocked,
         {/* Right — counters, XP & profile */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, justifyContent: 'flex-end' }}>
 
-          {/* "Online" badge — compacted on mobile */}
+          {/* "Online" badge — compacted on mobile; opens who that is (components/OnlineBadge) */}
           {onlineCount > 0 && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 4, padding: '3px 6px', borderRadius: 12,
-              background: 'rgba(39,174,96,.1)', border: '1px solid rgba(39,174,96,.15)' }}>
-              <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#27AE60', display: 'inline-block' }} />
-              <span style={{ fontSize: '0.6rem', color: 'rgba(39,174,96,.9)', fontWeight: 700, display: 'inline-block' }}>
-                {onlineCount}<span className="hide-mobile">{t('app.onlineSuffix')}</span>
-              </span>
-            </div>
+            <OnlineBadge count={onlineCount} user={user}
+              onOpenConv={(friend) => { setPendingConv(friend); setActiveTab('groups'); }} />
           )}
 
           {/* Focus chrono — appears just left of the XP pill while a session runs off the study tab */}
@@ -993,70 +1164,55 @@ export default function AppPage({ user, prefs, setPrefs, setUserXp, devUnlocked,
         </div>
       </div>
 
-      {/* ── Tabs bar ── */}
+      {/* ── Top navigation (prefs.navStyle 'top') ── */}
       {/* Closed features (lib/features.js) leave the bar; an administrator
-          keeps them, with a dot, so what is being fixed stays reachable. */}
-      <div ref={tabsBarRef} style={{ overflowX: 'auto', scrollbarWidth: 'none',
-        background: 'var(--bg-nav)', borderBottom: '1px solid var(--border)',
-        position: 'sticky', top: 56, zIndex: 99 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 4, padding: '5px 8px', width: 'max-content', minWidth: '100%', justifyContent: 'center' }}>
-          {shownTabs.map(tab => {
-            const isActive = activeTab === tab.id;
-            const closed = !isEnabled(features, featureOfTab(tab.id));
-            return (
-              <button key={tab.id} onClick={() => setActiveTab(tab.id)}
-                ref={isActive ? activeTabRef : undefined}
-                className="app-tab"
-                style={{ display: 'flex', alignItems: 'center', gap: 4,
-                  padding: '6px 10px', border: 'none', cursor: 'pointer', borderRadius: 8,
-                  whiteSpace: 'nowrap', flexShrink: 0, transition: 'all .2s',
-                  background: isActive ? `${
-                    prefs?.tabColorMode === 'accent' ? 'var(--accent-subtle)' :
-                    prefs?.tabColorMode === 'uniform' ? (prefs?.tabUniformColor || tab.color) + '18' :
-                    tab.color + '18'
-                  }` : 'transparent',
-                  opacity: closed ? .55 : 1,
-                  color: isActive ? (
-                    prefs?.tabColorMode === 'accent' ? 'var(--accent)' :
-                    prefs?.tabColorMode === 'uniform' ? (prefs?.tabUniformColor || '#4A90D9') :
-                    tab.color
-                  ) : 'var(--text-muted)',
-                  fontSize: '.75rem', fontWeight: isActive ? 700 : 400,
-                  outline: isActive ? `1px solid ${
-                    prefs?.tabColorMode === 'uniform' ? (prefs?.tabUniformColor || tab.color) + '30' :
-                    prefs?.tabColorMode === 'accent' ? 'var(--accent-glow)' :
-                    tab.color + '30'
-                  }` : 'none',
-                  position: 'relative' }}>
-                <tab.Icon size={14} strokeWidth={isActive ? 2.2 : 1.8} />
-                {t(tab.labelKey)}
-                {tab.id === 'repetition' && srDueCount > 0 && (
-                  <span style={{ position: 'absolute', top: 2, right: 2, minWidth: 14, height: 14, borderRadius: 7, background: '#E74C3C', color: '#fff', fontSize: '.5rem', fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '0 3px', lineHeight: 1 }}>
-                    {srDueCount}
-                  </span>
-                )}
-                {tab.id === 'groups' && unreadBadge > 0 && (
-                  <span style={{ position: 'absolute', top: 2, right: 2, minWidth: 14, height: 14, borderRadius: 7, background: '#27AE60', color: '#fff', fontSize: '.5rem', fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '0 3px', lineHeight: 1 }}>
-                    {unreadBadge}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-      </div>
+          keeps them, dimmed, so what is being fixed stays reachable. On a
+          phone each place stacks its icon over its name, so all fit. */}
+      {navTop && (
+        <nav ref={tabsBarRef} aria-label={t('app.navLabel')} style={{ overflowX: 'auto', scrollbarWidth: 'none',
+          background: 'var(--bg-nav)', borderBottom: '1px solid var(--border)',
+          position: 'sticky', top: 56, zIndex: 99 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: phoneNav ? 2 : 6,
+            padding: phoneNav ? '4px 6px' : '6px 10px', width: 'max-content', minWidth: '100%',
+            justifyContent: phoneNav ? 'space-around' : 'center' }}>
+            {navLead.map(tab => renderTopTab(tab))}
+            <button type="button" onClick={() => setActiveTab('study')}
+              ref={activeTab === 'study' ? activeTabRef : undefined}
+              aria-current={activeTab === 'study' ? 'page' : undefined}
+              style={{ display: 'flex', flexDirection: phoneNav ? 'column' : 'row', alignItems: 'center',
+                gap: phoneNav ? 2 : 7, padding: phoneNav ? '6px 14px' : '8px 20px', margin: phoneNav ? '0 2px' : '0 8px',
+                minHeight: 44, border: 'none', cursor: 'pointer', borderRadius: phoneNav ? 16 : 999,
+                background: activeTab === 'study' ? 'var(--accent)' : 'var(--accent-subtle)',
+                color: activeTab === 'study' ? 'var(--bg-base)' : 'var(--accent)',
+                boxShadow: activeTab === 'study' ? '0 0 16px var(--accent-glow)' : 'none',
+                fontFamily: 'inherit', fontSize: phoneNav ? '.7rem' : '.9rem', fontWeight: 800,
+                whiteSpace: 'nowrap', flexShrink: 0, transition: 'background .2s, color .2s, box-shadow .2s' }}>
+              <Play size={phoneNav ? 20 : 17} strokeWidth={0} fill="currentColor" aria-hidden="true" />
+              {t('app.tabStudy')}
+            </button>
+            {navTail.map(tab => renderTopTab(tab))}
+          </div>
+        </nav>
+      )}
 
       {/* Referral: an invited friend's steps, the reminders, the invite sheet. */}
       {!user.isGuest && <ReferralHub user={user} pseudo={pseudo} />}
 
+      {/* The day and week rankings pay coins: the "still there?" of a long
+          focus, and the prize to unwrap the day after. */}
+      {!user.isGuest && <PresenceCheck />}
+      {!user.isGuest && <PodiumReward user={user} />}
+      <BadgeWatcher user={user} main={mainDoc} />
+
       {/* ── Page content ── */}
       <main style={{ flex: 1, padding: 'clamp(0.75rem, 3vw, 1.5rem)', overflowY: 'auto',
+        /* The sideways slide between tabs must not open a horizontal scrollbar. */
+        overflowX: 'hidden',
         /* Clear the floating dock: its height plus a breath of margin. */
         paddingBottom: 'calc(var(--dock-h) + 1.5rem)' }}>
-        <AnimatePresence mode="wait">
-          <motion.div key={activeTab}
-            initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -12 }}
-            transition={{ duration: 0.2 }}>
+        <AnimatePresence mode="wait" custom={tabMove.dir}>
+          <motion.div key={`${activeTab}:${pageSeq}`} custom={tabMove.dir} variants={PAGE_SLIDE}
+            initial="enter" animate="shown" exit="leave">
             <Suspense fallback={<PageFallback />}>
               {activeClosed && !admin
                 ? <ClosedPage admin={false} />
@@ -1071,7 +1227,7 @@ export default function AppPage({ user, prefs, setPrefs, setUserXp, devUnlocked,
                 ? <GuestLocked tab={activeTab} />
                 : activeTab === 'groups'
                 ? <PageGroups user={user} prefs={prefs} unreadByGroup={unreadByGroup}
-                    pendingConv={pendingConv} onConvOpened={() => setPendingConv(null)}
+                    pendingConv={pendingConv} onConvOpened={() => setPendingConv(null)} onNavigate={navigate}
                     onMarkRead={(groupId) => {
                       const key = `blokly-lastread-${groupId}-${user.uid}`;
                       localStorage.setItem(key, new Date().toISOString());
@@ -1084,11 +1240,10 @@ export default function AppPage({ user, prefs, setPrefs, setUserXp, devUnlocked,
                 : activeTab === 'profile'
                 ? <PageProfile user={user} actions={accountActions}
                     onOpenConv={(friend) => { setPendingConv(friend); setActiveTab('groups'); }} />
-                : activeTab === 'stats'
-                ? <PageStats user={user} onOpenConv={(friend) => { setPendingConv(friend); setActiveTab('groups'); }} />
                 : <>
                   {activeClosed && admin && <ClosedPage admin />}
-                  <ActivePage user={user} prefs={prefs} onTuto={setTutoPage} onNavigate={setActiveTab} onManageSubjects={() => setShowAddSubject(true)} />
+                  <ActivePage user={user} prefs={prefs} onTuto={setTutoPage} onNavigate={navigate} onManageSubjects={() => setShowAddSubject(true)}
+                    onOpenConv={(friend) => { setPendingConv(friend); setActiveTab('groups'); }} />
                 </>
               }
             </Suspense>
@@ -1096,79 +1251,44 @@ export default function AppPage({ user, prefs, setPrefs, setUserXp, devUnlocked,
         </AnimatePresence>
       </main>
 
-      {/* ── Dock (movable by mouse or touch, see DraggableDock) ── */}
-      <DraggableDock gripLabel={t('app.dockMove')} showLabel={t('app.dockShow')}>
-        {edge => (
-          <>
-            {[
-              { Icon: CalendarDays, label: t('app.tabPlanning'), tab: 'planning' },
-              { Icon: Users,        label: t('app.tabGroups'),   tab: 'groups' },
-            ].map(item => (
-              <motion.button key={item.tab}
-                onClick={() => setActiveTab(item.tab)}
-                whileHover={{ scale: 1.2, ...dockLift(edge, 4) }} whileTap={{ scale: .95 }} title={item.label}
-                style={{ width: 40, height: 40, borderRadius: 12, border: 'none', cursor: 'pointer',
-                  background: activeTab === item.tab ? 'var(--accent-subtle)' : 'var(--bg-card)',
-                  display: 'flex', alignItems: 'center', justifyContent: 'center',
-                  color: activeTab === item.tab ? 'var(--accent)' : 'var(--text-muted)',
-                  boxShadow: activeTab === item.tab ? '0 0 12px var(--accent-glow)' : 'none',
-                  transition: 'background .2s, box-shadow .2s, color .2s', position: 'relative' }}>
-                <item.Icon size={18} strokeWidth={activeTab === item.tab ? 2.2 : 1.8} />
-                {item.tab === 'groups' && unreadBadge > 0 && (
-                  <span style={{ position: 'absolute', top: -3, right: -3, minWidth: 16, height: 16, borderRadius: 8, background: '#27AE60', color: '#fff', fontSize: '.52rem', fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '0 3px', lineHeight: 1, boxShadow: '0 0 6px rgba(39,174,96,.6)' }}>
-                    {unreadBadge}
-                  </span>
+      {/* ── Dock (prefs.navStyle 'dock'; movable by mouse or touch, see DraggableDock) ── */}
+      {!navTop && (
+        <DraggableDock gripLabel={t('app.dockMove')} showLabel={t('app.dockShow')}>
+          {edge => (
+            <>
+              {navLead.map(tab => renderDockTab(tab, edge))}
+
+              <DockSeparator edge={edge} />
+
+              {/* Study button, the biggest */}
+              <motion.button onClick={() => setActiveTab('study')}
+                whileHover={{ scale: 1.12, ...dockLift(edge, 5) }} whileTap={{ scale: .95 }}
+                title={t('app.studyMode')} aria-label={t('app.studyMode')}
+                aria-current={activeTab === 'study' ? 'page' : undefined}
+                style={{ width: 56, height: 56, borderRadius: '50%', border: 'none', cursor: 'pointer',
+                  position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                  background: activeTab === 'study' ? 'var(--accent)' : 'var(--accent-subtle)',
+                  boxShadow: activeTab === 'study' ? '0 0 22px var(--accent-glow), 0 4px 16px rgba(0,0,0,.3)' : '0 2px 8px rgba(0,0,0,.2)',
+                  transition: 'background .3s, box-shadow .3s' }}>
+                {/* Pulsing ring when active */}
+                {activeTab === 'study' && (
+                  <motion.div
+                    animate={{ scale: [1, 1.25, 1], opacity: [0.5, 0, 0.5] }}
+                    transition={{ duration: 2, repeat: Infinity, ease: 'easeInOut' }}
+                    style={{ position: 'absolute', inset: -4, borderRadius: '50%', border: '2px solid var(--accent)', pointerEvents: 'none' }}
+                  />
                 )}
+                <Play size={20} strokeWidth={0} aria-hidden="true"
+                  style={{ color: activeTab === 'study' ? 'var(--bg-base)' : 'var(--accent)', fill: activeTab === 'study' ? 'var(--bg-base)' : 'var(--accent)', marginLeft: 2 }} />
               </motion.button>
-            ))}
 
-            <DockSeparator edge={edge} />
+              <DockSeparator edge={edge} />
 
-            {/* Study button */}
-            <motion.button onClick={() => setActiveTab('study')}
-              whileHover={{ scale: 1.12, ...dockLift(edge, 5) }} whileTap={{ scale: .95 }} title={t('app.studyMode')}
-              style={{ width: 56, height: 56, borderRadius: '50%', border: 'none', cursor: 'pointer',
-                position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center',
-                background: activeTab === 'study' ? 'var(--accent)' : 'var(--accent-subtle)',
-                boxShadow: activeTab === 'study' ? '0 0 22px var(--accent-glow), 0 4px 16px rgba(0,0,0,.3)' : '0 2px 8px rgba(0,0,0,.2)',
-                transition: 'background .3s, box-shadow .3s' }}>
-              {/* Pulsing ring when active */}
-              {activeTab === 'study' && (
-                <motion.div
-                  animate={{ scale: [1, 1.25, 1], opacity: [0.5, 0, 0.5] }}
-                  transition={{ duration: 2, repeat: Infinity, ease: 'easeInOut' }}
-                  style={{ position: 'absolute', inset: -4, borderRadius: '50%', border: '2px solid var(--accent)', pointerEvents: 'none' }}
-                />
-              )}
-              <Play size={20} strokeWidth={0} fill="var(--accent-glow)"
-                style={{ color: activeTab === 'study' ? '#fff' : 'var(--accent)', fill: activeTab === 'study' ? '#fff' : 'var(--accent)', marginLeft: 2 }} />
-            </motion.button>
-
-            <DockSeparator edge={edge} />
-
-            {/* Home (the Réserve) and Syntheses. They replaced "new subject"
-                (the dialog opens from Planning and Exams) and the theme editor
-                (now in the profile, with the other account settings). */}
-            {[
-              { Icon: Home,     label: t('app.tabReserve'),   tab: 'reserve' },
-              { Icon: FileText, label: t('app.tabSyntheses'), tab: 'syntheses' },
-            ].map(item => (
-              <motion.button key={item.tab}
-                onClick={() => setActiveTab(item.tab)}
-                whileHover={{ scale: 1.2, ...dockLift(edge, 4) }} whileTap={{ scale: .95 }}
-                title={item.label} aria-label={item.label}
-                style={{ width: 40, height: 40, borderRadius: 12, border: 'none', cursor: 'pointer',
-                  background: activeTab === item.tab ? 'var(--accent-subtle)' : 'var(--bg-card)',
-                  display: 'flex', alignItems: 'center', justifyContent: 'center',
-                  color: activeTab === item.tab ? 'var(--accent)' : 'var(--text-muted)',
-                  boxShadow: activeTab === item.tab ? '0 0 12px var(--accent-glow)' : 'none',
-                  transition: 'background .2s, box-shadow .2s, color .2s' }}>
-                <item.Icon size={18} strokeWidth={activeTab === item.tab ? 2.2 : 1.8} />
-              </motion.button>
-            ))}
-          </>
-        )}
-      </DraggableDock>
+              {navTail.map(tab => renderDockTab(tab, edge))}
+            </>
+          )}
+        </DraggableDock>
+      )}
 
       {showAddSubject && <SubjectModal subjects={subjects} onAdd={addSubject} onDelete={deleteSubject} onEdit={editSubject} onClose={() => setShowAddSubject(false)} />}
 

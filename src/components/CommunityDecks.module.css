@@ -1,0 +1,268 @@
+/* CommunityDecks — the shared flashcard decks (see the .jsx header).
+   It sits inside the "Partages" panel, so the decks are the only surfaces:
+   tinted cards with the subject's colour as a left stripe. */
+
+.root { display: flex; flex-direction: column; gap: 14px; }
+
+/* ── Search + share code ────────────────────────────────────────────────── */
+
+.toolbar { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.search {
+  flex: 2 1 220px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-input);
+  color: var(--text-muted);
+}
+.search:focus-within { border-color: var(--accent); }
+.search input {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: .84rem;
+}
+
+.codeBox {
+  flex: 1 1 220px;
+  display: flex;
+  border-radius: 12px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-input);
+  overflow: hidden;
+}
+.codeBox:focus-within { border-color: var(--accent); }
+.codeBox input {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: .84rem;
+}
+.codeBox button {
+  padding: 0 16px;
+  border: 0;
+  background: var(--accent);
+  color: var(--bg-base);
+  font-size: .8rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+/* ── Filter chips ───────────────────────────────────────────────────────── */
+
+.chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.chip {
+  padding: 6px 13px;
+  border-radius: 99px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: .74rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background .15s, color .15s, border-color .15s;
+}
+.chip:hover { color: var(--text-primary); }
+.chip[aria-pressed='true'] { border-color: var(--accent); background: var(--accent); color: var(--bg-base); }
+.chipRule { width: 1px; height: 18px; margin: 0 4px; background: var(--border); }
+
+.status, .empty {
+  margin: 0;
+  padding: 2rem 1rem;
+  text-align: center;
+  font-size: .84rem;
+  color: var(--text-muted);
+}
+.empty { border: 1px dashed var(--border); border-radius: 16px; }
+
+/* ── The decks ──────────────────────────────────────────────────────────── */
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr));
+  gap: 12px;
+}
+
+.deck {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+  padding: 14px 16px 14px 19px;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--c) 6%, var(--bg-card));
+  box-shadow: inset 3px 0 0 var(--c);
+}
+
+.deckTop { display: flex; align-items: center; gap: 6px; min-height: 20px; }
+.subject {
+  max-width: 70%;
+  padding: 2px 9px;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--c) 16%, transparent);
+  color: color-mix(in srgb, var(--c) 62%, var(--text-primary));
+  font-size: .62rem;
+  font-weight: 800;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.imports {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  font-size: .62rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.deckTitle { margin: 0; font-size: .92rem; font-weight: 800; color: var(--text-primary); line-height: 1.3; overflow-wrap: anywhere; }
+.desc { margin: 0; font-size: .74rem; line-height: 1.45; color: var(--text-secondary); }
+.meta { margin: 0; font-size: .68rem; color: var(--text-muted); }
+
+.preview {
+  margin: 2px 0 0;
+  padding: 8px 10px;
+  list-style: none;
+  max-height: 220px;
+  overflow-y: auto;
+  border-radius: 10px;
+  background: var(--bg-card-hover);
+}
+.preview li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 0;
+  font-size: .7rem;
+  color: var(--text-secondary);
+  border-bottom: 1px solid var(--border);
+}
+.preview li:last-child { border-bottom: 0; }
+.preview strong { color: var(--text-primary); }
+
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: auto; padding-top: 4px; }
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: .72rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.btn:hover { color: var(--text-primary); }
+.btn[data-on] { border-color: var(--danger); color: var(--danger); background: color-mix(in srgb, var(--danger) 10%, transparent); }
+.btn[data-danger] { border-color: color-mix(in srgb, var(--danger) 35%, transparent); color: var(--danger); }
+.confirmText { flex: 1 1 100%; font-size: .72rem; font-weight: 700; color: var(--danger); }
+
+.importBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+  padding: 7px 14px;
+  border-radius: 10px;
+  border: 0;
+  background: var(--accent);
+  color: var(--bg-base);
+  font-size: .76rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.btn:focus-visible, .importBtn:focus-visible, .chip:focus-visible, .codeBox button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* ── Import destination dialog ──────────────────────────────────────────── */
+
+.scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 1001;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background: rgba(0, 0, 0, .55);
+  backdrop-filter: blur(8px);
+}
+.dialog {
+  width: 380px;
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 1.4rem;
+  border-radius: 22px;
+  background: var(--bg-modal);
+  border: 1px solid var(--border);
+  box-shadow: var(--card-shadow);
+}
+.dialogHead { display: flex; align-items: flex-start; gap: 10px; }
+.dialogTitle {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: .98rem;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+.dialogTitle svg { flex-shrink: 0; color: var(--accent); }
+.iconBtn {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 10px;
+  border: 0;
+  background: var(--bg-card-hover);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.hint { margin: 0; font-size: .74rem; color: var(--text-muted); }
+.field { display: flex; flex-direction: column; gap: 4px; font-size: .7rem; font-weight: 700; color: var(--text-muted); }
+.field select {
+  width: 100%;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-input);
+  color: var(--text-primary);
+  font-size: .84rem;
+}
+.confirm {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 11px;
+  border-radius: 12px;
+  border: 0;
+  background: var(--accent);
+  color: var(--bg-base);
+  font-weight: 800;
+  cursor: pointer;
+}

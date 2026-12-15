@@ -27,6 +27,7 @@
 import { ref as dbRef, onValue, set, update, remove } from '../firebase/database';
 import { rtdb } from '../firebase/config';
 import { serverNow } from './serverClock';
+import { duoPath, isDuoRoom } from './duoRoom';
 
 export const QUIZ_COUNTS = [5, 8, 10, 12, 15, 20, 25, 30];
 export const QUIZ_SECONDS = [5, 10, 15, 20, 30, 45, 60];
@@ -143,9 +144,11 @@ export function isQuizStale(quiz, now = serverNow()) {
 
 // ── RTDB ────────────────────────────────────────────────────────────────────
 
-const quizRef = groupId => dbRef(rtdb, `groupQuiz/${groupId}/current`);
-const playersRef = groupId => dbRef(rtdb, `groupQuiz/${groupId}/players`);
-const playerRef = (groupId, uid) => dbRef(rtdb, `groupQuiz/${groupId}/players/${uid}`);
+/** A group's quiz, or a private conversation's (lib/duoRoom). */
+const quizRoot = groupId => (isDuoRoom(groupId) ? duoPath(groupId, 'quiz') : `groupQuiz/${groupId}`);
+const quizRef = groupId => dbRef(rtdb, `${quizRoot(groupId)}/current`);
+const playersRef = groupId => dbRef(rtdb, `${quizRoot(groupId)}/players`);
+const playerRef = (groupId, uid) => dbRef(rtdb, `${quizRoot(groupId)}/players/${uid}`);
 
 export const subscribeQuiz = (groupId, cb) => onValue(quizRef(groupId), s => cb(s.val()), () => cb(null));
 export const subscribePlayers = (groupId, cb) => onValue(playersRef(groupId), s => cb(s.val() || {}), () => cb({}));
@@ -175,7 +178,7 @@ export function joinQuiz(groupId, uid, pseudo) {
 
 /** Records my answer to question `index` (first answer only — the UI locks after it). */
 export function answerQuiz(groupId, uid, index, choice, ms) {
-  return set(dbRef(rtdb, `groupQuiz/${groupId}/players/${uid}/answers/${index}`), { c: choice, ms: Math.max(0, Math.round(ms)) });
+  return set(dbRef(rtdb, `${quizRoot(groupId)}/players/${uid}/answers/${index}`), { c: choice, ms: Math.max(0, Math.round(ms)) });
 }
 
 export const leaveQuiz = (groupId, uid) => remove(playerRef(groupId, uid));

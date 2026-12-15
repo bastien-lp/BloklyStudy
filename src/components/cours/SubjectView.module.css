@@ -1,0 +1,161 @@
+/* SubjectView — one subject of the Cours tab (see the .jsx header).
+   The header is the subject's cover (its colour as the spine); the tabs
+   are gone: a tool opened from a chapter replaces the shelf, under a bar
+   that leads back to it. */
+
+/* The same column as the tools inside (PAGE_MAX_W), so their edges line up. */
+.root { box-sizing: border-box; width: 100%; max-width: 960px; margin: 0 auto; display: flex; flex-direction: column; gap: 18px; }
+
+.back {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 6px 12px 6px 8px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: .8rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background .15s, color .15s;
+}
+.back:hover { background: var(--bg-card); color: var(--text-primary); }
+.back:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ── The cover ──────────────────────────────────────────────────────────── */
+
+.head {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px 20px;
+  flex-wrap: wrap;
+  padding: 22px 24px 20px 34px;
+  border-radius: 24px;
+  overflow: hidden;
+  background: var(--bg-modal);
+  box-shadow: var(--card-shadow);
+}
+.head::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 12px;
+  background: var(--c);
+}
+.head::after {
+  content: '';
+  position: absolute;
+  inset: 14px auto 14px 17px;
+  border-left: 2px dotted color-mix(in srgb, var(--c) 45%, transparent);
+}
+.headMain { flex: 1 1 260px; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.name {
+  margin: 0;
+  font-size: clamp(1.35rem, 3vw, 1.9rem);
+  font-weight: 900;
+  letter-spacing: -.02em;
+  line-height: 1.15;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+.exam {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  font-size: .8rem;
+  color: var(--text-secondary);
+}
+.exam > span:first-of-type::first-letter { text-transform: uppercase; }
+.exam > svg { color: var(--c); flex-shrink: 0; }
+.countdown {
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: .68rem;
+  font-weight: 800;
+  background: var(--bg-card-hover);
+  color: var(--text-muted);
+}
+.countdown[data-urgency='low'] { background: color-mix(in srgb, var(--success) 14%, transparent); color: var(--success); }
+.countdown[data-urgency='mid'] { background: color-mix(in srgb, var(--warning) 16%, transparent); color: var(--warning); }
+.countdown[data-urgency='high'] { background: color-mix(in srgb, var(--danger) 15%, transparent); color: var(--danger); }
+
+.progress { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; margin-top: 4px; max-width: 520px; }
+.progress .bar { min-width: 160px; }
+.bar { flex: 1; display: flex; height: 8px; border-radius: 99px; background: var(--border); overflow: hidden; }
+.bar > span { display: block; height: 100%; }
+.bar > span[data-status='done'] { background: var(--c); }
+.bar > span[data-status='wip'] { background: color-mix(in srgb, var(--c) 40%, var(--border)); }
+.barText { font-size: .72rem; font-weight: 700; color: var(--text-secondary); white-space: nowrap; }
+
+/* What the subject holds, under the progress. */
+.holds { margin: 2px 0 0; display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: .74rem; font-weight: 700; color: var(--text-secondary); }
+.holds > span { display: inline-flex; align-items: center; gap: 5px; }
+.holds > span > svg { color: var(--c); }
+.holds > span[data-tone='due'] { color: var(--accent); }
+.holds > span[data-tone='due'] > svg { color: var(--accent); }
+
+/* ── A tool opened from a chapter's notebook ─────────────────────────────── */
+
+.tool { min-width: 0; display: flex; flex-direction: column; gap: 16px; }
+.toolBar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+}
+.toolBack {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 38px;
+  max-width: 100%;
+  padding: 6px 14px 6px 10px;
+  border: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--c) 12%, var(--bg-card));
+  color: var(--text-primary);
+  font: inherit;
+  font-size: .8rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition: background .15s;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.toolBack > svg { flex-shrink: 0; color: var(--c); transition: transform .15s; }
+.toolBack:hover { background: color-mix(in srgb, var(--c) 20%, var(--bg-card)); }
+.toolBack:hover > svg { transform: translateX(-2px); }
+.toolBack:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.toolTitle {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 1.05rem;
+  font-weight: 900;
+  letter-spacing: -.01em;
+  color: var(--text-primary);
+}
+.toolTitle > svg { color: var(--c); }
+
+@media (max-width: 599px) {
+  .head { padding: 18px 16px 16px 28px; }
+  .toolTitle { font-size: .95rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toolBack > svg { transition: none; }
+}
+
+.loading { margin: 0; padding: 40px 0; text-align: center; font-size: .8rem; color: var(--text-muted); }

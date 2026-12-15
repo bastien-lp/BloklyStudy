@@ -975,8 +975,8 @@ export function ScreenStats({ t, formatNumber }) {
   const pct = Math.round((ACCOUNT.xpIn / ACCOUNT.xpNeed) * 100);
   // Real badge ids from src/data/badges.js, drawn by the same BadgeIcon the
   // Stats page uses. The first seven are shown as earned.
-  const badges = ['first_bloc', 'ten_cards', 'streak3', 'xp_1000', 'all_done', 'diamant', 'night_owl',
-    'memoriste', 'pret', 'focus_10h', 'marathonien', 'xp_25000'];
+  const badges = ['first_bloc', 'ten_cards', 'streak3', 'level10', 'challenge_week', 'diamant', 'night_owl',
+    'memoriste', 'pret', 'focus_10h', 'marathonien', 'level25'];
 
   return (
     <Page gap={20}>
