@@ -1,0 +1,40 @@
+.root { position: relative; display: inline-flex; }
+.button {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: color .15s, background .15s;
+}
+.button:hover, .button[aria-expanded='true'] { background: var(--bg-card-hover); color: var(--accent); }
+.button:focus-visible { outline: 3px solid var(--accent); outline-offset: 1px; }
+.bubble {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 50%;
+  z-index: 60;
+  display: block;
+  width: max-content;
+  max-width: min(300px, calc(100vw - 24px));
+  box-sizing: border-box;
+  padding: 13px 16px;
+  border-radius: 16px;
+  background: var(--bg-modal);
+  box-shadow: 0 16px 40px -12px rgba(0, 0, 0, .4), 0 0 0 1px var(--border);
+  color: var(--text-secondary);
+  font-size: .78rem;
+  font-weight: 500;
+  line-height: 1.55;
+  text-align: left;
+  text-wrap: pretty;
+  transform: translateX(calc(-50% + var(--shift, 0px)));
+}
+.bubble p { margin: 0; }
+.bubble p + p { margin-top: 7px; }
+.bubble strong { color: var(--text-primary); }

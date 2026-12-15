@@ -9,14 +9,16 @@
  * host), handled by lib/groupSession with the room id `open-{hostUid}`
  * (openRoomId). Joining uses the app-wide membership (focus/groupFocus), so
  * GroupSessionEngine keeps the time, the top-bar chrono shows it, and
- * lib/groupSessionBank credits it — with no group grove, since there is no
- * group.
+ * lib/groupSessionBank credits it. There is no group and so no grove, but
+ * every open session drops its minutes in one jar shared by everyone who
+ * came (grove/SharedJar).
  *
  * The section:
  *   - my open session, when I am in one: the live bar (GroupSessionPanel),
  *     host controls included, and its two full-screen views;
  *   - the other open sessions, gathering or running, with "Join";
- *   - "Start an open session" (the group creation modal's open variant).
+ *   - "Start an open session" (the group creation modal's open variant);
+ *   - the week's jar of the open sessions.
  * A guest (no account) sees the list's explanation but cannot start or join.
  * If the database refuses the read (its rules not published yet), the
  * section says the feature is not available yet and nothing else breaks.
@@ -41,6 +43,7 @@ import { enterFullscreen, exitFullscreen } from '../../lib/fullscreen';
 import { readSessionView, saveSessionView } from '../../lib/sessionView';
 import { notify, reportSaveError } from '../../lib/notify';
 import { GroupSessionBar, SessionFocusView, SessionFullscreen, NewSessionModal } from '../GroupSessionPanel';
+import { OpenSessionsJar } from '../grove/SharedJar';
 import styles from './OpenSessions.module.css';
 
 /** Same colour rule as the conversations, so a student keeps their colour. */
@@ -236,6 +239,8 @@ export default function OpenSessions({ user, prefs }) {
           })}
         </ul>
       )}
+
+      {!guest && <OpenSessionsJar user={user} />}
 
       <AnimatePresence>
         {showNew && <NewSessionModal open onClose={() => setShowNew(false)} onCreate={create} />}

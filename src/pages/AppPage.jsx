@@ -51,11 +51,11 @@
  * Props: { user, prefs, setPrefs, setUserXp, devUnlocked, setDevUnlocked }
  */
 
-import { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react';
+import { useState, useEffect, useMemo, useRef, useCallback, lazy, Suspense } from 'react';
 import { signOut } from 'firebase/auth';
 import { motion, AnimatePresence } from 'motion/react';
 import { auth, db, rtdb } from '../firebase/config';
-import { doc, getDoc, onSnapshot, collection, query, orderBy, limit, getDocs, updateDoc } from '../firebase/firestore';
+import { doc, getDoc, onSnapshot, collection, query, orderBy, where, limit, getDocs, updateDoc } from '../firebase/firestore';
 import { ref as dbRef, onValue } from '../firebase/database';
 import Aurora from '../components/Aurora';
 import { TutoModal } from '../components/TutoModal';
@@ -70,6 +70,7 @@ import { isDue } from '../data/repetition';
 import { GroupSessionEngine } from '../components/GroupSessionEngine';
 import { ChronoStack } from '../components/ChronoStack';
 import { reportSaveError } from '../lib/notify';
+import { groupReadAt, markRead, settleGroupMarkers } from '../lib/readMarkers';
 import { resolveOwnPhoto, adoptAccountPhoto } from '../lib/profilePhoto';
 import { adoptPublicName } from '../lib/publicName';
 import { visibleTabs, featureOfTab, isEnabled } from '../lib/features';
@@ -94,7 +95,6 @@ import { BloklyMark } from '../components/BloklyLogo';
 import { endGuestSession } from '../firebase/guest';
 import { PAGE_MAX_W } from '../components/ui/scale';
 import ReferralHub from '../components/ReferralHub';
-import PresenceCheck from '../components/PresenceCheck';
 import PodiumReward from '../components/PodiumReward';
 import { openInviteSheet, signalLevelUp } from '../lib/referral';
 import { requestTodoPanel } from '../lib/todoPanel';
@@ -651,10 +651,8 @@ export default function AppPage({ user, prefs, setPrefs, setUserXp, devUnlocked,
   const [onlineCount, setOnline]  = useState(0);
 
   const [srDueCount, setSrDueCount] = useState(0);
-  const [unreadTotal, setUnreadTotal] = useState(0);   // total unread across all groups
-  const [unreadByGroup, setUnreadByGroup] = useState({}); // { groupId: count }
-  const [unreadPrivate, setUnreadPrivate] = useState(0);  // number of DM convs with unread
-  const [unreadPrivateFrom, setUnreadPrivateFrom] = useState([]); // uids of those conversations' partners
+  const [groupInbox, setGroupInbox] = useState({});     // { groupId: dates of the others' latest messages }
+  const [privateInbox, setPrivateInbox] = useState({}); // { convId: its last message }
   const [friendRequests, setFriendRequests] = useState([]); // incoming, pending
   const mutes = useMutes();
 
@@ -849,56 +847,39 @@ export default function AppPage({ user, prefs, setPrefs, setUserXp, devUnlocked,
     return () => unsub();
   }, []);
 
-  // Unread group messages.
+  // The groups' messages sent since each was last read. The read markers are in
+  // the main document (lib/readMarkers), so this waits for it: until then,
+  // nothing can be said to be unread.
+  const mainDocRef = useRef(null);
+  useEffect(() => { mainDocRef.current = mainDoc; }, [mainDoc]);
+  const mainLoaded = mainDoc !== null;
   useEffect(() => {
-    if (!user) return;
+    if (!user || !mainLoaded) return undefined;
+    let alive = true;
     let groupUnsubs = [];
     getDocs(collection(db, 'groups')).then(snap => {
+      if (!alive) return;
       const mine = [];
-      snap.forEach(d => { const g = { id: d.id, ...d.data() }; if (g.members?.[user.uid]) mine.push(g); });
-      groupUnsubs = mine.map(g => {
-        if (!g.members?.[user.uid]) return () => {};
-        const lastReadKey = `blokly-lastread-${g.id}-${user.uid}`;
-        const lastRead = localStorage.getItem(lastReadKey) || '1970-01-01T00:00:00.000Z';
-        return onSnapshot(
-          query(collection(db, 'groups', g.id, 'messages'), orderBy('sentAt', 'asc')),
-          snap2 => {
-            const count = snap2.docs.filter(d2 => {
-              const m = d2.data();
-              return m.uid !== user.uid && (m.sentAt || '') > lastRead;
-            }).length;
-            setUnreadByGroup(prev => {
-              const next = { ...prev, [g.id]: count };
-              setUnreadTotal(Object.values(next).reduce((a, b) => a + b, 0));
-              return next;
-            });
-          }
-        );
-      });
-    });
-    return () => { groupUnsubs.forEach(u => typeof u === 'function' && u()); };
-  }, [user]);
+      snap.forEach(d => { if (d.data().members?.[user.uid]) mine.push(d.id); });
+      const main = mainDocRef.current;
+      settleGroupMarkers(main, user.uid, mine).catch(() => {}); // asked again at the next visit
+      groupUnsubs = mine.map(id => onSnapshot(
+        query(collection(db, 'groups', id, 'messages'), where('sentAt', '>', groupReadAt(main, id, user.uid)), orderBy('sentAt', 'asc')),
+        msgs => setGroupInbox(prev => ({
+          ...prev, [id]: msgs.docs.map(m => m.data()).filter(m => m.uid !== user.uid).map(m => m.sentAt),
+        })),
+        () => {}
+      ));
+    }).catch(() => {});
+    return () => { alive = false; groupUnsubs.forEach(u => u()); };
+  }, [user, mainLoaded]);
 
-  // Unread private messages (count of conversations with at least one unread).
+  // The last message of each private conversation.
   useEffect(() => {
     if (!user) return;
     const convIdFor = (a, b) => [a, b].sort().join('_');
     let msgUnsubs = [];
-    let lastReadMap = {};
-    const previews = {}; // { convId: lastMessage }
 
-    function recompute() {
-      const from = [];
-      for (const [cid, last] of Object.entries(previews)) {
-        if (!last) continue;
-        const lastRead = lastReadMap[cid];
-        if (last.uid !== user.uid && (!lastRead || last.sentAt > lastRead)) from.push(last.uid);
-      }
-      setUnreadPrivate(from.length);
-      setUnreadPrivateFrom(from);
-    }
-
-    // 1. Watch the friend list, then the last message of each conversation.
     const unsubFriends = onSnapshot(collection(db, 'friends', user.uid, 'list'), snap => {
       msgUnsubs.forEach(u => u()); msgUnsubs = [];
       const friends = snap.docs.map(d => d.data());
@@ -906,19 +887,25 @@ export default function AppPage({ user, prefs, setPrefs, setUserXp, devUnlocked,
         const cid = convIdFor(user.uid, f.uid);
         return onSnapshot(
           query(collection(db, 'privateMessages', cid, 'messages'), orderBy('sentAt', 'desc'), limit(1)),
-          s => { previews[cid] = s.docs[0]?.data() || null; recompute(); },
+          s => setPrivateInbox(prev => ({ ...prev, [cid]: s.docs[0]?.data() || null })),
           () => {}
         );
       });
     });
 
-    // 2. Watch last-read markers (stored on the user doc).
-    const unsubRead = onSnapshot(doc(db, 'users', user.uid, 'data', 'main'), snap => {
-      if (snap.exists()) { lastReadMap = snap.data().lastReadPrivate || {}; recompute(); }
-    });
-
-    return () => { unsubFriends(); unsubRead(); msgUnsubs.forEach(u => u()); };
+    return () => { unsubFriends(); msgUnsubs.forEach(u => u()); };
   }, [user]);
+
+  // What is unread: sent after its conversation's marker. Reading a
+  // conversation moves the marker, which alone brings these down.
+  const unreadByGroup = useMemo(() => Object.fromEntries(Object.entries(groupInbox).map(([id, dates]) => {
+    const readAt = groupReadAt(mainDoc, id, user?.uid);
+    return [id, dates.filter(at => at > readAt).length];
+  })), [groupInbox, mainDoc, user]);
+  // The partners of the private conversations with something unread.
+  const unreadPrivateFrom = useMemo(() => (!mainDoc ? [] : Object.entries(privateInbox)
+    .filter(([cid, last]) => last && last.uid !== user?.uid && last.sentAt > (mainDoc.lastReadPrivate?.[cid] || ''))
+    .map(([, last]) => last.uid)), [privateInbox, mainDoc, user]);
 
   // XP / level / subjects / pseudo.
   useEffect(() => {
@@ -955,7 +942,7 @@ export default function AppPage({ user, prefs, setPrefs, setUserXp, devUnlocked,
   const ActivePage = (!devOnly && PAGE_MAP[activeTab]) || PAGE_MAP.planning;
   // Groups badge: unread messages (groups + DMs) and pending friend requests,
   // which are answered from the Groups page.
-  const unreadBadge = unreadTotal + unreadPrivate + friendRequests.length;
+  const unreadBadge = Object.values(unreadByGroup).reduce((a, b) => a + b, 0) + unreadPrivateFrom.length + friendRequests.length;
   // The profile, or the About page that opens from it: the avatar stays lit.
   const profileOpen = activeTab === 'profile' || activeTab === 'whoarewe';
 
@@ -1200,8 +1187,7 @@ export default function AppPage({ user, prefs, setPrefs, setUserXp, devUnlocked,
 
       {/* The day and week rankings pay coins: the "still there?" of a long
           focus, and the prize to unwrap the day after. */}
-      {!user.isGuest && <PresenceCheck />}
-      {!user.isGuest && <PodiumReward user={user} />}
+      {!user.isGuest && <PodiumReward user={user} main={mainDoc} />}
       <BadgeWatcher user={user} main={mainDoc} />
 
       {/* ── Page content ── */}
@@ -1228,15 +1214,7 @@ export default function AppPage({ user, prefs, setPrefs, setUserXp, devUnlocked,
                 : activeTab === 'groups'
                 ? <PageGroups user={user} prefs={prefs} unreadByGroup={unreadByGroup}
                     pendingConv={pendingConv} onConvOpened={() => setPendingConv(null)} onNavigate={navigate}
-                    onMarkRead={(groupId) => {
-                      const key = `blokly-lastread-${groupId}-${user.uid}`;
-                      localStorage.setItem(key, new Date().toISOString());
-                      setUnreadByGroup(prev => {
-                        const next = { ...prev, [groupId]: 0 };
-                        setUnreadTotal(Object.values(next).reduce((a, b) => a + b, 0));
-                        return next;
-                      });
-                    }} />
+                    onMarkRead={read => markRead(user.uid, read).catch(e => reportSaveError(e, 'Messages — read'))} />
                 : activeTab === 'profile'
                 ? <PageProfile user={user} actions={accountActions}
                     onOpenConv={(friend) => { setPendingConv(friend); setActiveTab('groups'); }} />

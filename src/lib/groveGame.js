@@ -5,9 +5,10 @@
  * adds what makes the grove a place to play in together:
  *
  *   - DROPS: every DROP_EVERY minutes of shared focus give a drop of water, and
- *     the day's leaf game gives one more. A drop is for SOMEONE ELSE's bamboo:
+ *     the day's leaf game gives one or two more. A drop is for SOMEONE ELSE's bamboo:
  *     BLOOM_DROPS of them and it blooms, which pays its owner.
- *   - CHESTS on the way to the weekly goal, for each member who took part.
+ *   - CHESTS: five presents on the way to the weekly goal, one each fifth of it,
+ *     worth more and more, for each member who took part.
  *   - A MISSION that changes every week, won by the group together.
  *   - THE GARDEN: every week the goal is reached plants one painted piece for
  *     good, and the grove climbs its levels. Weeks reset; the garden never does.
@@ -23,14 +24,14 @@ export const DROP_EVERY = 25;
 /** Drops a bamboo needs to bloom, and what its owner then collects. */
 export const BLOOM_DROPS = 3;
 export const BLOOM_COINS = 40;
-/** Minutes a member must have brought to open a chest or share the mission. */
-export const PLAY_SHARE = 15;
 
-/** The chests on the way to the goal (the goal itself pays lib/groupGrove's reward). */
+/** The presents on the way to the goal, one each fifth of it; the last one is the goal. */
 export const CHESTS = [
-  { id: 'c25', pct: 25, coins: 20 },
-  { id: 'c50', pct: 50, coins: 30 },
-  { id: 'c75', pct: 75, coins: 50 },
+  { id: 'g1', pct: 20, coins: 10 },
+  { id: 'g2', pct: 40, coins: 40 },
+  { id: 'g3', pct: 60, coins: 100 },
+  { id: 'g4', pct: 80, coins: 200 },
+  { id: 'goal', pct: 100, coins: 300 },
 ];
 
 export const MISSION_COINS = 80;
@@ -49,9 +50,11 @@ const MISSIONS = [
   { id: 'bloom', progress: (rows, size) => ({ done: rows.filter(r => r.bloomed).length, total: Math.max(2, Math.ceil(size / 2)) }) },
 ];
 
-/** The leaf game: how long a round lasts, and the leaves that win the day's drop. */
-export const LEAF_SECONDS = 20;
-export const LEAF_GOAL = 12;
+/** The leaf game: how long a round lasts, and the points of the day's first and second drop. */
+export const LEAF_SECONDS = 30;
+export const LEAF_GOALS = [40, 60];
+/** The drops a score is worth. */
+export const leafDrops = score => LEAF_GOALS.filter(goal => score >= goal).length;
 
 /**
  * The garden's pieces, in the order the won weeks plant them. `x` (middle) and
@@ -138,7 +141,7 @@ export function groveGame(entries, members, uid, base, today, roomId = '') {
     me,
     drops: Math.max(0, earned - me.given),
     nextDropIn: DROP_EVERY - (me.mins % DROP_EVERY),
-    canPlay: me.mins >= PLAY_SHARE,
+    canCollect: me.mins >= MIN_SHARE,
     mission: { id: mission.id, done: Math.min(done, total), total, complete: done >= total },
     wonCount: won.size,
     ...groveLevel(won.size),

@@ -3,8 +3,9 @@
  * --------------------------------------------------------------------------
  * A place first: the scene (grove/GroveScene) fills the top, with one bamboo a
  * member. Under it, the panda says what to do next, or the tapped member's
- * card lets me water their bamboo. Then the week: the goal with its chests,
- * the mission, the leaf game, and the reward of the goal.
+ * card lets me water their bamboo. Then the week: the jar every shared minute
+ * drops a coin in (grove/SharedJar), the goal with its five presents, the
+ * mission and the leaf game.
  *
  * Only minutes of LIVE SESSIONS grow it, so while the goal is not reached the
  * panel offers to start one right away (`onStartSession`, when the group can).
@@ -31,18 +32,22 @@ import { CoinIcon } from './GardenScene';
 import GiftBox from './GiftBox';
 import GroveScene from './grove/GroveScene';
 import LeafCatch from './grove/LeafCatch';
+import SharedJar from './grove/SharedJar';
 import {
-  bonusKey, canClaimGrove, claimGroveBonus, claimGroveReward, claimKey, groveReward, groveState, keepWonWeek,
-  saveLeafRound, subscribeGrove, waterBamboo, COINS_PER_SHARED_MINUTE, GOAL_BONUS, GOAL_PER_MEMBER, MIN_SHARE,
+  bonusKey, claimGoalPrize, claimGroveBonus, claimJar, claimKey, groveState, jarKey, jarState, keepWonWeek,
+  saveLeafRound, subscribeGrove, waterBamboo, GOAL_PER_MEMBER, JAR_SHARE, MIN_SHARE,
 } from '../lib/groupGrove';
 import {
-  BLOOM_COINS, BLOOM_DROPS, CHESTS, DROP_EVERY, LEAF_GOAL, LEAF_SECONDS, MISSION_COINS, PLAY_SHARE, groveGame,
+  BLOOM_COINS, BLOOM_DROPS, CHESTS, DROP_EVERY, LEAF_GOALS, LEAF_SECONDS, MISSION_COINS, groveGame, leafDrops,
 } from '../lib/groveGame';
 import styles from './GroupGrove.module.css';
 
 const GOAL = 'goal';
 const MISSION = 'mission';
 const BLOOM = 'bloom';
+const JAR = 'jar';
+/** The presents grow with what they hold. */
+const GIFT_SIZES = [26, 29, 32, 36, 44];
 
 export default function GroupGrove({ user, group, onClose, onStartSession }) {
   const { t, lang, formatNumber } = useTranslation();
@@ -82,7 +87,7 @@ export default function GroupGrove({ user, group, onClose, onStartSession }) {
   const state = groveState(entries || {}, members.map(m => m.uid), user.uid);
   const game = groveGame(entries, members, user.uid, state, dayKey(), group.id);
   const myPseudo = group.members?.[user.uid]?.pseudo || user.displayName || '';
-  const reward = groveReward(state.myMins);
+  const jar = jarState(entries, members.map(m => m.uid), user.uid);
   const nameOf = row => (row.uid === user.uid ? t('grove.me') : row.pseudo || t('grove.someone'));
   const dur = mins => formatDuration(mins / 60, lang);
 
@@ -93,17 +98,23 @@ export default function GroupGrove({ user, group, onClose, onStartSession }) {
     if (reached && !kept) keepWonWeek(group.id, user.uid, week).catch(() => {});
   }, [reached, kept, group.id, user.uid, week]);
 
-  const keyOf = prize => (prize === GOAL ? claimKey(group.id, week) : bonusKey(group.id, prize, week));
+  const keyOf = prize => (prize === GOAL ? claimKey(group.id, week)
+    : prize === JAR ? jarKey(group.id, jar.last.week)
+    : bonusKey(group.id, prize, week));
   const taken = prize => !!claims[keyOf(prize)];
-  const goalReady = canClaimGrove(state, claims, group.id);
+  const jarReady = jar.last.earned && !taken(JAR);
+  /** The minutes of the whole group a present is worth: compared as minutes, not as a rounded percentage. */
+  const minsOf = gift => state.goal * gift.pct / 100;
+  const giftReady = game.canCollect && CHESTS.some(c => state.total >= minsOf(c) && !taken(c.id));
+  const nextGift = CHESTS.find(c => state.total < minsOf(c));
 
-  /** Collects one prize of the week: the goal's reward, a chest, the mission or my bloom. */
+  /** Collects one prize: last week's jar, a present, the mission or my bloom. */
   async function collect(prize, coins) {
     if (busy || taken(prize)) return;
     setBusy(prize);
     try {
-      const got = prize === GOAL
-        ? await claimGroveReward(user.uid, group.id, state.myMins)
+      const got = prize === GOAL ? await claimGoalPrize(user.uid, group.id, coins)
+        : prize === JAR ? await claimJar(user.uid, group.id, coins)
         : await claimGroveBonus(user.uid, group.id, prize, coins);
       setClaims(c => ({ ...c, [keyOf(prize)]: true }));
       if (got > 0) {
@@ -131,7 +142,7 @@ export default function GroupGrove({ user, group, onClose, onStartSession }) {
   }
 
   function endRound(score) {
-    saveLeafRound(group.id, user.uid, score, LEAF_GOAL, myPseudo).catch(e => reportSaveError(e, 'Grove — leaf game'));
+    saveLeafRound(group.id, user.uid, score, leafDrops, myPseudo).catch(e => reportSaveError(e, 'Grove — leaf game'));
   }
 
   const target = game.rows.find(r => r.uid === selected);
@@ -141,10 +152,11 @@ export default function GroupGrove({ user, group, onClose, onStartSession }) {
 
   /** What the panda suggests: the most useful thing to do now. */
   function advice() {
-    if (goalReady) return t('grove.sayReward');
+    if (jarReady) return t('grove.sayJar');
+    if (giftReady) return t('grove.sayReward');
     if (game.drops > 0 && thirsty) return t('grove.sayWater', { count: game.drops, name: nameOf(thirsty) });
     if (reached) return t('grove.sayDone');
-    if (game.me.leaves < LEAF_GOAL) return t('grove.sayPlay');
+    if (game.me.leaves < LEAF_GOALS[0]) return t('grove.sayPlay');
     return t('grove.sayFocus', { time: missing });
   }
 
@@ -212,7 +224,11 @@ export default function GroupGrove({ user, group, onClose, onStartSession }) {
                 </span>
               </div>
 
-              {/* The week's goal, its chests on the way */}
+              {/* The week's jar: a coin a minute, whoever brings it */}
+              <SharedJar jar={jar} fill={jar.total / state.goal} claimed={taken(JAR)} justPaid={justPaid === JAR}
+                busy={!!busy} onCollect={() => collect(JAR, jar.last.total)} />
+
+              {/* The week's goal, its five presents on the way */}
               <section aria-labelledby="grove-goal">
                 <div className={styles.line}>
                   <h3 id="grove-goal">{t('grove.weekGoal')}</h3>
@@ -222,28 +238,24 @@ export default function GroupGrove({ user, group, onClose, onStartSession }) {
                   <div className={styles.track}>
                     <motion.i initial={{ width: 0 }} animate={{ width: `${state.pct}%` }} transition={{ duration: .8, ease: 'easeOut' }} />
                   </div>
-                  {CHESTS.map(chest => {
-                    const there = state.pct >= chest.pct;
+                  {CHESTS.map((chest, i) => {
+                    const there = state.total >= minsOf(chest);
                     const done = taken(chest.id);
-                    const ready = there && !done && game.canPlay;
+                    const ready = there && !done && game.canCollect;
                     const label = done ? 'grove.chestDone' : ready ? 'grove.chestOpen' : there ? 'grove.chestShare' : 'grove.chestWait';
                     return (
-                      <Chest key={chest.id} at={chest.pct} size={34} tone="forest" coins={chest.coins}
-                        done={done} ready={ready} open={justPaid === chest.id} busy={!!busy}
-                        label={t(label, { pct: chest.pct, coins: chest.coins, mins: PLAY_SHARE })}
+                      <Chest key={chest.id} at={chest.pct} size={GIFT_SIZES[i]} tone={chest.id === GOAL ? 'gold' : 'forest'}
+                        coins={chest.coins} done={done} ready={ready} open={justPaid === chest.id} busy={!!busy}
+                        label={t(label, { hours: dur(minsOf(chest)), coins: chest.coins, mins: MIN_SHARE })}
                         onOpen={() => collect(chest.id, chest.coins)} />
                     );
                   })}
-                  <Chest at={100} size={44} tone="gold" coins={formatNumber(reward.coins)}
-                    done={taken(GOAL)} ready={goalReady} open={justPaid === GOAL} busy={!!busy}
-                    label={taken(GOAL) ? t('grove.collected') : `${t('grove.collect')} +${formatNumber(reward.coins)}`}
-                    onOpen={() => collect(GOAL)} />
                 </div>
                 <p className={styles.note}>
                   {taken(GOAL) ? t('grove.collected')
                     : state.missingForMe > 0 ? t('grove.needShare', { count: state.missingForMe })
                     : reached ? t('grove.readyToCollect')
-                    : t('grove.keepGoing', { time: missing })}
+                    : t('grove.keepGoing', { time: dur(Math.max(1, minsOf(nextGift) - state.total)) })}
                 </p>
                 {onStartSession && !reached && (
                   <button type="button" className={styles.start} onClick={onStartSession}>
@@ -265,7 +277,7 @@ export default function GroupGrove({ user, group, onClose, onStartSession }) {
                       ))}
                     </span>
                   </div>
-                  <Prize coins={MISSION_COINS} done={taken(MISSION)} ready={game.mission.complete && game.canPlay}
+                  <Prize coins={MISSION_COINS} done={taken(MISSION)} ready={game.mission.complete && game.canCollect}
                     busy={!!busy} onCollect={() => collect(MISSION, MISSION_COINS)} />
                 </li>
                 <li>
@@ -299,10 +311,10 @@ export default function GroupGrove({ user, group, onClose, onStartSession }) {
 
               <details className={styles.rules}>
                 <summary>{t('grove.how')} <ChevronDown size={15} aria-hidden="true" /></summary>
-                <p>{t('grove.rule', { each: GOAL_PER_MEMBER, members: state.memberCount, share: MIN_SHARE })}</p>
-                <p>{t('grove.howDrops', { mins: DROP_EVERY, need: BLOOM_DROPS })}</p>
-                <p>{t('grove.howChests', { mins: PLAY_SHARE })}</p>
-                <p>{t('grove.advantage', { rate: COINS_PER_SHARED_MINUTE, bonus: GOAL_BONUS })}</p>
+                <p>{t('jar.rule')} {t('jar.ruleShare', { time: dur(JAR_SHARE) })} {t('jar.ruleEnd')}</p>
+                <p>{t('grove.rule', { each: dur(GOAL_PER_MEMBER), members: state.memberCount, share: MIN_SHARE })}</p>
+                <p>{t('grove.howDrops', { mins: DROP_EVERY, need: BLOOM_DROPS, one: LEAF_GOALS[0], two: LEAF_GOALS[1] })}</p>
+                <p>{t('grove.advantage')}</p>
                 <p>{t('grove.resets')}</p>
               </details>
             </div>

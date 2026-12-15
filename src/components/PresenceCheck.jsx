@@ -1,6 +1,8 @@
 /**
  * PresenceCheck — "still there?", while the focus timer runs.
  * --------------------------------------------------------------------------
+ * NOT MOUNTED since 2026-12-15 (see lib/focusPresence).
+ *
  * After PROMPT_MS of focus without a tap, a click or a key, a small card asks
  * for a sign. Any of them, anywhere, answers it (lib/focusPresence listens to
  * the whole page): the card itself is only the reminder. The timer is never

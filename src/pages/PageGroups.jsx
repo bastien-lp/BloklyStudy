@@ -31,7 +31,7 @@
  * (components/social/ChatCards); a composer whose "+" opens the tools sheet
  * (components/social/ChatToolSheet), the group session first.
  *
- * Props: { user, unreadByGroup, onMarkRead, pendingConv, onConvOpened, onNavigate(tab) }
+ * Props: { user, unreadByGroup, onMarkRead({ groups, convs }, see lib/readMarkers), pendingConv, onConvOpened, onNavigate(tab) }
  */
 
 import { Fragment, useState, useEffect, useRef, useMemo } from 'react';
@@ -88,6 +88,7 @@ import { ShareDeckModal, ImportDeckModal } from '../components/FlashcardShare';
 import { MAX_DECK_CARDS } from '../lib/flashcardDeck';
 import { importDeck } from '../lib/deckImport';
 import { duoRoomId } from '../lib/duoRoom';
+import { useReadWhileOpen } from '../lib/readMarkers';
 import { useRoomSession } from '../components/social/useRoomSession';
 import { RoomSessionBar, RoomSessionViews } from '../components/social/RoomSession';
 import { isDocsAvailable, shareDocToGroup } from '../lib/docs';
@@ -732,9 +733,10 @@ function MembersPanel({ group, user, members, onlineMembers, onClose, onLeave, o
   );
 }
 
-function GroupChat({ group, user, prefs, onClose, onLeave, onDelete, onOpenConv }) {
+function GroupChat({ group, user, prefs, onClose, onLeave, onDelete, onOpenConv, onRead }) {
   const { t, formatDate } = useTranslation();
   const [messages, setMessages]   = useState([]);
+  useReadWhileOpen(messages, user.uid, onRead);
   const [input, setInput]         = useState('');
   const [sending, setSending]     = useState(false);
   const [typing, setTyping]       = useState({});
@@ -1724,9 +1726,10 @@ function FriendRow({ friend, user, online, preview, unread = 0, onOpen }) {
  * and a bamboo grove for two. What is live sits in the conversation's own room
  * (lib/duoRoom); what is shared is a message with the same fields as in a group.
  */
-function PrivateChat({ friend, user, prefs, onClose }) {
+function PrivateChat({ friend, user, prefs, onClose, onRead }) {
   const { t, formatDate } = useTranslation();
   const [messages, setMessages] = useState([]);
+  useReadWhileOpen(messages, user.uid, onRead);
   const [input, setInput]       = useState('');
   const [sending, setSending]   = useState(false);
   const [friendOnline, setFriendOnline] = useState(false);
@@ -2164,7 +2167,7 @@ export default function PageGroups({ user, prefs, unreadByGroup = {}, onMarkRead
   const [friendsOnline, setFriendsOnline] = useState({});
   const [openPrivate, setOpenPrivate] = useState(null); // friend we're chatting with
   const [privatePreviews, setPrivatePreviews] = useState({}); // { convId: lastMessage }
-  const [lastReadPrivate, setLastReadPrivate] = useState({}); // { convId: ISO last-read date }
+  const [lastReadPrivate, setLastReadPrivate] = useState(null); // { convId: ISO last-read date }, null until known
   const [myPhoto, setMyPhoto] = useState(user?.photoURL || null); // copied into member entries on join/create
   const pseudo = user.displayName || user.email?.split('@')[0] || 'Anonyme';
 
@@ -2244,28 +2247,16 @@ export default function PageGroups({ user, prefs, unreadByGroup = {}, onMarkRead
     return unsub;
   }, [user.uid]);
 
-  // Mark a private conversation as read (when opening it).
-  async function markPrivateRead(friendUid) {
-    const cid = convIdFor(user.uid, friendUid);
-    try {
-      await updateDoc(doc(db, 'users', user.uid, 'data', 'main'), {
-        [`lastReadPrivate.${cid}`]: new Date().toISOString()
-      });
-    } catch (e) { reportSaveError(e); }
-  }
+  // Mark a conversation as read, up to its last message.
+  const markGroupRead = (groupId, lastSentAt) => onMarkRead?.({ groups: { [groupId]: lastSentAt } });
+  const markPrivateRead = (friendUid, lastSentAt) => onMarkRead?.({ convs: { [convIdFor(user.uid, friendUid)]: lastSentAt } });
 
-  // "Mark all as read": the groups through the app's own marker, the private
-  // conversations in ONE write of the same `lastReadPrivate.{convId}` fields.
-  async function markAllRead(list) {
-    const now = new Date().toISOString();
-    const privateFields = {};
-    list.forEach(it => {
-      if (it.kind === 'group') onMarkRead?.(it.data.id);
-      else privateFields[`lastReadPrivate.${convIdFor(user.uid, it.data.uid)}`] = now;
+  // "Mark all as read": every conversation in one write.
+  function markAllRead(list) {
+    onMarkRead?.({
+      groups: Object.fromEntries(list.filter(it => it.kind === 'group').map(it => [it.data.id, it.ts])),
+      convs: Object.fromEntries(list.filter(it => it.kind === 'private').map(it => [convIdFor(user.uid, it.data.uid), it.ts])),
     });
-    if (!Object.keys(privateFields).length) return;
-    try { await updateDoc(doc(db, 'users', user.uid, 'data', 'main'), privateFields); }
-    catch (e) { reportSaveError(e); }
   }
 
   // Auto-open a private conversation requested from a profile.
@@ -2355,7 +2346,8 @@ export default function PageGroups({ user, prefs, unreadByGroup = {}, onMarkRead
         }
       `}</style>
       <div className="group-chat-wrapper" style={{ maxWidth: 720, margin: '0 auto', position: 'relative' }}>
-        <PrivateChat friend={openPrivate} user={user} prefs={prefs} onClose={() => setOpenPrivate(null)} />
+        <PrivateChat friend={openPrivate} user={user} prefs={prefs} onClose={() => setOpenPrivate(null)}
+          onRead={at => markPrivateRead(openPrivate.uid, at)} />
       </div>
     </>
   );
@@ -2383,7 +2375,8 @@ export default function PageGroups({ user, prefs, unreadByGroup = {}, onMarkRead
       `}</style>
       <div className="group-chat-wrapper" style={{ maxWidth: openGroup ? 1040 : 720, margin: '0 auto', position: 'relative', transition: 'max-width .2s' }}>
         <GroupChat group={openGroup} user={user} prefs={prefs} onClose={() => setOpenGroup(null)}
-          onLeave={handleLeave} onDelete={handleDelete} onOpenConv={openConvFromGroup} />
+          onLeave={handleLeave} onDelete={handleDelete} onOpenConv={openConvFromGroup}
+          onRead={at => markGroupRead(openGroup.id, at)} />
       </div>
     </>
   );
@@ -2406,9 +2399,8 @@ export default function PageGroups({ user, prefs, unreadByGroup = {}, onMarkRead
   const privateItems = partners.map(f => {
     const cid = convIdFor(user.uid, f.uid);
     const prev = privatePreviews[cid];
-    const lastRead = lastReadPrivate[cid];
     // Unread if: there's a last message, not from me, sent after my last read (or never read).
-    const isUnread = !!prev && prev.uid !== user.uid && (!lastRead || prev.sentAt > lastRead);
+    const isUnread = !!lastReadPrivate && !!prev && prev.uid !== user.uid && prev.sentAt > (lastReadPrivate[cid] || '');
     return {
       kind: 'private',
       key: 'p_' + f.uid,
@@ -2431,8 +2423,8 @@ export default function PageGroups({ user, prefs, unreadByGroup = {}, onMarkRead
     const name = it.kind === 'group' ? (it.data.name || '') : (it.data.pseudo || '');
     return name.toLowerCase().includes(q);
   });
-  const openGroupFromList = g => { if (onMarkRead) onMarkRead(g.id); setOpenGroup(g); };
-  const openFriendFromList = f => { markPrivateRead(f.uid); setOpenPrivate(f); };
+  const openGroupFromList = g => { markGroupRead(g.id, g.lastMessage?.sentAt); setOpenGroup(g); };
+  const openFriendFromList = f => { markPrivateRead(f.uid, privatePreviews[convIdFor(user.uid, f.uid)]?.sentAt); setOpenPrivate(f); };
 
   return (
     <div style={{ maxWidth: wide ? 1360 : PAGE_MAX_W, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 20 }}>

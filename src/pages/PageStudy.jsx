@@ -41,7 +41,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { doc, onSnapshot, updateDoc } from '../firebase/firestore';
 import { db } from '../firebase/config';
 import { useTranslation } from '../i18n';
-import { getDraft, setDraft, liveElapsed, runningTimer } from '../focus/focusSession';
+import { getDraft, setDraft, liveElapsed } from '../focus/focusSession';
 import { GuidedTour, useGuidedTour, TourButton } from '../components/GuidedTour';
 import { reportSaveError } from '../lib/notify';
 import { bankFocusSession, computeXP } from '../lib/focusBank';
@@ -50,9 +50,10 @@ import { Ring } from '../components/Ring';
 import { AMBIENCES, NEEDS_HEADPHONES, createAmbience } from '../lib/ambience';
 import {
   VolumeX, CloudRain, Waves, Flame, Trees, Droplets, Moon, Coffee, Brain, Headphones, Play, Pause,
-  RotateCcw, Maximize2, Zap, Check, Target, SlidersHorizontal, Volume1, History, AudioLines, PictureInPicture2,
+  RotateCcw, Maximize2, Zap, Check, Target, Volume1, History, AudioLines, PictureInPicture2,
 } from 'lucide-react';
 import { PAGE_MAX_W, SPACE, RADIUS } from '../components/ui/scale';
+import DurationPicker from '../components/DurationPicker';
 import { Card, Section } from '../components/ui';
 import FocusFullscreen from '../components/FocusFullscreen';
 import { enterFullscreen, exitFullscreen } from '../lib/fullscreen';
@@ -237,6 +238,8 @@ const MODES = [
   { id: 'pomodoro50',  labelKey: 'study.modePomodoro50' },
 ];
 const DURATIONS = [25, 45, 60, 90, 120];
+/** The longest free session, in minutes. */
+const MAX_MINUTES = 600;
 
 // ── Layout & shared styles ───────────────────────────────────────────────────
 
@@ -261,14 +264,6 @@ const STUDY_CSS = `
 /** Round icon button base (play/pause, reset, full screen). */
 const ROUND = { border: 'none', borderRadius: '50%', cursor: 'pointer', flexShrink: 0,
   display: 'flex', alignItems: 'center', justifyContent: 'center' };
-
-/** A duration chip: tinted when picked, no border either way. */
-const chip = active => ({
-  minWidth: 46, padding: '7px 10px', borderRadius: RADIUS.pill, border: 'none', cursor: 'pointer',
-  fontSize: '.75rem', fontWeight: active ? 700 : 500, transition: 'background .15s, color .15s',
-  background: active ? 'var(--accent-subtle)' : 'var(--bg-card-hover)',
-  color: active ? 'var(--accent)' : 'var(--text-muted)',
-});
 
 /** One figure of the session (label above, value below). */
 function Stat({ label, children }) {
@@ -414,6 +409,14 @@ export default function PageStudy({ user, prefs }) {
     return periodSeconds({ mode, pomoPhase, duration, customDur });
   }
 
+  /** The free session's length: one of the usual ones, or any other. */
+  function chooseMinutes(minutes) {
+    if (running) return;
+    if (DURATIONS.includes(minutes)) { setDuration(minutes); return; }
+    setCustomDur(minutes);
+    setDuration('custom');
+  }
+
   function flashXP(xp) {
     setXpEarned(xp);
     setShowXP(true);
@@ -431,19 +434,16 @@ export default function PageStudy({ user, prefs }) {
    * Under a minute nothing is credited (computeXP returns 0) and the seconds are
    * KEPT: pausing at 59 s and resuming must not throw that time away.
    *
-   * `endedAt` (ms) is when the focus really stopped, if not just now: the
-   * device may have slept through the end of the period.
-   *
    * @returns {boolean} whether XP was credited
    */
-  function bankElapsed(sessSubj = subjId, endedAt = undefined) {
+  function bankElapsed(sessSubj = subjId) {
     const secs = elapsedRef.current;
     const xp = computeXP(secs);
     if (xp <= 0) return false;
     elapsedRef.current = 0;
     setElapsed(0);
     flashXP(xp);
-    saveSession(secs, xp, sessSubj, endedAt);
+    saveSession(secs, xp, sessSubj);
     return true;
   }
 
@@ -487,7 +487,7 @@ export default function PageStudy({ user, prefs }) {
           if (soundRef.current) { soundRef.current.stop(); soundRef.current = null; }
           releaseWakeLock();
           playChime(volume > 0 ? Math.max(volume, 0.4) : 0.6);
-          if (bankElapsed(sid, now - (due - step) * 1000)) offerBlocks(sid);
+          if (bankElapsed(sid)) offerBlocks(sid);
           setDraft(null);
 
           const nextPhase = isPomodoro(mode) ? (pomoPhase === 'work' ? 'break' : 'work') : pomoPhase;
@@ -552,9 +552,9 @@ export default function PageStudy({ user, prefs }) {
 
   // Bank a finished session. The actual writes live in `lib/focusBank` so the
   // solo timer and live group sessions credit time through the same path.
-  async function saveSession(secs, xp, sessSubj = subjId, endedAt = undefined) {
+  async function saveSession(secs, xp, sessSubj = subjId) {
     if (!user) return;
-    await bankFocusSession(user.uid, secs, xp, { subjId: sessSubj, mode, endedAt, context: 'Study' });
+    await bankFocusSession(user.uid, secs, xp, { subjId: sessSubj, mode, context: 'Study' });
   }
 
   // After a session on a subject, surface that subject's still-pending planning
@@ -594,8 +594,7 @@ export default function PageStudy({ user, prefs }) {
       // so an hour spent on another tab must never pay for an hour of focus.
       const secs = Math.min(resumed.elapsed || 0, resumed.totalTime || 0);
       const xp = computeXP(secs);
-      const endedAt = runningTimer(getDraft())?.endAt;
-      if (xp > 0) saveSession(secs, xp, resumed.subjId, endedAt);
+      if (xp > 0) saveSession(secs, xp, resumed.subjId);
       setDraft(null);
     } else if (liveResume) {
       beginInterval();
@@ -768,28 +767,8 @@ export default function PageStudy({ user, prefs }) {
             </div>
 
             {mode === 'custom' && (
-              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-                {DURATIONS.map(d => (
-                  <button key={d} onClick={() => { if (!running) setDuration(d); }} aria-pressed={duration === d}
-                    style={chip(duration === d)}>
-                    {d}m
-                  </button>
-                ))}
-                <button onClick={() => { if (!running) setDuration('custom'); }} aria-pressed={duration === 'custom'}
-                  aria-label={t('study.customDuration')} title={t('study.customDuration')}
-                  style={{ ...chip(duration === 'custom'), display: 'inline-flex', alignItems: 'center' }}>
-                  <SlidersHorizontal size={14} strokeWidth={2.2} />
-                </button>
-                {duration === 'custom' && (
-                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '.75rem', color: 'var(--text-muted)' }}>
-                    <input type="number" min="1" max="600" value={customDur} aria-label={t('study.customDuration')}
-                      onChange={e => !running && setCustomDur(parseInt(e.target.value) || 45)}
-                      style={{ width: 70, padding: '6px 10px', borderRadius: RADIUS.sm, border: '1px solid var(--border-strong)',
-                        background: 'var(--bg-input)', color: 'var(--text-primary)', fontSize: '.82rem' }} />
-                    min
-                  </label>
-                )}
-              </div>
+              <DurationPicker value={duration === 'custom' ? customDur : duration} presets={DURATIONS}
+                max={MAX_MINUTES} disabled={running} onChange={chooseMinutes} />
             )}
           </div>
 

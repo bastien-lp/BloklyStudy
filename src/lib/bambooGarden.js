@@ -11,7 +11,7 @@
  *   - the bamboo holds MINUTES_PER_BAMBOO (240) minutes and grows one of its
  *     SEGMENTS (8) every 30 minutes;
  *   - cutting is possible at any time and pays COINS_PER_MINUTE coins per
- *     minute banked (a full bamboo pays 480); there is no bonus;
+ *     minute banked (a full bamboo pays 240); there is no bonus;
  *   - without the auto-harvester, minutes over capacity are lost, so cutting
  *     regularly is the point (addMinutes);
  *   - the auto-harvester (bought once, HARVESTER_PRICE coins) cuts a full
@@ -43,8 +43,8 @@
 
 /** Minutes of focus a full bamboo holds. */
 export const MINUTES_PER_BAMBOO = 240;
-/** Coins paid per minute banked when the bamboo is cut. */
-export const COINS_PER_MINUTE = 2;
+/** Coins paid per minute banked when the bamboo is cut (2 until 2026-12-15). */
+export const COINS_PER_MINUTE = 1;
 /** How many bamboos a garden holds: one. */
 export const MAX_SLOTS = 1;
 /** Segments of a full stalk (one every MINUTES_PER_BAMBOO / SEGMENTS minutes). */

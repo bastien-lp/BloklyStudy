@@ -3,9 +3,9 @@
  * --------------------------------------------------------------------------
  * The digits fill the screen in landscape, the subject's name written large
  * under them. The progress ring becomes a thick border running along the
- * screen edges, starting at the top centre and emptying like the ring does. Its corners follow the screen's: rounded on touch
- * devices (phones and tablets have curved displays), square elsewhere — the
- * web cannot read a display's corner radius, so this is the closest guess.
+ * screen edges, starting at the top centre and emptying like the ring does.
+ * It follows the outline of the display itself, rounded corners and notch side
+ * included (lib/screenShape), while the digits stay clear of the notch.
  *
  * No button is visible: a tap (or a key) shows the controls for a few
  * seconds, the digits stepping back to make room; moving a mouse only brings
@@ -35,18 +35,13 @@ import { Play, Pause, Minimize2, Users } from 'lucide-react';
 import { useTranslation } from '../i18n';
 import { formatClock } from '../lib/duration';
 import { isFullscreen } from '../lib/fullscreen';
+import { coverScreen, screenCorner } from '../lib/screenShape';
 
 const REVEAL_MS = 3000; // how long a tap keeps the controls on screen
 const EDGE_GAP = 3;     // between the screen edge and the border
 
 const isTouchDevice = () => window.matchMedia?.('(pointer: coarse)').matches ?? false;
 const viewportSize = () => ({ w: window.innerWidth, h: window.innerHeight });
-
-/** Screen corner radius guess: curved on touch devices, square elsewhere. */
-function cornerRadius(w, h) {
-  if (!isTouchDevice()) return 0;
-  return Math.min(w, h) <= 500 ? 44 : 24; // phone : tablet
-}
 
 /** Border thickness: bold, growing with the screen (10 px on a phone, up to 18). */
 const strokeFor = (w, h) => Math.round(Math.max(10, Math.min(18, Math.min(w, h) * 0.026)));
@@ -75,6 +70,7 @@ export default function FocusFullscreen({
 }) {
   const { t } = useTranslation();
   const [vp, setVp] = useState(viewportSize);
+  const rootRef = useRef(null);
   const [shown, setShown] = useState(true); // controls: visible at entry, then on tap
   const [cursorOn, setCursorOn] = useState(true); // mouse moved lately: show the pointer (not the controls)
   const hideTimer = useRef(null);
@@ -100,10 +96,16 @@ export default function FocusFullscreen({
     return () => { clearTimeout(hideTimer.current); clearTimeout(cursorTimer.current); };
   }, [scheduleHide]);
 
+  // The whole display, and its size as it really is: the view's own box is
+  // measured, because the window's figures lag behind a rotation on a phone.
   useEffect(() => {
-    const onResize = () => setVp(viewportSize());
-    window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
+    const uncover = coverScreen();
+    const el = rootRef.current;
+    const observer = new ResizeObserver(() => {
+      if (el.clientWidth && el.clientHeight) setVp({ w: el.clientWidth, h: el.clientHeight });
+    });
+    observer.observe(el);
+    return () => { observer.disconnect(); uncover(); };
   }, []);
 
   // Space pauses/resumes, Escape leaves, any key shows the controls.
@@ -147,12 +149,18 @@ export default function FocusFullscreen({
   const widthEm = digits * 0.62 + 0.32;
   const digitsMaxH = subject ? (detail ? 60 : 66) : 74; // cqh
   const stroke = strokeFor(W, H);
-  const path = borderPath(W, H, cornerRadius(W, H), stroke / 2 + EDGE_GAP);
+  const path = borderPath(W, H, screenCorner(), stroke / 2 + EDGE_GAP);
+  // Room kept on both sides for the notch, wherever it is: the larger of the
+  // two, so the digits stay centred. Turned, the stage's sides are the
+  // screen's top and bottom.
+  const notch = turned
+    ? 'max(env(safe-area-inset-top, 0px), env(safe-area-inset-bottom, 0px))'
+    : 'max(env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px))';
   const control = { border: 'none', borderRadius: '50%', cursor: 'pointer',
     display: 'flex', alignItems: 'center', justifyContent: 'center' };
 
   return (
-    <div role="dialog" aria-modal="true" aria-label={label || t('study.fullscreen')}
+    <div ref={rootRef} role="dialog" aria-modal="true" aria-label={label || t('study.fullscreen')}
       onPointerDown={reveal} onPointerMove={wakeCursor}
       style={{ position: 'fixed', inset: 0, zIndex, background: 'var(--bg-base)', overflow: 'hidden',
         touchAction: 'none', overscrollBehavior: 'contain', userSelect: 'none', WebkitUserSelect: 'none',
@@ -177,7 +185,7 @@ export default function FocusFullscreen({
           alignItems: 'center', justifyContent: 'center', gap: '2cqh',
           opacity: running ? 1 : 0.45, transform: shown ? 'translateY(-6cqh) scale(.68)' : 'none',
           transition: 'transform .35s ease, opacity .4s' }}>
-          <span style={{ fontSize: `min(${(90 / widthEm).toFixed(2)}cqw, ${digitsMaxH}cqh)`, fontWeight: 800, lineHeight: 1,
+          <span style={{ fontSize: `min((90cqw - 2 * ${notch}) / ${widthEm.toFixed(2)}, ${digitsMaxH}cqh)`, fontWeight: 800, lineHeight: 1,
             fontFamily: 'var(--font-family)', fontVariantNumeric: 'tabular-nums', letterSpacing: '-0.02em',
             color: 'var(--text-primary)' }}>
             {clock}

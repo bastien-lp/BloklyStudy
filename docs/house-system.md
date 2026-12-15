@@ -656,7 +656,7 @@ second buys and applies. An option bought once is available everywhere.
 
 - One bamboo, `MINUTES_PER_BAMBOO = 240`, `MAX_SLOTS = 1`, 8 segments (one per
   30 min).
-- `COINS_PER_MINUTE = 2`: a full bamboo pays 480. Cutting is possible at any
+- `COINS_PER_MINUTE = 1` (2 until 2026-12-15): a full bamboo pays 240. Cutting is possible at any
   time and pays the minutes banked. No bonus ladder any more.
 - Auto-harvest ("Récolte automatique", `purchasedCounts.autoHarvester`, 500
   coins since 2026-12-12, 300 before; sold at the top of the shop): cuts automatically when the bamboo is
@@ -664,13 +664,13 @@ second buys and applies. An option bought once is available everywhere.
   `bamboo.autoCut` and played by the panda the next time the garden is shown.
 - Every account has the same rules (`gardenRules` returns `STANDARD_RULES`):
   the 8-minute test bamboo was removed at the owner's request (2026-12-11).
-- The group grove (`src/lib/groupGrove.js`) is a separate system and is not
-  affected.
+- The group grove (`src/lib/groupGrove.js`) is a separate system; its jar also
+  pays one coin a minute.
 
 ### 6.2 Prices (`src/lib/house/housePrices.js`)
 
 One object, `HOUSE_PRICES`, for the house and the garden's options (shop
-items are priced in `houseCatalog.js`, §4.3; a full bamboo pays 480). A
+items are priced in `houseCatalog.js`, §4.3; a full bamboo pays 240). A
 price of 0 means free and needs no purchase. These were left as they were
 when the shop's prices went up (2026-12-11).
 

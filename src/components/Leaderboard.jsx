@@ -7,8 +7,8 @@
  * server-side) and `leaderboard/{uid}` for the pinned row. Nothing is written.
  *
  * The day and the week pay coins to their first three (lib/podium): the steps
- * carry the prizes and a line says what counts. They are collected the day
- * after, through PodiumReward.
+ * carry the prizes, an "i" beside the tabs says what it takes. They are
+ * collected the day after, through PodiumReward.
  *
  * Default export <RankingPanel> loads the player's own pseudo and photo from
  * `users/{uid}/data/main`, then draws <Leaderboard>.
@@ -22,14 +22,14 @@ import { doc, getDoc, collection, getDocs, getCountFromServer, query, orderBy, l
 import { db } from '../firebase/config';
 import UserProfileModal from './UserProfileModal';
 import { useTranslation } from '../i18n';
-import { Zap, Crown, Gift } from 'lucide-react';
+import { Zap, Crown } from 'lucide-react';
 import { dayKey, weekKey } from '../lib/dayKeys';
 import { reportSaveError } from '../lib/notify';
 import { resolveOwnPhoto } from '../lib/profilePhoto';
 import { MIN_XP, PRIZES } from '../lib/podium';
-import { GRACE_MS } from '../lib/focusPresence';
-import { DAY_CAP_MIN } from '../lib/leaderboard';
+import { formatDuration } from '../lib/duration';
 import { CoinIcon } from './GardenScene';
+import InfoTip from './InfoTip';
 
 // Podium metals. Small tinted accents rather than full backgrounds, so they
 // stay readable whatever theme the player picked.
@@ -123,7 +123,7 @@ function XpValue({ value, size = '.75rem', format }) {
 
 // ── Leaderboard ──────────────────────────────────────────────────────────────
 export function Leaderboard({ user, myPhoto, myPseudo, onOpenConv }) {
-  const { t, formatNumber } = useTranslation();
+  const { t, lang, formatNumber } = useTranslation();
   const [tab, setTab]         = useState('alltime');
   const [allRows, setAllRows] = useState(null); // null = not loaded yet
   const [viewUid, setViewUid] = useState(null); // { uid, pseudo }
@@ -198,7 +198,9 @@ export function Leaderboard({ user, myPhoto, myPseudo, onOpenConv }) {
   const myPinnedRank = tab === 'alltime' && mine?.rank ? mine.rank : `${rows.length}+`;
   const xpOf = r => (tab === 'today' ? r?.xpToday : tab === 'week' ? r?.xpThisWeek : r?.xp) || 0;
   // The coins of the first three, for the day and the week only.
-  const prizes = tab === 'today' ? PRIZES.day : tab === 'week' ? PRIZES.week : null;
+  const period = tab === 'today' ? 'day' : tab === 'week' ? 'week' : null;
+  const prizes = period && PRIZES[period];
+  const minTime = p => formatDuration(MIN_XP[p] / 600, lang); // 10 XP a minute
   const openProfile = r => setViewUid({ uid: r.uid, pseudo: r.pseudo || t('stats.anon') });
 
   const tabs = [
@@ -210,8 +212,8 @@ export function Leaderboard({ user, myPhoto, myPseudo, onOpenConv }) {
   return (
     <div>
       {/* Période classée */}
-      <div style={{ display: 'inline-flex', gap: 2, padding: 3, borderRadius: 20,
-        background: 'var(--bg-card-hover)', marginBottom: 16 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginBottom: 14 }}>
+      <div style={{ display: 'inline-flex', gap: 2, padding: 3, borderRadius: 20, background: 'var(--bg-card-hover)' }}>
         {tabs.map(tt => {
           const active = tab === tt.v;
           return (
@@ -229,18 +231,16 @@ export function Leaderboard({ user, myPhoto, myPseudo, onOpenConv }) {
           );
         })}
       </div>
-
-      {prizes && (
-        <p style={{ display: 'flex', alignItems: 'flex-start', gap: 9, margin: '0 0 14px', fontSize: '.74rem', lineHeight: 1.55,
-          color: 'var(--text-secondary)', textWrap: 'pretty' }}>
-          <Gift size={16} strokeWidth={2.2} aria-hidden="true" style={{ color: 'var(--accent)', flexShrink: 0, marginTop: 2 }} />
-          <span>
-            <strong style={{ color: 'var(--text-primary)' }}>{t(tab === 'today' ? 'podium.prizeDay' : 'podium.prizeWeek')}</strong>{' '}
-            {t('podium.rule', { silence: GRACE_MS / 60_000, hours: DAY_CAP_MIN / 60,
-              min: MIN_XP[tab === 'today' ? 'day' : 'week'] / 10 })}
-          </span>
-        </p>
-      )}
+      <InfoTip label={t('podium.howTo')}>
+        {['day', 'week'].map(p => (
+          <p key={p}>
+            <strong>{t(p === 'day' ? 'podium.prizeDay' : 'podium.prizeWeek')}</strong>{' '}
+            {t('podium.rule', { prizes: PRIZES[p].map(n => formatNumber(n)).join(' · '), time: minTime(p) })}
+          </p>
+        ))}
+        <p>{t('podium.when')}</p>
+      </InfoTip>
+      </div>
 
       {loading ? (
         <div style={{ textAlign: 'center', padding: '1rem', color: 'var(--text-muted)', fontSize: '.82rem' }}>{t('common.loading')}</div>

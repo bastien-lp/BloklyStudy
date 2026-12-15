@@ -15,9 +15,8 @@
  * `todayKey` / `weekKey` are stored alongside the totals so the reader can
  * tell a genuine "0 today" from "this figure is from last Tuesday".
  *
- * WHAT THE DAY AND WEEK COUNT: the XP of focus minutes with someone there
- * (a session's `idle` minutes are left out, see lib/focusPresence), at most
- * DAY_CAP_MIN minutes a day. The all-time ranking is the account's XP, as is.
+ * WHAT THE DAY AND WEEK COUNT: the XP of the focus sessions of that day or
+ * week. The all-time ranking is the account's XP, as is.
  *
  * `board` (added with the podium prizes, lib/podium) keeps the same totals
  * under the day or week they belong to — today, yesterday, this week and last
@@ -36,11 +35,6 @@ import { doc, setDoc } from '../firebase/firestore';
 import { db } from '../firebase/config';
 import { dayKey, weekKey } from './dayKeys';
 import { reportSaveError } from './notify';
-
-/** Minutes of one day the day and week rankings count at most. */
-export const DAY_CAP_MIN = 600;
-/** XP of one focused minute (lib/focusBank computeXP). */
-const XP_PER_MIN = 10;
 
 /**
  * The names a day and a week are kept under in `board`: letters and digits
@@ -71,28 +65,21 @@ export function publicPhoto(url) {
 /**
  * The XP that counts for the rankings in the current day and ISO week, and
  * in the ones before (`board`).
- * @param {Array<{at: string, xp: number, idle?: number}>} sessions
+ * @param {Array<{at: string, xp: number}>} sessions
  */
 export function windowedXp(sessions = []) {
   const today = dayKey();
   const week = weekKey();
-  const byDay = {}; // day key → { xp, names } (its names in `board`)
-
+  const keys = boardKeys();
+  const board = Object.fromEntries(Object.values(keys).map(key => [key, 0]));
   for (const s of sessions) {
     if (!s?.at) continue;
     const at = new Date(s.at);
     if (Number.isNaN(at.getTime())) continue;
-    const gained = Math.max(0, (Number(s.xp) || 0) - (Number(s.idle) || 0) * XP_PER_MIN);
-    const day = byDay[dayKey(at)] ||= { xp: 0, names: boardKeys(at) };
-    day.xp += gained;
-  }
-
-  const keys = boardKeys();
-  const board = Object.fromEntries(Object.values(keys).map(key => [key, 0]));
-  for (const { xp, names } of Object.values(byDay)) {
-    const counted = Math.min(xp, DAY_CAP_MIN * XP_PER_MIN);
-    if (names.today in board) board[names.today] += counted;
-    if (names.thisWeek in board) board[names.thisWeek] += counted;
+    const names = boardKeys(at); // the day and the week of that session
+    const gained = Number(s.xp) || 0;
+    if (names.today in board) board[names.today] += gained;
+    if (names.thisWeek in board) board[names.thisWeek] += gained;
   }
   // A day or a week without focus is left out: it has no place in a ranking.
   for (const key of Object.keys(board)) if (!board[key]) delete board[key];

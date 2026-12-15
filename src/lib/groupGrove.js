@@ -1,15 +1,21 @@
 /**
  * The group grove — one shared plant per study group, per week.
  * --------------------------------------------------------------------------
- * A LIVE GROUP SESSION is what waters it: minutes worked together, never
- * minutes worked alone. When the group reaches its weekly goal, each member
- * who did their share collects COINS_PER_SHARED_MINUTE per minute they brought
- * plus GOAL_BONUS. The grove then starts again on Monday.
+ * A LIVE SESSION is what waters it: minutes worked together, never minutes
+ * worked alone. They do two things (rules set by the owner on 2026-12-15):
  *
- * That is deliberately worth more than the solo garden: the same minute of a
- * shared session also grows the personal garden (2 coins a minute there), so
- * studying together pays about two and a half times as much as studying alone.
- * It is the one place in the app where the reward is for showing up together.
+ *   - THE JAR. Every minute anyone brings drops one coin in the group's jar.
+ *     When the week is over, each member who did JAR_SHARE minutes collects
+ *     the WHOLE jar, not only their own coins. It stays there to collect for
+ *     the following week (jarState, claimJar; lib/weekJars tells the app).
+ *   - THE GOAL: GOAL_PER_MEMBER minutes a member, with five presents on the
+ *     way (lib/groveGame CHESTS), for whoever brought MIN_SHARE minutes.
+ *
+ * The same minute also grows the personal garden (one coin a minute there,
+ * like everywhere), so it is the one place where showing up together pays more.
+ *
+ * OPEN SESSIONS (lib/groupSession isOpenRoom) have no group: they all fill one
+ * jar, kept under the room id OPEN_JAR, without a goal.
  *
  * WHY IT IS BUILT THIS WAY (this feature must never break anything else):
  *
@@ -19,7 +25,7 @@
  *     a session at the same second can therefore never overwrite each other,
  *     and no lock or fan-out write is needed.
  *
- *   - THE REWARD IS PERSONAL. Claiming writes only to the claimer's own
+ *   - THE REWARDS ARE PERSONAL. Claiming writes only to the claimer's own
  *     `users/{uid}/data/reserve` document, inside a Firestore transaction, so
  *     a double click or two open tabs cannot pay twice. Nothing about the
  *     group document is ever touched by this feature.
@@ -32,18 +38,19 @@
  *
  *   - THE GOAL SCALES WITH THE GROUP (GOAL_PER_MEMBER × members), so a big
  *     group is not an easy way to farm coins, and a member must have put in
- *     MIN_SHARE minutes themselves to collect.
+ *     minutes themselves to collect anything.
  *
  * Stored shape — `groupGroves/{groupId}/{uid}` (a private conversation's grove:
  * `privateRooms/{convId}/grove/{uid}`, lib/duoRoom):
  *   { week: "YYYY-Www", mins: number, pseudo: string, at: ms }
- * and, added for the game (lib/groveGame; all optional):
+ * and, all optional:
+ *   prev  { week, mins }    my last week with the group, kept for its jar
  *   days  { d1…d7: true }   the weekdays I focused on with the group
  *   water { [uid]: n }      the drops I gave, and to whom
  *   leaf  { day, best, drops }  the leaf game: my best today, drops won this week
  *   won   { "YYYY-Www": true }  the weeks I saw the goal reached
  * A member writing in a new week replaces their own node, so nothing piles
- * up; only `won` is carried over, since it is the grove's lasting garden.
+ * up: only `won`, the grove's lasting garden, and `prev` are carried over.
  */
 
 import { ref as dbRef, onValue, runTransaction as rtdbTransaction } from '../firebase/database';
@@ -52,20 +59,19 @@ import { db, rtdb } from '../firebase/config';
 import { dayKey, weekKey } from './dayKeys';
 import { duoPath, isDuoRoom } from './duoRoom';
 
-/** Minutes of focus each member is expected to bring in a week. */
-export const GOAL_PER_MEMBER = 120;
-/** Minutes a member must have contributed themselves to collect the reward. */
+/** Minutes of focus each member is expected to bring in a week (10 hours). */
+export const GOAL_PER_MEMBER = 600;
+/** Minutes a member must have brought to open the goal's presents. */
 export const MIN_SHARE = 30;
-/** Coins per minute of SHARED focus, paid when the weekly goal is reached. */
-export const COINS_PER_SHARED_MINUTE = 3;
-/** Flat bonus on top, for reaching the goal at all. */
-export const GOAL_BONUS = 100;
-/** Minutes that can be paid for in one week — a cap, never a target. */
-const MAX_PAID_MINS = 20 * 60;
+/** Minutes a member must have brought in the week to collect its jar (3 hours). */
+export const JAR_SHARE = 180;
+/** The room every open session fills the jar of. */
+export const OPEN_JAR = 'open-sessions';
 /** Sanity cap on one write, so a bad value can never dominate a total. */
 const MAX_MINS = 7 * 24 * 60;
 
-const grovePath = groupId => (isDuoRoom(groupId) ? duoPath(groupId, 'grove') : `groupGroves/${groupId}`);
+/** Where a room's grove is kept in the Realtime Database. */
+export const grovePath = groupId => (isDuoRoom(groupId) ? duoPath(groupId, 'grove') : `groupGroves/${groupId}`);
 const groveRef = groupId => dbRef(rtdb, grovePath(groupId));
 const myGroveRef = (groupId, uid) => dbRef(rtdb, `${grovePath(groupId)}/${uid}`);
 
@@ -74,7 +80,7 @@ export const groveWeek = (now = new Date()) => weekKey(now);
 
 /** The key one reward is remembered under, in the member's own document. */
 export const claimKey = (groupId, week) => `${groupId}:${week}`;
-/** The same, for one of the week's smaller prizes (a chest, the mission, a bloom). */
+/** The same, for the week's other prizes (a present, the mission, a bloom, the jar). */
 export const bonusKey = (groupId, prize, week) => `${groupId}:${prize}:${week}`;
 
 /**
@@ -114,10 +120,14 @@ export async function addGroveMinutes(groupId, uid, mins, pseudo = '', now = new
   }
 }
 
-/** My node as it stands in `week`: a past week's is emptied, its garden kept. */
+/** My node as it stands in `week`: a past week's is emptied, its garden and its minutes (for the jar) kept. */
 function nodeOfWeek(current, week) {
   if (current?.week === week) return current;
-  return { week, mins: 0, pseudo: current?.pseudo || '', at: Date.now(), ...(current?.won ? { won: current.won } : null) };
+  return {
+    week, mins: 0, pseudo: current?.pseudo || '', at: Date.now(),
+    ...(current?.mins > 0 ? { prev: { week: current.week, mins: current.mins } } : null),
+    ...(current?.won ? { won: current.won } : null),
+  };
 }
 
 /**
@@ -140,18 +150,19 @@ export function waterBamboo(groupId, uid, toUid, left, pseudo = '') {
 }
 
 /**
- * Saves a round of the leaf game: my best of the day, and one drop the first
- * time the day's goal is reached.
+ * Saves a round of the leaf game: my best of the day, and the drops it wins
+ * over the ones the day already gave.
+ * @param dropsFor  (score) => the drops that score is worth (lib/groveGame)
  */
-export function saveLeafRound(groupId, uid, score, goal, pseudo = '') {
+export function saveLeafRound(groupId, uid, score, dropsFor, pseudo = '') {
   const today = dayKey();
   return updateMyNode(groupId, uid, node => {
     const best = node.leaf?.day === today ? Number(node.leaf.best) || 0 : 0;
     if (score <= best) return undefined;
-    const wins = best < goal && score >= goal;
+    const wins = dropsFor(score) - dropsFor(best);
     return {
       ...node, pseudo: node.pseudo || String(pseudo).slice(0, 40), at: Date.now(),
-      leaf: { day: today, best: score, drops: (Number(node.leaf?.drops) || 0) + (wins ? 1 : 0) },
+      leaf: { day: today, best: score, drops: (Number(node.leaf?.drops) || 0) + wins },
     };
   });
 }
@@ -195,32 +206,46 @@ export function groveState(entries, memberIds = [], uid = '', now = new Date()) 
     reached: total >= goal,
     contributors: rows,
     myMins,
-    myShare: MIN_SHARE,
     memberCount: members.length,
     /** How far this member still is from their own share. */
     missingForMe: Math.max(0, MIN_SHARE - myMins),
   };
 }
 
-/**
- * What collecting would pay this member. Pure.
- * @returns {{ mins, perMinute, bonus, coins }}
- */
-export function groveReward(myMins) {
-  const mins = Math.max(0, Math.min(MAX_PAID_MINS, Math.round(Number(myMins) || 0)));
-  return {
-    mins,
-    perMinute: COINS_PER_SHARED_MINUTE,
-    bonus: GOAL_BONUS,
-    coins: mins * COINS_PER_SHARED_MINUTE + GOAL_BONUS,
-  };
-}
+/** The week before `now`'s, whose jar can be collected. */
+export const lastGroveWeek = (now = new Date()) => {
+  const day = new Date(now);
+  day.setDate(day.getDate() - 7);
+  return groveWeek(day);
+};
 
-/** Whether this member may collect this week's reward. Pure. */
-export function canClaimGrove(state, claims = {}, groupId = '') {
-  if (!state?.reached) return false;
-  if (state.myMins < MIN_SHARE) return false;
-  return !claims[claimKey(groupId, state.week)];
+/** The key a collected jar is remembered under. */
+export const jarKey = (roomId, week) => bonusKey(roomId, 'jar', week);
+
+/**
+ * The jar of a room: one coin a minute, whoever brought it. Pure.
+ *
+ * @param entries    the raw node, or null
+ * @param memberIds  the group's current members; null for the open sessions,
+ *                   where everyone who came counts
+ * @returns {{ week, total, mine, last: { week, total, mine, earned } }}
+ *          this week's jar, filling up, and last week's (`earned`: mine to collect)
+ */
+export function jarState(entries, memberIds, uid, now = new Date()) {
+  const week = groveWeek(now);
+  const lastWeek = lastGroveWeek(now);
+  const minsIn = (node, key) => {
+    const mins = node?.week === key ? node.mins : node?.prev?.week === key ? node.prev.mins : 0;
+    return Math.max(0, Math.min(MAX_MINS, Number(mins) || 0));
+  };
+  const jar = { week, total: 0, mine: minsIn(entries?.[uid], week), last: { week: lastWeek, total: 0, mine: minsIn(entries?.[uid], lastWeek) } };
+  for (const [id, node] of Object.entries(entries || {})) {
+    if (memberIds && !memberIds.includes(id)) continue;
+    jar.total += minsIn(node, week);
+    jar.last.total += minsIn(node, lastWeek);
+  }
+  jar.last.earned = jar.last.mine >= JAR_SHARE && jar.last.total > 0;
+  return jar;
 }
 
 /** Claims older than the previous week are dropped: the map cannot grow forever. */
@@ -232,25 +257,27 @@ function pruneClaims(claims = {}, week, previousWeek) {
   return kept;
 }
 
-/**
- * Pays this week's reward into the member's own reserve document.
- * The transaction re-reads the document, so the reward is paid AT MOST ONCE
- * per group and per week, whatever happens on the screen.
- *
- * The grove being reached is checked on the screen, not here: coins are a
- * cosmetic currency of the garden, exactly like the XP the app already trusts
- * the client for. What this function does guarantee is that the reward is
- * never paid twice.
- *
- * @param myMins the member's own minutes this week, from the grove
- * @returns the coins actually paid (0 when it was already collected)
+/*
+ * PAYMENTS go into the member's own reserve document. The transaction re-reads
+ * it, so a prize is paid AT MOST ONCE per group and per week, whatever happens
+ * on the screen. Whether it was earned is checked on the screen, not here:
+ * coins are a cosmetic currency of the garden, exactly like the XP the app
+ * already trusts the client for. Each returns the coins really paid.
  */
-export async function claimGroveReward(uid, groupId, myMins = 0, now = new Date()) {
-  if (!uid || !groupId) return 0;
-  return payOnce(uid, claimKey(groupId, groveWeek(now)), groveReward(myMins).coins, now);
+
+/** The goal's last present: remembered as the goal itself (the badges read it). */
+export async function claimGoalPrize(uid, groupId, coins, now = new Date()) {
+  if (!uid || !groupId || !(coins > 0)) return 0;
+  return payOnce(uid, claimKey(groupId, groveWeek(now)), coins, now);
 }
 
-/** Pays one of the week's smaller prizes (lib/groveGame), once. @returns the coins paid */
+/** The whole jar of last week. */
+export async function claimJar(uid, roomId, coins, now = new Date()) {
+  if (!uid || !roomId || !(coins > 0)) return 0;
+  return payOnce(uid, jarKey(roomId, lastGroveWeek(now)), Math.round(coins), now);
+}
+
+/** One of the week's other prizes (lib/groveGame). */
 export async function claimGroveBonus(uid, groupId, prize, coins, now = new Date()) {
   if (!uid || !groupId || !(coins > 0)) return 0;
   return payOnce(uid, bonusKey(groupId, prize, groveWeek(now)), coins, now);
@@ -259,7 +286,7 @@ export async function claimGroveBonus(uid, groupId, prize, coins, now = new Date
 /** Credits `coins` under `key` in my reserve, unless that key was already paid. */
 async function payOnce(uid, key, coins, now) {
   const week = groveWeek(now);
-  const previous = groveWeek(new Date(now.getTime() - 7 * 86_400_000));
+  const previous = lastGroveWeek(now);
   const ref = doc(db, 'users', uid, 'data', 'reserve');
   let paid = 0;
 

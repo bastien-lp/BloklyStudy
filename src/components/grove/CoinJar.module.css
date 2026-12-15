@@ -1,0 +1,29 @@
+/* Its own fixed colours: glass, cork and coins on any theme. */
+.jar { position: relative; display: inline-block; flex-shrink: 0; height: var(--h); line-height: 0; }
+.jar svg { overflow: visible; }
+.shade { fill: rgba(20, 14, 6, .2); }
+.back { fill: #DCEBE3; opacity: .42; }
+.glass { fill: none; stroke: #8FB3A4; stroke-width: 2.6; stroke-linejoin: round; }
+.shine { fill: #fff; opacity: .34; }
+.glint { fill: none; stroke: #fff; stroke-width: 3; stroke-linecap: round; opacity: .5; }
+.metal { fill: #E9B44C; stroke: #B07E28; stroke-width: 1.3; }
+.ring { fill: none; stroke: #8A5E18; stroke-width: 1; opacity: .5; }
+.corkBody { fill: #C08A58; }
+.corkTop { fill: #D9A878; }
+.twine { fill: none; stroke: #A9794A; stroke-width: 3; stroke-linecap: round; }
+.leaf { fill: #6FA04A; stroke: #4C7A32; stroke-width: 1.2; }
+.coin { animation: drop .5s cubic-bezier(.3, 0, .5, 1) backwards; animation-delay: var(--d); }
+.cork { transform-origin: 60px 20px; transition: transform .45s cubic-bezier(.3, 1.5, .5, 1); }
+.jar[data-open] .cork { transform: translate(26px, -26px) rotate(38deg); }
+.fly { position: absolute; left: 50%; top: 18%; opacity: 0; animation: fly .9s cubic-bezier(.2, .8, .4, 1) var(--d) forwards; }
+
+@keyframes drop { from { transform: translateY(-90px); opacity: 0; } 30% { opacity: 1; } }
+@keyframes fly {
+  0% { opacity: 1; transform: translate(-50%, 0) scale(.5); }
+  70% { opacity: 1; }
+  100% { opacity: 0; transform: translate(calc(-50% + var(--h) * .01 * 0), 0) translate(calc(var(--x) * 3), calc(var(--y) * 3)) scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .coin, .fly { animation: none; }
+  .cork { transition: none; }
+}

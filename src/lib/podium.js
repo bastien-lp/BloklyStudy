@@ -7,9 +7,8 @@
  * the referral already do. A transaction records the prize under the day or
  * week it belongs to, so it is paid once whatever the number of devices.
  *
- * WHAT COUNTS (lib/leaderboard windowedXp): the XP of confirmed focus minutes
- * (lib/focusPresence), at most DAY_CAP_MIN minutes a day. An empty ranking is
- * not a way to farm coins either: below MIN_XP nobody is paid.
+ * WHAT COUNTS (lib/leaderboard windowedXp): the XP of focus minutes. An empty
+ * ranking is not a way to farm coins: below MIN_XP nobody is paid.
  *
  * STORAGE (additive):
  *   leaderboard/{uid}.board       { d20261214: xp, w2026W50: xp, … } — today,
@@ -24,9 +23,9 @@ import { db } from '../firebase/config';
 import { boardKeys } from './leaderboard';
 
 /** Coins for the 1st, 2nd and 3rd. */
-export const PRIZES = { day: [150, 100, 50], week: [600, 400, 200] };
-/** Least XP to be paid: 30 confirmed minutes in the day, 2 hours in the week. */
-export const MIN_XP = { day: 300, week: 1200 };
+export const PRIZES = { day: [500, 400, 300], week: [1500, 1000, 500] };
+/** Least XP to be paid: 1 h 30 of focus in the day, 5 hours in the week. */
+export const MIN_XP = { day: 900, week: 3000 };
 /** Read a few more than three: accounts hidden from the ranking are skipped. */
 const READ = 12;
 

@@ -1,6 +1,9 @@
 /**
  * focusPresence — is someone really there while the focus timer runs?
  * --------------------------------------------------------------------------
+ * NOT USED since 2026-12-15: the owner removed the 45-minute rule. Nothing
+ * imports it but components/PresenceCheck, which is not mounted either.
+ *
  * The day and week rankings pay coins to the top three (lib/podium), so a
  * timer left running with nobody around must not climb them. Nothing is taken
  * from anyone: the XP, the streak, the bamboo and the coins of a session stay

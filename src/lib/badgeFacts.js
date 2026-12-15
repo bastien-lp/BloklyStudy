@@ -10,8 +10,6 @@
  *
  * WHAT COUNTS AS PROOF. Ticking a box proves nothing, so the facts are tied
  * to the focus timer wherever they can be:
- *   - a session counts for its CONFIRMED minutes: those with nobody around
- *     (`idle`, see lib/focusPresence) are left out;
  *   - a block is KEPT when it is done AND its subject got, that same day, at
  *     least half of the block's length on the timer. Several blocks share the
  *     day's minutes, they never count them twice;
@@ -43,7 +41,7 @@ const ON_TIME_MINS = 15;
 const REVIEW_MINS = 5;
 /** Validated reviews counted in one day, at most. */
 const REVIEWS_A_DAY = 10;
-/** A day of the streak: this much confirmed focus. */
+/** A day of the streak: this much focus. */
 const STREAK_DAY_MINS = 15;
 /** The smallest subject whose completion means something. */
 export const SUBJECT_MIN_CHAPTERS = 5;
@@ -70,13 +68,13 @@ const plannerKey = date => date.toISOString().slice(0, 10);
 
 /* ── Focus ───────────────────────────────────────────────────────────────── */
 
-/** The log as plain sessions: local day, confirmed minutes, start hour. */
+/** The log as plain sessions: local day, minutes, start hour. */
 function readSessions(log) {
   return arr(log).map(s => {
     const at = Date.parse(s?.at);
-    const mins = Math.max(0, num(s?.mins) - num(s?.idle));
+    const mins = Math.max(0, num(s?.mins));
     if (!Number.isFinite(at) || mins <= 0) return null;
-    const start = new Date(at - num(s.mins) * 60_000);
+    const start = new Date(at - mins * 60_000);
     return {
       at, mins, day: dayKey(new Date(at)), subj: String(s.subjId || ''), mode: s.mode || 'free',
       startHour: start.getHours() + start.getMinutes() / 60,
@@ -99,8 +97,8 @@ function longestRun(list, test) {
 }
 
 function focusFacts(sessions, main, reserve, now) {
-  const byDay = new Map();        // day → confirmed minutes
-  const byDaySubj = new Map();    // "day|subject" → confirmed minutes
+  const byDay = new Map();        // day → minutes
+  const byDaySubj = new Map();    // "day|subject" → minutes
   const pomosByDay = new Map();
   const fullByDay = new Map();
   const morningDays = new Set();
@@ -156,7 +154,7 @@ function focusFacts(sessions, main, reserve, now) {
   return {
     byDay, byDaySubj,
     facts: {
-      focusHours: Math.max(0, num(main.totalFocusHours) - num(main.idleMins) / 60),
+      focusHours: num(main.totalFocusHours),
       bestDay: best([...byDay.values()]),
       bestWeekHours: bestWeek / 60,
       longest: best(sessions.map(s => s.mins)),
