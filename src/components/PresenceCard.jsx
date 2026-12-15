@@ -2,8 +2,7 @@
  * PresenceCard — "Blokly right now" (About page), and PresenceList, the same
  * people as a list (the online badge's popover, components/OnlineBadge).
  * --------------------------------------------------------------------------
- * Who is studying at this very moment, read live from the Realtime Database
- * `presence` node (see lib/presence.js). Only students who left "show me
+ * Who is studying at this very moment (lib/onlineNow). Only students who left "show me
  * online" on are in there, so being listed is always a choice.
  *
  * The avatars used to be coloured circles with A, B, C in them — placeholders
@@ -19,12 +18,12 @@
  * Props (both): { user, onOpenConv }
  */
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { ref as dbRef, onValue } from '../firebase/database';
 import { collection, doc, getDoc, getCountFromServer } from '../firebase/firestore';
 import { Users, UserRound, GraduationCap } from 'lucide-react';
-import { db, rtdb } from '../firebase/config';
+import { db } from '../firebase/config';
+import { useOnline } from '../lib/onlineNow';
 import { useTranslation } from '../i18n';
 import UserProfileModal from './UserProfileModal';
 
@@ -40,23 +39,13 @@ const avatarHue = uid => (uid?.charCodeAt(0) * 47 || 0) % 360;
 
 /** Who is online (me first), their profiles, and how many accounts exist. */
 function usePresence(user) {
-  const [uids, setUids] = useState([]);
+  const here = useOnline();
+  // Longest here first; me always in front of the row.
+  const uids = useMemo(() => Object.keys(here).sort((a, b) =>
+    (b === user?.uid) - (a === user?.uid) || (here[a].startedAt || 0) - (here[b].startedAt || 0)), [here, user?.uid]);
   // uid → { pseudo, photoURL }; seeded from the session cache on mount.
   const [profiles, setProfiles] = useState(() => Object.fromEntries(profileCache));
   const [totalUsers, setTotalUsers] = useState(0);
-
-  // ── Who is online ──
-  useEffect(() => {
-    const unsub = onValue(dbRef(rtdb, 'presence'), snap => {
-      const entries = Object.values(snap.val() || {}).filter(e => e && e.uid);
-      // Longest-running session first; me always in front of the row.
-      entries.sort((a, b) => (a.startedAt || 0) - (b.startedAt || 0));
-      const list = entries.map(e => e.uid);
-      const mine = list.filter(uid => uid === user?.uid);
-      setUids([...mine, ...list.filter(uid => uid !== user?.uid)]);
-    }, () => {});
-    return () => unsub();
-  }, [user?.uid]);
 
   // ── How many accounts exist (one billed read, not the whole collection) ──
   useEffect(() => {

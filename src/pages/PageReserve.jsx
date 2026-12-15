@@ -76,9 +76,11 @@ import { readGifts } from '../lib/houseGifts';
 import HouseGift from '../components/home/HouseGift';
 import HouseWelcome from '../components/home/HouseWelcome';
 import { openAboutContact } from '../lib/aboutIntent';
-import { questState, claimQuest } from '../lib/dailyQuests';
+import { requestTodoPanel } from '../lib/todoPanel';
+import { questState, openDay, claimQuest, openGift, swapQuest } from '../lib/dailyQuests';
 import DailyQuests from '../components/DailyQuests';
-import { useFeature } from '../lib/appConfig';
+import { useAppConfig } from '../lib/appConfig';
+import { isEnabled } from '../lib/features';
 import { PAGE_MAX_W } from '../components/ui/scale';
 // the scene's chrome and this page's header share one stylesheet
 import '../components/home/home.css';
@@ -127,11 +129,13 @@ export default function PageReserve({ user, prefs, onNavigate }) {
   const reduced = !!useReducedMotion();
   const [subjects, setSubjects] = useState([]);
   const [main, setMain] = useState(null);      // the whole main document (quests)
-  const [claiming, setClaiming] = useState(null);
+  const [questBusy, setQuestBusy] = useState(false);
   // The day of the quests is frozen when the page opens, so the list shown and
   // the claim that pays it always agree (a render must not read the clock).
   const [questDay] = useState(() => new Date());
-  const questsOpen = useFeature('dailyQuests');
+  const { features, loaded: configLoaded } = useAppConfig();
+  const questsOpen = isEnabled(features, 'dailyQuests');
+  const questCtx = { uid: user?.uid || '', guest: !!user?.isGuest, isOpen: id => isEnabled(features, id) };
   // The garden rules (lib/bambooGarden: the same for every account).
   const rules = gardenRules(user?.uid);
   const [reserve, setReserve] = useState(() => readReserve({}, rules));
@@ -165,7 +169,7 @@ export default function PageReserve({ user, prefs, onNavigate }) {
         const d = snap.data();
         setMain(d);
         setSubjects(d.subjects || []);
-      }
+      } else setMain({}); // an account that has saved nothing yet
     });
     return unsub;
   }, [user]);
@@ -390,23 +394,51 @@ export default function PageReserve({ user, prefs, onNavigate }) {
   }
 
   /**
-   * Pays one finished quest. The reward and the new claim list both come from
-   * lib/dailyQuests.js, which refuses a quest that is not finished or that was
-   * already collected today — so a double click cannot pay twice.
+   * Plays one move of the quests (lib/dailyQuests: `move` is given the reserve
+   * document and answers what to store, or null). The transaction judges the
+   * document as it stands on the server, so two devices or a double click can
+   * never be paid twice. `button`: where the coins fly from.
    */
-  async function claimDailyQuest(questId) {
-    if (claiming) return;
-    const claim = claimQuest(main || {}, reserve, user.uid, questId, questDay);
-    if (!claim) return;
-    setClaiming(questId);
-    const newCoins = (reserve.coins || 0) + claim.coins;
-
-    setReserve(r => ({ ...r, coins: newCoins, quests: claim.quests }));
+  async function playQuest(move, button) {
+    if (questBusy || !main) return;
+    const from = button?.getBoundingClientRect();
+    setQuestBusy(true);
     try {
-      await setDoc(reserveRef(), { coins: newCoins, quests: claim.quests }, { merge: true });
+      const paid = await runTransaction(db, async tx => {
+        const snap = await tx.get(reserveRef());
+        const d = snap.exists() ? snap.data() : {};
+        const next = move(d);
+        if (!next) return 0;
+        const patch = { quests: next.quests };
+        if (next.coins) patch.coins = (d.coins || 0) + next.coins;
+        tx.set(reserveRef(), patch, { merge: true });
+        return next.coins || 0;
+      });
+      const to = coinRef.current?.getBoundingClientRect();
+      if (paid > 0 && !reduced && from && to) {
+        setPendingCoins(p => p + paid);
+        setFlight({
+          id: Date.now(), amount: paid,
+          from: { x: from.left + from.width / 2, y: from.top + from.height / 2 },
+          to: { x: to.left + 16, y: to.top + to.height / 2 },
+        });
+      }
     } catch (e) { reportSaveError(e); }
-    setClaiming(null);
+    setQuestBusy(false);
   }
+
+  // Today's quests, kept in the document the first time they are seen: what
+  // can be done moves during the day, the three quests must not.
+  const questsLoaded = !loading && main !== null && configLoaded && questsOpen;
+  const questsDrawn = questsLoaded && questState(main, reserve, questCtx, questDay).drawn;
+  useEffect(() => {
+    if (!questsLoaded || questsDrawn) return;
+    runTransaction(db, async tx => {
+      const snap = await tx.get(reserveRef());
+      const next = openDay(main, snap.exists() ? snap.data() : {}, questCtx, questDay);
+      if (next) tx.set(reserveRef(), next, { merge: true });
+    }).catch(() => {}); // not kept this time: drawn again, the same, at the next visit
+  }, [questsLoaded, questsDrawn]); // eslint-disable-line react-hooks/exhaustive-deps -- once a day
 
   /* ── The house ────────────────────────────────────────────────────────── */
 
@@ -524,9 +556,15 @@ export default function PageReserve({ user, prefs, onNavigate }) {
                 onGoShop={() => setTab('shop')} onDismissNote={dismissNote} onDismissRefund={dismissRefund}
                 onDismissLookRefund={() => setLookRefund(0)}
                 gift={welcomeOpen || !user ? null : <HouseGift user={user} gifts={reserve.gifts} />} />
-              {questsOpen && (
-                <DailyQuests state={questState(main || {}, reserve, user.uid, questDay)}
-                  onClaim={claimDailyQuest} busyId={claiming} />
+              {questsLoaded && (
+                <DailyQuests state={questState(main, reserve, questCtx, questDay)} busy={questBusy}
+                  onClaim={(id, button) => playQuest(d => claimQuest(main, d, questCtx, id, questDay), button)}
+                  onGift={button => playQuest(d => openGift(main, d, questCtx, questDay), button)}
+                  onSwap={id => playQuest(d => swapQuest(main, d, questCtx, id, questDay))}
+                  onGo={tabId => {
+                    if (tabId === 'todo') requestTodoPanel();
+                    onNavigate?.(tabId);
+                  }} />
               )}
             </motion.div>
           )}

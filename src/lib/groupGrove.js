@@ -15,7 +15,8 @@
  * like everywhere), so it is the one place where showing up together pays more.
  *
  * OPEN SESSIONS (lib/groupSession isOpenRoom) have no group: they all fill one
- * jar, kept under the room id OPEN_JAR, without a goal.
+ * jar, kept under the room id OPEN_JAR, without a goal. Anyone can add to it,
+ * so it stops filling at OPEN_JAR_CAP coins.
  *
  * WHY IT IS BUILT THIS WAY (this feature must never break anything else):
  *
@@ -67,6 +68,8 @@ export const MIN_SHARE = 30;
 export const JAR_SHARE = 180;
 /** The room every open session fills the jar of. */
 export const OPEN_JAR = 'open-sessions';
+/** The most coins that jar can hold: as much as the week's first prize (lib/podium). */
+export const OPEN_JAR_CAP = 1500;
 /** Sanity cap on one write, so a bad value can never dominate a total. */
 const MAX_MINS = 7 * 24 * 60;
 
@@ -227,9 +230,10 @@ export const jarKey = (roomId, week) => bonusKey(roomId, 'jar', week);
  *
  * @param entries    the raw node, or null
  * @param memberIds  the group's current members; null for the open sessions,
- *                   where everyone who came counts
- * @returns {{ week, total, mine, last: { week, total, mine, earned } }}
- *          this week's jar, filling up, and last week's (`earned`: mine to collect)
+ *                   where everyone who came counts and the jar has a cap
+ * @returns {{ week, total, mine, cap, last: { week, total, mine, earned } }}
+ *          this week's jar, filling up, and last week's (`earned`: mine to
+ *          collect); `cap`: the most coins it holds, 0 without a limit
  */
 export function jarState(entries, memberIds, uid, now = new Date()) {
   const week = groveWeek(now);
@@ -238,11 +242,16 @@ export function jarState(entries, memberIds, uid, now = new Date()) {
     const mins = node?.week === key ? node.mins : node?.prev?.week === key ? node.prev.mins : 0;
     return Math.max(0, Math.min(MAX_MINS, Number(mins) || 0));
   };
-  const jar = { week, total: 0, mine: minsIn(entries?.[uid], week), last: { week: lastWeek, total: 0, mine: minsIn(entries?.[uid], lastWeek) } };
+  const cap = memberIds ? 0 : OPEN_JAR_CAP;
+  const jar = { week, cap, total: 0, mine: minsIn(entries?.[uid], week), last: { week: lastWeek, total: 0, mine: minsIn(entries?.[uid], lastWeek) } };
   for (const [id, node] of Object.entries(entries || {})) {
     if (memberIds && !memberIds.includes(id)) continue;
     jar.total += minsIn(node, week);
     jar.last.total += minsIn(node, lastWeek);
+  }
+  if (cap) {
+    jar.total = Math.min(cap, jar.total);
+    jar.last.total = Math.min(cap, jar.last.total);
   }
   jar.last.earned = jar.last.mine >= JAR_SHARE && jar.last.total > 0;
   return jar;

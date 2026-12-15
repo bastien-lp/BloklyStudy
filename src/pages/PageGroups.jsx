@@ -4,7 +4,7 @@
  * --------------------------------------------------------------------------
  * Groups live in `groups/{id}` (with a `messages` subcollection); DMs live in
  * `privateMessages/{convId}/messages` where convId = sorted "uidA_uidB".
- * Presence is in RTDB (`presence`, `groupPresence`, `privateTyping`). The main
+ * Presence is in RTDB (`presence`, read through lib/onlineNow; `privateTyping`). The main
  * screen has two parts:
  *   - "Messages": groups and DM conversations in ONE activity-sorted list
  *     (no groups / private filter any more; an "Unread" switch and "Mark all
@@ -37,7 +37,8 @@
 import { Fragment, useState, useEffect, useRef, useMemo } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { db, rtdb } from '../firebase/config';
-import { ref as dbRef, onValue, set, remove, onDisconnect } from '../firebase/database';
+import { ref as dbRef, onValue, set, onDisconnect } from '../firebase/database';
+import { useOnline } from '../lib/onlineNow';
 import {
   Square, FolderOpen, Trophy, Trees, BellOff, ThumbsUp, Heart, Laugh, Flame, BicepsFlexed, CircleCheck,
   ChartColumn, Timer, Layers, Link, Pin, Pencil, Trash2, Reply, Copy,
@@ -740,7 +741,9 @@ function GroupChat({ group, user, prefs, onClose, onLeave, onDelete, onOpenConv,
   const [input, setInput]         = useState('');
   const [sending, setSending]     = useState(false);
   const [typing, setTyping]       = useState({});
-  const [onlineMembers, setOnline] = useState({});
+  // Everyone online in the app, like everywhere else: a member reading another
+  // page is not "offline".
+  const onlineMembers = useOnline();
   const [showPoll, setShowPoll]   = useState(false);
   const [showTools, setShowTools] = useState(false);
   const [showMembers, setShowMembers] = useState(false);
@@ -837,16 +840,6 @@ function GroupChat({ group, user, prefs, onClose, onLeave, onDelete, onOpenConv,
       }
     });
     return unsub;
-  }, [group.id]);
-
-  useEffect(() => {
-    const presRef = dbRef(rtdb, `groupPresence/${group.id}/${user.uid}`);
-    set(presRef, { pseudo, online: true });
-    onDisconnect(presRef).remove();
-    const unsub = onValue(dbRef(rtdb, `groupPresence/${group.id}`), snap => {
-      setOnline(snap.val() || {});
-    });
-    return () => { remove(presRef); unsub(); };
   }, [group.id]);
 
   // The group's live quiz (banner + "join"). Re-checked every few seconds so the
@@ -1182,7 +1175,7 @@ function GroupChat({ group, user, prefs, onClose, onLeave, onDelete, onOpenConv,
   const members     = Object.entries(group.members || {});
   const memberNames = new Set(members.map(([, m]) => (m.pseudo || '').toLowerCase()));
   const typingUsers = Object.entries(typing).filter(([uid, v]) => uid !== user.uid && v).map(([, v]) => v);
-  const onlineCount = Object.keys(onlineMembers).length;
+  const onlineCount = members.filter(([uid]) => onlineMembers[uid]).length;
 
   // Session state, recomputed on every render (the hook above ticks twice a
   // second): the remaining time is always derived from the shared clock, never
@@ -1732,7 +1725,7 @@ function PrivateChat({ friend, user, prefs, onClose, onRead }) {
   useReadWhileOpen(messages, user.uid, onRead);
   const [input, setInput]       = useState('');
   const [sending, setSending]   = useState(false);
-  const [friendOnline, setFriendOnline] = useState(false);
+  const friendOnline = !!useOnline()[friend.uid];
   const [friendTyping, setFriendTyping] = useState(false);
   const [viewProfile, setViewProfile]   = useState(false);
   const bottomRef = useRef(null);
@@ -1792,14 +1785,6 @@ function PrivateChat({ friend, user, prefs, onClose, onRead }) {
     });
     return unsub;
   }, [convId]);
-
-  // Friend presence.
-  useEffect(() => {
-    const unsub = onValue(dbRef(rtdb, `presence/${friend.uid}`), snap => {
-      setFriendOnline(!!snap.val());
-    });
-    return unsub;
-  }, [friend.uid]);
 
   // Whether the friend is typing.
   useEffect(() => {
@@ -2164,7 +2149,7 @@ export default function PageGroups({ user, prefs, unreadByGroup = {}, onMarkRead
   const [search, setSearch] = useState('');
   const [listFilter, setListFilter] = useState('all'); // 'all' | 'unread'
   const [friends, setFriends] = useState([]);
-  const [friendsOnline, setFriendsOnline] = useState({});
+  const friendsOnline = useOnline();
   const [openPrivate, setOpenPrivate] = useState(null); // friend we're chatting with
   const [privatePreviews, setPrivatePreviews] = useState({}); // { convId: lastMessage }
   const [lastReadPrivate, setLastReadPrivate] = useState(null); // { convId: ISO last-read date }, null until known
@@ -2212,14 +2197,6 @@ export default function PageGroups({ user, prefs, unreadByGroup = {}, onMarkRead
     });
     return unsub;
   }, [user.uid]);
-
-  // Friends presence.
-  useEffect(() => {
-    const unsub = onValue(dbRef(rtdb, 'presence'), snap => {
-      setFriendsOnline(snap.val() || {});
-    });
-    return unsub;
-  }, []);
 
   // Last message preview of each private conversation.
   useEffect(() => {

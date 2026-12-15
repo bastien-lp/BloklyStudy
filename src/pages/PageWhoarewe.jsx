@@ -147,9 +147,11 @@ function ReviewCard({ review }) {
           <span style={{ fontSize: '.6rem', color: 'var(--text-muted)' }}>{timeAgo}</span>
         </div>
       </div>
-      <div style={{ fontSize: '.8rem', color: 'var(--text-secondary)', lineHeight: 1.6, fontStyle: 'italic' }}>
-        "{review.comment}"
-      </div>
+      {review.comment && ( // a review left in the app may be stars alone
+        <div style={{ fontSize: '.8rem', color: 'var(--text-secondary)', lineHeight: 1.6, fontStyle: 'italic' }}>
+          "{review.comment}"
+        </div>
+      )}
     </motion.div>
   );
 }
@@ -432,9 +434,11 @@ export default function PageWhoarewe({ user, onOpenConv }) {
                             {isPublic ? t('whoarewe.pub') : t('whoarewe.priv')}
                           </span>
                         </div>
-                        <div style={{ fontSize: '.8rem', color: 'var(--text-secondary)', lineHeight: 1.5, fontStyle: 'italic' }}>
-                          "{r.comment}"
-                        </div>
+                        {r.comment && (
+                          <div style={{ fontSize: '.8rem', color: 'var(--text-secondary)', lineHeight: 1.5, fontStyle: 'italic' }}>
+                            "{r.comment}"
+                          </div>
+                        )}
                         {date && (
                           <span style={{ fontSize: '.6rem', color: 'var(--text-muted)' }}>
                             {formatDate(date, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}

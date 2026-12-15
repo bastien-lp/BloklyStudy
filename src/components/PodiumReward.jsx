@@ -10,7 +10,9 @@
  *
  * Mounted once by AppPage, for signed-in accounts only.
  *
- * Props: { user, main (the account's main document, null until loaded) }
+ * Props: { user, main (the account's main document, null until loaded),
+ *   onSettled() (nothing was waiting, or the window was closed: whatever else
+ *   wants the student's attention may come) }
  */
 
 import { useEffect, useId, useRef, useState } from 'react';
@@ -30,7 +32,7 @@ import styles from './PodiumReward.module.css';
 /** Lets the app settle before it celebrates. */
 const LOOK_AFTER_MS = 4000;
 
-export default function PodiumReward({ user, main }) {
+export default function PodiumReward({ user, main, onSettled }) {
   const { t, formatNumber } = useTranslation();
   const titleId = useId();
   const [wins, setWins] = useState([]);
@@ -38,6 +40,7 @@ export default function PodiumReward({ user, main }) {
   const [paid, setPaid] = useState(0);       // coins received, once opened
   const [busy, setBusy] = useState(false);
   const [shut, setShut] = useState(false);
+  const [looked, setLooked] = useState(false);
   const openRef = useRef(null);
 
   // Looked for once, when the account's document is there (it names the rooms
@@ -58,11 +61,14 @@ export default function PodiumReward({ user, main }) {
       if (!alive) return;
       setWins(podiums);
       setJars(full);
+      setLooked(true);
     }, LOOK_AFTER_MS);
     return () => { alive = false; clearTimeout(id); };
   }, [user, loaded]);
 
   const open = wins.length + jars.length > 0 && !shut;
+  const settled = looked && !open;
+  useEffect(() => { if (settled) onSettled?.(); }, [settled, onSettled]);
   useEffect(() => {
     if (!open) return undefined;
     openRef.current?.focus({ preventScroll: true });

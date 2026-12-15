@@ -937,6 +937,7 @@ export const DEFAULT_PREFERENCES = {
   tabColorMode:    'accent',
   tabUniformColor: '#4A90D9',
   navStyle:        'top',    // 'top' (tab bar) | 'dock' (bottom of the screen) — added field, older saves take this
+  navChosen:       false,    // true once the navigation was picked in the theme editor (see usesDock)
   textColor:   'auto',  // 'auto' = suit le thème, ou '#hexcustom'
   borderWidth: 1,
   ringStyle:   'default',
@@ -944,6 +945,13 @@ export const DEFAULT_PREFERENCES = {
   // null = off; otherwise a { '--css-var': '#hex' } map applied last in applyTheme.
   customVars:  null,
 };
+
+/**
+ * Whether the navigation is the dock rather than the bar at the top. Since
+ * 2026-12-15 everyone is on the top bar: a dock saved before that day has no
+ * `navChosen` and no longer counts; one picked again in the editor does.
+ */
+export const usesDock = prefs => prefs?.navStyle === 'dock' && prefs.navChosen === true;
 
 export function getTheme(themeId) {
   return THEMES.find(t => t.id === themeId) || THEMES[0];

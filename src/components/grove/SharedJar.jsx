@@ -4,7 +4,7 @@
  * Every minute of shared focus drops one coin in it, whoever brought it; when
  * the week is over, each member who did JAR_SHARE minutes takes all of it.
  * Shows this week's jar filling up, how far I am from my share, and last
- * week's jar while it is there to collect. The rules are in lib/groupGrove
+ * week's jar while it is there to collect. A jar with a limit says so. The rules are in lib/groupGrove
  * (jarState, claimJar).
  *
  * Props: { jar (jarState), fill (0..1), claimed, justPaid, busy, onCollect }
@@ -42,11 +42,16 @@ export default function SharedJar({ jar, fill, claimed, justPaid = false, busy, 
           <h3 id="shared-jar">{t('jar.title')}</h3>
           <InfoTip label={t('jar.how')}>
             <p>{t('jar.rule')}</p>
+            {jar.cap > 0 && <p>{t('jar.ruleCap', { coins: formatNumber(jar.cap) })}</p>}
             <p>{t('jar.ruleShare', { time: dur(JAR_SHARE) })}</p>
             <p>{t('jar.ruleEnd')}</p>
           </InfoTip>
         </div>
-        <p className={styles.amount}>{formatNumber(jar.total)} <CoinIcon size={22} /></p>
+        <p className={styles.amount}>
+          {formatNumber(jar.total)}
+          {jar.cap > 0 && <small>/ {formatNumber(jar.cap)}</small>}
+          <CoinIcon size={22} />
+        </p>
         <p className={styles.mine}>
           {share >= 1
             ? <><Check size={14} strokeWidth={3} aria-hidden="true" /> {t('jar.shareDone')}</>
@@ -68,8 +73,8 @@ export default function SharedJar({ jar, fill, claimed, justPaid = false, busy, 
   );
 }
 
-/** A jar without a goal fills on a scale of its own: it never looks full too early. */
-const openFill = total => (total > 0 ? Math.min(1, .08 + total / 6000) : 0);
+/** How full the open sessions' jar looks: full at its limit, never empty once someone worked. */
+const openFill = ({ total, cap }) => (total > 0 ? Math.max(.08, total / cap) : 0);
 
 /** The jar every open session fills (Social → open sessions). Hidden while it cannot be read. */
 export function OpenSessionsJar({ user }) {
@@ -106,5 +111,5 @@ export function OpenSessionsJar({ user }) {
     setBusy(false);
   }
 
-  return <SharedJar jar={jar} fill={openFill(jar.total)} claimed={!!claims[key]} justPaid={justPaid} busy={busy} onCollect={collect} />;
+  return <SharedJar jar={jar} fill={openFill(jar)} claimed={!!claims[key]} justPaid={justPaid} busy={busy} onCollect={collect} />;
 }

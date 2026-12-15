@@ -39,8 +39,8 @@ import {
   collection, onSnapshot,
 } from '../firebase/firestore';
 import { updateProfile } from 'firebase/auth';
-import { db, rtdb, auth } from '../firebase/config';
-import { ref as dbRef, onValue } from '../firebase/database';
+import { db, auth } from '../firebase/config';
+import { useOnline } from '../lib/onlineNow';
 import UserProfileModal from '../components/UserProfileModal';
 import { sendFriendRequest, acceptFriendRequest, declineFriendRequest } from '../lib/friends';
 import { useTranslation } from '../i18n';
@@ -139,7 +139,7 @@ export default function PageProfile({ user, onOpenConv, actions = null }) {
   const [searching, setSearching]       = useState(false);
 
   const [friends, setFriends]           = useState([]);
-  const [friendsOnline, setFriendOnline] = useState({});
+  const friendsOnline = useOnline();
   const [requests, setRequests]         = useState([]);
   const [viewFriend, setViewFriend]     = useState(null);
   const [previewSelf, setPreviewSelf]   = useState(false);
@@ -217,13 +217,6 @@ export default function PageProfile({ user, onOpenConv, actions = null }) {
     });
     return unsub;
   }, [user]);
-
-  useEffect(() => {
-    const unsub = onValue(dbRef(rtdb, 'presence'), snap => {
-      setFriendOnline(snap.val() || {});
-    });
-    return unsub;
-  }, []);
 
   useEffect(() => {
     if (!user) return;

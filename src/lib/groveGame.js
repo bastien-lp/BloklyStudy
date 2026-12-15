@@ -4,7 +4,7 @@
  * lib/groupGrove keeps the minutes, the weekly goal and its reward. This file
  * adds what makes the grove a place to play in together:
  *
- *   - DROPS: every DROP_EVERY minutes of shared focus give a drop of water, and
+ *   - DROPS: every hour of shared focus (DROP_EVERY) gives a drop of water, and
  *     the day's leaf game gives one or two more. A drop is for SOMEONE ELSE's bamboo:
  *     BLOOM_DROPS of them and it blooms, which pays its owner.
  *   - CHESTS: five presents on the way to the weekly goal, one each fifth of it,
@@ -20,7 +20,7 @@
 import { GOAL_PER_MEMBER, MIN_SHARE } from './groupGrove';
 
 /** Minutes of shared focus for one drop. */
-export const DROP_EVERY = 25;
+export const DROP_EVERY = 60;
 /** Drops a bamboo needs to bloom, and what its owner then collects. */
 export const BLOOM_DROPS = 3;
 export const BLOOM_COINS = 40;

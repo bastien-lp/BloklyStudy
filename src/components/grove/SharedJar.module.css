@@ -22,6 +22,7 @@
   color: var(--text-primary);
   font-variant-numeric: tabular-nums;
 }
+.amount small { margin-left: -2px; font-size: .9rem; font-weight: 700; color: var(--text-secondary); }
 .mine { display: flex; align-items: center; gap: 5px; margin: 0 0 6px; font-size: .78rem; line-height: 1.4; color: var(--text-secondary); }
 .mine svg { flex-shrink: 0; color: var(--success); }
 .track { display: block; height: 8px; max-width: 260px; overflow: hidden; border-radius: 4px; background: var(--bg-card-hover); }

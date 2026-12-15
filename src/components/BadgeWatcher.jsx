@@ -53,7 +53,7 @@ function WinCard({ ids, onClose }) {
   }, [onClose]);
 
   return (
-    <motion.div className={styles.card} role="status"
+    <motion.div className={styles.card} data-celebration role="status"
       initial={{ opacity: 0, y: 28, scale: .96 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 18 }}
       transition={{ type: 'spring', stiffness: 300, damping: 24 }}>
       <span className={styles.icons}>

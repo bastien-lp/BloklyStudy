@@ -1,103 +1,128 @@
 /**
- * DailyQuests — the three goals of the day, above the garden.
+ * DailyQuests — the three goals of the day, and the present they open.
  * --------------------------------------------------------------------------
- * Presentation only: the list, the progress and what can be claimed all come
- * from lib/dailyQuests.js, and the claim itself is the page's job.
+ * Presentation only: the list, the progress and what can be collected come
+ * from lib/dailyQuests (questState), the moves are the page's job.
  *
- * A quest that is done but not claimed is the loud one: that is the whole
- * point of the card, and the coins are collected on purpose rather than
- * trickling in unnoticed.
+ * Each quest is a medallion whose ring fills with the progress, its sentence,
+ * and one action: go there, collect, or nothing left to do. Once a day, one
+ * of them can be swapped. The three collected open the present, worth more
+ * each day in a row: the lanterns under it light up one full day at a time.
  *
- * Props: { state, onClaim(id), busyId }
+ * Props: { state, busy (a move is being saved), onClaim(id, el), onGift(el),
+ *   onSwap(id), onGo(tab) } — `el` is the button pressed, for the coins to fly from.
  */
 
-import { motion, AnimatePresence } from 'motion/react';
-import { Check, ListChecks } from 'lucide-react';
+import { motion } from 'motion/react';
+import {
+  ArrowRight, BookOpenCheck, CalendarCheck2, CalendarPlus, Check, GraduationCap, Hourglass, Layers, ListChecks,
+  Play, RefreshCw, Repeat, Target, Users,
+} from 'lucide-react';
 import { useTranslation } from '../i18n';
-import { SCENE } from '../lib/gardenPalette';
+import { GIFT_DAYS } from '../lib/dailyQuests';
 import { CoinIcon } from './GardenScene';
+import GiftBox from './GiftBox';
+import styles from './DailyQuests.module.css';
 
-export default function DailyQuests({ state, onClaim, busyId }) {
+const ICONS = {
+  focus25: Play, focus60: Target, focus90: Target, full2: Layers, long45: Hourglass,
+  review1: Repeat, review3: Repeat, exam25: GraduationCap, subjects2: BookOpenCheck,
+  block1: CalendarCheck2, plan2: CalendarPlus, todo3: ListChecks, together25: Users,
+};
+const RING = 2 * Math.PI * 21;
+
+/** One quest. */
+function Quest({ quest, busy, onClaim, onSwap, onGo }) {
   const { t } = useTranslation();
-  const done = state.quests.filter(q => q.done).length;
+  const Icon = ICONS[quest.id] || Target;
+  const label = t(`quests.q_${quest.id}`, { goal: quest.goal, ...quest.about });
+  return (
+    <li className={styles.quest} data-kind={quest.kind} data-done={quest.done || undefined} data-claimed={quest.claimed || undefined}>
+      <span className={styles.medal} aria-hidden="true">
+        <svg viewBox="0 0 48 48">
+          <circle cx="24" cy="24" r="21" className={styles.rail} />
+          <motion.circle cx="24" cy="24" r="21" className={styles.ring} strokeDasharray={RING}
+            initial={false} animate={{ strokeDashoffset: RING * (1 - quest.current / quest.goal) }}
+            transition={{ duration: .7, ease: 'easeOut' }} />
+        </svg>
+        {quest.claimed ? <Check size={20} strokeWidth={3} /> : <Icon size={19} strokeWidth={2.1} />}
+      </span>
+
+      <div className={styles.text}>
+        <p className={styles.label}>{label}</p>
+        <p className={styles.meta}>
+          <span className={styles.count}>
+            {t(quest.mins ? 'quests.countMins' : 'quests.count', { current: quest.current, goal: quest.goal })}
+          </span>
+          {!quest.done && <span className={styles.worth}>+{quest.coins} <CoinIcon size={13} /></span>}
+          {quest.swappable && (
+            <button type="button" className={styles.swap} onClick={() => onSwap(quest.id)} disabled={busy}
+              title={t('quests.swapHint')} aria-label={`${t('quests.swap')} · ${label}`}>
+              <RefreshCw size={13} strokeWidth={2.4} aria-hidden="true" /> {t('quests.swap')}
+            </button>
+          )}
+        </p>
+      </div>
+
+      {quest.claimed ? (
+        <span className={styles.got}>{t('quests.claimed')}</span>
+      ) : quest.claimable ? (
+        <motion.button type="button" className={styles.claim} disabled={busy} onClick={e => onClaim(quest.id, e.currentTarget)}
+          initial={{ scale: .85 }} animate={{ scale: 1 }} whileTap={{ scale: .95 }}>
+          +{quest.coins} <CoinIcon size={15} />
+          <span className={styles.sr}> {t('quests.claim')}</span>
+        </motion.button>
+      ) : (
+        <button type="button" className={styles.go} onClick={() => onGo(quest.go)} aria-label={`${t('quests.go')} · ${label}`}>
+          <ArrowRight size={19} strokeWidth={2.3} aria-hidden="true" />
+        </button>
+      )}
+    </li>
+  );
+}
+
+export default function DailyQuests({ state, busy, onClaim, onGift, onSwap, onGo }) {
+  const { t } = useTranslation();
+  const { quests, gift } = state;
+  const done = quests.filter(q => q.done).length;
 
   return (
-    <div style={{ padding: '12px 14px', borderRadius: 14, background: 'var(--bg-card)', display: 'flex', flexDirection: 'column', gap: 10 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-        <ListChecks size={18} strokeWidth={2} color={SCENE.leaf} style={{ flexShrink: 0 }} />
-        <div style={{ flex: 1, minWidth: 140 }}>
-          <div style={{ fontSize: '.8rem', fontWeight: 700, color: 'var(--text-primary)' }}>{t('quests.title')}</div>
-          <div style={{ fontSize: '.68rem', color: 'var(--text-muted)' }}>
-            {state.allDone ? t('quests.allDone') : t('quests.progress', { done, total: state.quests.length })}
-          </div>
+    <section className={styles.board} aria-labelledby="daily-quests">
+      <div className={styles.list}>
+        <header className={styles.head}>
+          <h2 id="daily-quests">{t('quests.title')}</h2>
+          <p>{state.allDone ? t('quests.allDone') : t('quests.progress', { done, total: quests.length })}</p>
+        </header>
+        <ul>
+          {quests.map(quest => (
+            <Quest key={quest.id} quest={quest} busy={busy} onClaim={onClaim} onSwap={onSwap} onGo={onGo} />
+          ))}
+        </ul>
+      </div>
+
+      <div className={styles.gift} data-ready={gift.ready || undefined}>
+        <GiftBox tone="gold" size={76} open={gift.taken} still={!gift.ready} />
+        <div className={styles.giftText}>
+          <h3>{t('quests.giftTitle')}</h3>
+          <p>{gift.taken ? t('quests.giftTaken')
+            : gift.ready ? t('quests.giftReady')
+            : t('quests.giftLeft', { count: gift.left })}</p>
         </div>
-        {state.claimable > 0 && (
-          <motion.span initial={{ scale: .8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }}
-            style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '4px 11px', borderRadius: 20,
-              background: 'rgba(233,180,76,.18)', color: '#8A5E18', fontSize: '.72rem', fontWeight: 800 }}>
-            +{state.claimable} <CoinIcon size={13} />
-          </motion.span>
-        )}
+        {!gift.taken && (gift.ready ? (
+          <motion.button type="button" className={styles.claim} disabled={busy} onClick={e => onGift(e.currentTarget)}
+            initial={{ scale: .85 }} animate={{ scale: 1 }} whileTap={{ scale: .95 }}>
+            {t('quests.giftOpen')} · +{gift.coins} <CoinIcon size={15} />
+          </motion.button>
+        ) : (
+          <span className={styles.worth}>+{gift.coins} <CoinIcon size={15} /></span>
+        ))}
+        <div className={styles.streak}>
+          <span className={styles.lanterns} aria-hidden="true">
+            {Array.from({ length: GIFT_DAYS }, (_, i) => <i key={i} data-lit={i < gift.streak || undefined} />)}
+          </span>
+          <span>{gift.streak > 0 ? t('quests.streak', { count: gift.streak }) : t('quests.streakNone')}</span>
+        </div>
       </div>
-
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
-        {state.quests.map(quest => {
-          const pct = Math.min(100, (quest.current / quest.goal) * 100);
-          return (
-            <div key={quest.id} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <span aria-hidden="true" style={{
-                width: 20, height: 20, borderRadius: '50%', flexShrink: 0,
-                display: 'flex', alignItems: 'center', justifyContent: 'center',
-                background: quest.done ? SCENE.leafDeep : 'var(--bg-card-hover)',
-                color: SCENE.cream,
-              }}>
-                {quest.done && <Check size={12} strokeWidth={3} />}
-              </span>
-
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 }}>
-                  <span style={{ fontSize: '.74rem', fontWeight: 600, color: quest.claimed ? 'var(--text-muted)' : 'var(--text-primary)',
-                    textDecoration: quest.claimed ? 'line-through' : 'none' }}>
-                    {t(`quests.q_${quest.id}`, { goal: quest.goal })}
-                  </span>
-                  <span style={{ fontSize: '.66rem', color: 'var(--text-muted)', fontVariantNumeric: 'tabular-nums', flexShrink: 0 }}>
-                    {quest.current}/{quest.goal}
-                  </span>
-                </div>
-                <div style={{ height: 5, borderRadius: 6, marginTop: 4, overflow: 'hidden', background: 'rgba(126,88,51,.16)' }}>
-                  <motion.div animate={{ width: `${pct}%` }} transition={{ duration: .5, ease: 'easeOut' }}
-                    style={{ height: '100%', borderRadius: 6, background: quest.done ? SCENE.leafDeep : SCENE.leafLight }} />
-                </div>
-              </div>
-
-              <div style={{ width: 92, flexShrink: 0, display: 'flex', justifyContent: 'flex-end' }}>
-                <AnimatePresence mode="wait" initial={false}>
-                  {quest.claimed ? (
-                    <motion.span key="claimed" initial={{ opacity: 0 }} animate={{ opacity: 1 }}
-                      style={{ fontSize: '.66rem', fontWeight: 700, color: SCENE.leaf }}>
-                      {t('quests.claimed')}
-                    </motion.span>
-                  ) : quest.claimable ? (
-                    <motion.button key="claim" type="button" onClick={() => onClaim(quest.id)} disabled={busyId === quest.id}
-                      initial={{ opacity: 0, scale: .9 }} animate={{ opacity: 1, scale: 1 }}
-                      whileHover={{ scale: 1.04 }} whileTap={{ scale: .95 }}
-                      style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '5px 11px', borderRadius: 18,
-                        border: 'none', cursor: 'pointer', background: SCENE.leafDeep, color: SCENE.cream,
-                        fontSize: '.7rem', fontWeight: 800, opacity: busyId === quest.id ? .6 : 1 }}>
-                      +{quest.coins} <CoinIcon size={12} />
-                    </motion.button>
-                  ) : (
-                    <motion.span key="reward" initial={{ opacity: 0 }} animate={{ opacity: 1 }}
-                      style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: '.66rem', color: 'var(--text-muted)' }}>
-                      +{quest.coins} <CoinIcon size={11} />
-                    </motion.span>
-                  )}
-                </AnimatePresence>
-              </div>
-            </div>
-          );
-        })}
-      </div>
-    </div>
+    </section>
   );
 }

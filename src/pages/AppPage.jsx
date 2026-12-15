@@ -54,9 +54,8 @@
 import { useState, useEffect, useMemo, useRef, useCallback, lazy, Suspense } from 'react';
 import { signOut } from 'firebase/auth';
 import { motion, AnimatePresence } from 'motion/react';
-import { auth, db, rtdb } from '../firebase/config';
+import { auth, db } from '../firebase/config';
 import { doc, getDoc, onSnapshot, collection, query, orderBy, where, limit, getDocs, updateDoc } from '../firebase/firestore';
-import { ref as dbRef, onValue } from '../firebase/database';
 import Aurora from '../components/Aurora';
 import { TutoModal } from '../components/TutoModal';
 import AccountActions from '../components/AccountActions';
@@ -75,6 +74,8 @@ import { resolveOwnPhoto, adoptAccountPhoto } from '../lib/profilePhoto';
 import { adoptPublicName } from '../lib/publicName';
 import { visibleTabs, featureOfTab, isEnabled } from '../lib/features';
 import { startPresence, clearPresence } from '../lib/presence';
+import { useOnlineCount } from '../lib/onlineNow';
+import { usesDock } from '../themes/themes';
 import OnlineBadge from '../components/OnlineBadge';
 import { isAdmin, ADMIN_UIDS } from '../lib/admin';
 import BadgeWatcher from '../components/BadgeWatcher';
@@ -96,6 +97,8 @@ import { endGuestSession } from '../firebase/guest';
 import { PAGE_MAX_W } from '../components/ui/scale';
 import ReferralHub from '../components/ReferralHub';
 import PodiumReward from '../components/PodiumReward';
+import ReviewAsk from '../components/ReviewAsk';
+import { openAboutContact } from '../lib/aboutIntent';
 import { openInviteSheet, signalLevelUp } from '../lib/referral';
 import { requestTodoPanel } from '../lib/todoPanel';
 import { setPageIntent } from '../lib/pageIntent';
@@ -604,9 +607,9 @@ export default function AppPage({ user, prefs, setPrefs, setUserXp, devUnlocked,
   const admin = isAdmin(user);
   const shownTabs = visibleTabs(TABS, features, admin);
   const activeClosed = !isEnabled(features, featureOfTab(activeTab));
-  // Dock (default) or top bar; either way Planning and Cours come before the
+  // Top bar (default) or dock; either way Planning and Cours come before the
   // study timer, the rest after it.
-  const navTop = prefs?.navStyle !== 'dock';
+  const navTop = !usesDock(prefs);
   const navTabs = shownTabs.filter(tab => !tab.offNav);
   const navLead = navTabs.filter(tab => tab.id === 'planning' || tab.id === 'cours');
   const navTail = navTabs.filter(tab => !navLead.includes(tab));
@@ -648,7 +651,7 @@ export default function AppPage({ user, prefs, setPrefs, setUserXp, devUnlocked,
   const [pendingConv, setPendingConv] = useState(null); // friend to open as DM from profile
   const [xp, setXp]               = useState(0);
   const [level, setLevel]         = useState(1);
-  const [onlineCount, setOnline]  = useState(0);
+  const onlineCount = useOnlineCount();
 
   const [srDueCount, setSrDueCount] = useState(0);
   const [groupInbox, setGroupInbox] = useState({});     // { groupId: dates of the others' latest messages }
@@ -669,10 +672,14 @@ export default function AppPage({ user, prefs, setPrefs, setUserXp, devUnlocked,
   const [pseudo, setPseudo] = useState(user?.displayName || user?.email?.split('@')[0] || 'U');
   // Top-bar avatar. Read from Firestore (see lib/profilePhoto.js), not Auth.
   const [myPhoto, setMyPhoto] = useState(user?.photoURL || null);
-  // "Show me online" privacy switch (profile.privacy.online, default on).
-  const [showOnline, setShowOnline] = useState(true);
+  // "Show me online" privacy switch (profile.privacy.online, default on): null
+  // until the account says so, then nobody who turned it off shows for a second.
+  const [showOnline, setShowOnline] = useState(null);
   // Latest main document + notification prefs, to keep the reminder schedule in step.
   const [mainDoc, setMainDoc] = useState(null);
+  // The rewards waiting at the opening were collected or left (PodiumReward).
+  const [rewardsSeen, setRewardsSeen] = useState(false);
+  const rewardsDone = useCallback(() => setRewardsSeen(true), []);
   const [notifPrefs, setNotifPrefs] = useState(null);
   const [showAddSubject, setShowAddSubject] = useState(false);
   const [showThemeEditor, setShowThemeEditor] = useState(false);
@@ -839,14 +846,6 @@ export default function AppPage({ user, prefs, setPrefs, setUserXp, devUnlocked,
     return startPresence(user.uid);
   }, [user, showOnline]);
 
-  // Presence.
-  useEffect(() => {
-    const unsub = onValue(dbRef(rtdb, 'presence'), snap => {
-      setOnline(Object.keys(snap.val() || {}).length);
-    }, () => {});
-    return () => unsub();
-  }, []);
-
   // The groups' messages sent since each was last read. The read markers are in
   // the main document (lib/readMarkers), so this waits for it: until then,
   // nothing can be said to be unread.
@@ -931,7 +930,7 @@ export default function AppPage({ user, prefs, setPrefs, setUserXp, devUnlocked,
         adoptPublicName(user, d).catch(() => {});
         setShowOnline(d.profile?.privacy?.online !== false);
         setMainDoc(d);
-      }
+      } else setShowOnline(true); // a brand-new account has chosen nothing yet
     });
     return unsub;
   }, [user]);
@@ -1187,7 +1186,12 @@ export default function AppPage({ user, prefs, setPrefs, setUserXp, devUnlocked,
 
       {/* The day and week rankings pay coins: the "still there?" of a long
           focus, and the prize to unwrap the day after. */}
-      {!user.isGuest && <PodiumReward user={user} main={mainDoc} />}
+      {!user.isGuest && <PodiumReward user={user} main={mainDoc} onSettled={rewardsDone} />}
+      {/* Every two weeks at most, once the rewards are collected: five stars and a few words. */}
+      {!user.isGuest && (
+        <ReviewAsk user={user} main={mainDoc} ready={rewardsSeen}
+          onContact={() => { openAboutContact(); setActiveTab('whoarewe'); }} />
+      )}
       <BadgeWatcher user={user} main={mainDoc} />
 
       {/* ── Page content ── */}

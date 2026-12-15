@@ -9,7 +9,8 @@
  * setting explains itself. The preferences keep their shape (blokly-prefs-v3):
  * only how they are presented changed; `navStyle` ('dock' | 'top': the
  * navigation at the bottom of the screen or as a bar at the top, Interface →
- * Tabs) was added, older saves take the default.
+ * Tabs) was added, older saves take the default; picking one here also writes
+ * `navChosen` (themes.js usesDock).
  *
  * Props: { prefs, userXp, onSave(draft), onClose, customAllowed }
  */
@@ -28,7 +29,7 @@ import { inkOn, relativeLuminance } from '../lib/contrast';
 import {
   THEMES, FONTS, RADIUS_STYLES,
   RING_STYLES, DEFAULT_PREFERENCES, getTheme, isUnlocked, unlockLevelOf, unlockXpOf,
-  THEME_EDITABLE_VARS, resolveThemeVars
+  THEME_EDITABLE_VARS, resolveThemeVars, usesDock
 } from './themes';
 
 
@@ -857,7 +858,7 @@ export default function ThemeEditor({ prefs, userXp=0, onSave, onClose, customAl
 
                 <SettingsGroup title={t('themeEditor.secTabs')}>
                   <Setting {...part('tabs')} title={t('themeEditor.navTitle')} hint={t('themeEditor.navHint')}>
-                    <Choice label={t('themeEditor.navTitle')} value={draft.navStyle === 'dock' ? 'dock' : 'top'} onChange={v=>update('navStyle',v)}
+                    <Choice label={t('themeEditor.navTitle')} value={usesDock(draft) ? 'dock' : 'top'} onChange={v=>setDraft(d=>({...d, navStyle:v, navChosen:true}))}
                       options={[
                         { v:'dock', l:t('themeEditor.navDock'), desc:t('themeEditor.navDockDesc'), visual:<NavPicture /> },
                         { v:'top', l:t('themeEditor.navTop'), desc:t('themeEditor.navTopDesc'), visual:<NavPicture top /> },

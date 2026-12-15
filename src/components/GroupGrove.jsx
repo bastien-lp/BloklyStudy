@@ -38,7 +38,7 @@ import {
   saveLeafRound, subscribeGrove, waterBamboo, GOAL_PER_MEMBER, JAR_SHARE, MIN_SHARE,
 } from '../lib/groupGrove';
 import {
-  BLOOM_COINS, BLOOM_DROPS, CHESTS, DROP_EVERY, LEAF_GOALS, LEAF_SECONDS, MISSION_COINS, groveGame, leafDrops,
+  BLOOM_COINS, BLOOM_DROPS, CHESTS, LEAF_GOALS, LEAF_SECONDS, MISSION_COINS, groveGame, leafDrops,
 } from '../lib/groveGame';
 import styles from './GroupGrove.module.css';
 
@@ -175,7 +175,7 @@ export default function GroupGrove({ user, group, onClose, onStartSession }) {
           </div>
         ) : (
           <>
-            <GroveScene rows={game.rows} myUid={user.uid} selected={selected} splash={splash} nameOf={nameOf}
+            <GroveScene rows={game.rows} myUid={user.uid} selected={selected} splash={splash} nameOf={nameOf} still={playing}
               pieces={game.wonCount} onSelect={uid => setSelected(s => (s === uid ? null : uid))}>
               {playing ? (
                 <LeafCatch best={game.me.leaves} onDone={endRound} onClose={() => setPlaying(false)} />
@@ -218,9 +218,9 @@ export default function GroupGrove({ user, group, onClose, onStartSession }) {
                     <p className={styles.sayText}>{advice()}</p>
                   </>
                 )}
-                <span className={styles.drops} title={t('grove.dropsHint', { mins: DROP_EVERY })}>
+                <span className={styles.drops} title={t('grove.dropsHint')}>
                   <Droplet size={15} fill="currentColor" aria-hidden="true" /> {game.drops}
-                  <span className={styles.sr}>{t('grove.dropsHint', { mins: DROP_EVERY })}</span>
+                  <span className={styles.sr}>{t('grove.dropsHint')}</span>
                 </span>
               </div>
 
@@ -313,7 +313,7 @@ export default function GroupGrove({ user, group, onClose, onStartSession }) {
                 <summary>{t('grove.how')} <ChevronDown size={15} aria-hidden="true" /></summary>
                 <p>{t('jar.rule')} {t('jar.ruleShare', { time: dur(JAR_SHARE) })} {t('jar.ruleEnd')}</p>
                 <p>{t('grove.rule', { each: dur(GOAL_PER_MEMBER), members: state.memberCount, share: MIN_SHARE })}</p>
-                <p>{t('grove.howDrops', { mins: DROP_EVERY, need: BLOOM_DROPS, one: LEAF_GOALS[0], two: LEAF_GOALS[1] })}</p>
+                <p>{t('grove.howDrops', { need: BLOOM_DROPS, one: LEAF_GOALS[0], two: LEAF_GOALS[1] })}</p>
                 <p>{t('grove.advantage')}</p>
                 <p>{t('grove.resets')}</p>
               </details>

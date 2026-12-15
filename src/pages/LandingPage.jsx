@@ -44,6 +44,7 @@ import FeatureCatalog from '../components/landing/FeatureCatalog';
 import { FEATURE_COUNT } from '../components/landing/landingContent';
 import { SpacedRepetitionArt, ActiveRecallArt, PomodoroArt } from '../components/landing/MethodArt';
 import { useCommunityStats, usePublicReviews } from '../components/landing/useLandingData';
+import { ANONYMOUS } from '../lib/appReviews';
 import { startGuestSession, takeAuthIntent } from '../firebase/guest';
 import { notify } from '../lib/notify';
 import { asset } from '../lib/assets';
@@ -163,7 +164,7 @@ export default function LandingPage({ lang, onLangChange }) {
   const [guestOpen, setGuestOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const { students, online } = useCommunityStats();
-  const reviews = usePublicReviews();
+  const { reviews, average, count: reviewCount } = usePublicReviews();
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 8);
@@ -183,7 +184,6 @@ export default function LandingPage({ lang, onLangChange }) {
     }
   }
 
-  const average = reviews.length ? reviews.reduce((sum, r) => sum + (Number(r.rating) || 0), 0) / reviews.length : 0;
   const year = new Date().getFullYear();
 
   return (
@@ -337,7 +337,7 @@ export default function LandingPage({ lang, onLangChange }) {
                 <Stars rating={average} />
                 <span>{t('landing.reviewsRating', { rating: formatNumber(Math.round(average * 10) / 10) })}</span>
                 <span aria-hidden="true">·</span>
-                <span>{t('landing.reviewsCount', { count: reviews.length })}</span>
+                <span>{t('landing.reviewsCount', { count: reviewCount })}</span>
               </p>
             </motion.header>
             <div className="lp-reviews">
@@ -346,7 +346,7 @@ export default function LandingPage({ lang, onLangChange }) {
                   <blockquote>{r.comment}</blockquote>
                   <figcaption>
                     <Stars rating={Number(r.rating) || 0} />
-                    <span className="lp-review-name">{r.name}</span>
+                    <span className="lp-review-name">{r.name === ANONYMOUS ? t('reviewAsk.anonymousName') : r.name}</span>
                     {r.school && <span className="lp-muted">{r.school}</span>}
                   </figcaption>
                 </motion.figure>

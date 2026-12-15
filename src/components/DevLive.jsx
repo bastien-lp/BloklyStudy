@@ -24,12 +24,13 @@
  * French only, administrators only, like the rest of the console.
  */
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { motion } from 'motion/react';
 import { ref as dbRef, onValue } from '../firebase/database';
 import { collection, doc, getDoc, getDocs } from '../firebase/firestore';
 import { Activity, RefreshCw, Radio, Copy, Search, ScanSearch, Users as UsersIcon } from 'lucide-react';
 import { db, rtdb } from '../firebase/config';
+import { useOnline } from '../lib/onlineNow';
 import { reportSaveError } from '../lib/notify';
 import { fmt, inputStyle } from '../lib/devConsole';
 import { StatCard, Chip, Spinner, Empty, ToolButton } from './devUI';
@@ -124,7 +125,9 @@ function AdoptionBar({ label, count, pct, total }) {
 }
 
 export default function DevLive() {
-  const [presence, setPresence] = useState({});      // uid → startedAt
+  const online = useOnline();
+  const presence = useMemo(() => Object.fromEntries( // uid → startedAt
+    Object.entries(online).map(([uid, entry]) => [uid, Number(entry.startedAt) || 0])), [online]);
   const [groupLive, setGroupLive] = useState(null);  // { sessions, participants } | null
   const [accounts, setAccounts] = useState(null);    // leaderboard documents
   const [loading, setLoading] = useState(true);
@@ -135,18 +138,6 @@ export default function DevLive() {
   const [detailLoading, setDetailLoading] = useState(false);
 
   const [scan, setScan] = useState(null);            // { done, total, profiles } | null
-
-  // ── Who is online, live ──
-  useEffect(() => {
-    const unsub = onValue(dbRef(rtdb, 'presence'), snap => {
-      const map = {};
-      for (const entry of Object.values(snap.val() || {})) {
-        if (entry?.uid) map[entry.uid] = Number(entry.startedAt) || 0;
-      }
-      setPresence(map);
-    }, () => setPresence({}));
-    return () => unsub();
-  }, []);
 
   // ── Group focus sessions, live (silently skipped if the rules refuse) ──
   useEffect(() => {
