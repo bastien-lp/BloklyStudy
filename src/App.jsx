@@ -1,5 +1,7 @@
-import { useState, lazy, Suspense } from 'react';
+import { useEffect, useState, lazy, Suspense } from 'react';
+import { signOut } from 'firebase/auth';
 import { MotionConfig } from 'motion/react';
+import { auth as firebaseAuth } from './firebase/config';
 import { useAuth } from './hooks/useAuth';
 import LoadingScreen from './components/LoadingScreen';
 import ErrorBoundary from './components/ErrorBoundary';
@@ -10,10 +12,16 @@ import { DEFAULT_PREFERENCES } from './themes/themes';
 import { useAppConfig } from './lib/appConfig';
 import { isAdmin } from './lib/admin';
 import { useAccountPrefs } from './lib/accountPrefs';
+import { useConsent } from './lib/consent';
+import {
+  isDeletionPending, isDeletionRunning, onAccountDeletionRequest, requestAccountDeletion, takeDeletionDone,
+} from './lib/accountDeletionRequest';
+import { notify } from './lib/notify';
 import MaintenanceScreen from './components/MaintenanceScreen';
 import SystemBanner from './components/SystemBanner';
 import GuestBanner from './components/GuestBanner';
 import DomainMoveNotice from './components/DomainMoveNotice';
+import ConsentGate from './components/ConsentGate';
 import { isGuestSession, guestUser, endGuestSession } from './firebase/guest';
 
 // Split the two top-level surfaces into separate chunks: a logged-out visitor
@@ -22,6 +30,7 @@ import { isGuestSession, guestUser, endGuestSession } from './firebase/guest';
 // static import so the Suspense fallback shows instantly.
 const LandingPage = lazy(() => import('./pages/LandingPage'));
 const AppPage     = lazy(() => import('./pages/AppPage'));
+const AccountDeletion = lazy(() => import('./components/AccountDeletion'));
 
 /**
  * Visitor preferences — the logged-out landing page only (in practice, its
@@ -47,6 +56,19 @@ export default function App() {
   const [devUnlocked, setDevUnlocked] = useState(false);
   const config = useAppConfig();
   const admin = isAdmin(user);
+  // The privacy policy in force must be accepted before the app opens.
+  const consent = useConsent(user);
+  // Deleting the account replaces the whole app; one cut short asks to resume.
+  const accountUid = guest ? null : user?.uid;
+  const [deletionAsked, setDeletionAsked] = useState(false);
+  const deleting = !!accountUid && (deletionAsked || isDeletionPending(accountUid));
+  useEffect(() => (
+    accountUid ? onAccountDeletionRequest(accountUid, () => setDeletionAsked(true)) : undefined
+  ), [accountUid]);
+  // Back on the home page after a deletion: say that it worked.
+  useEffect(() => {
+    if (!loading && takeDeletionDone()) notify('account.done', 'success');
+  }, [loading]);
   // Someone locked out by maintenance can step back to the public home page
   // rather than being stuck on a dead end. They stay signed in, so lifting
   // maintenance drops them straight back into the app.
@@ -61,7 +83,8 @@ export default function App() {
     try { localStorage.setItem('blokly-prefs-v3', JSON.stringify(p)); } catch { /* ignore */ }
   }
 
-  if (loading) return <LoadingScreen />;
+  // The account is gone but its deletion still cleans this browser, then reloads the page.
+  if (loading || (!user && isDeletionRunning())) return <LoadingScreen />;
 
   if (!user) return (
     <MotionConfig reducedMotion="user">
@@ -79,6 +102,10 @@ export default function App() {
   );
 
   const prefs = accountPrefs;
+  function leaveAccount() {
+    setDeletionAsked(false);
+    signOut(firebaseAuth);
+  }
 
   return (
     <MotionConfig reducedMotion="user">
@@ -94,6 +121,15 @@ export default function App() {
               message={config.systemMessage}
               onHome={() => (guest ? endGuestSession() : setHomeFromMaintenance(true))} />
           )
+        ) : deleting ? (
+          <Suspense fallback={<LoadingScreen />}>
+            <AccountDeletion user={user} onClose={() => setDeletionAsked(false)} onSignOut={leaveAccount} />
+          </Suspense>
+        ) : consent.status === 'checking' ? (
+          <LoadingScreen />
+        ) : consent.status === 'needed' ? (
+          <ConsentGate user={user} previous={consent.previous} onAccept={consent.accept}
+            onSignOut={leaveAccount} onDelete={requestAccountDeletion} />
         ) : (
           <ErrorBoundary>
             {/* Announcement / "maintenance is on" notice, above everything. */}

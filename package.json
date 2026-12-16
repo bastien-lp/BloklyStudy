@@ -5,6 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "legal": "node scripts/build-legal-pages.mjs",
+    "prebuild": "npm run legal",
     "build": "vite build",
     "lint": "eslint .",
     "preview": "vite preview"

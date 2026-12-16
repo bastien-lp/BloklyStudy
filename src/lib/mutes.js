@@ -18,6 +18,7 @@ import { loadNotificationPrefs, setMutedRemote, pushSupport } from './notificati
 
 let state = { groups: new Set(), users: new Set(), available: false, loadedFor: null };
 const listeners = new Set();
+let loaded = Promise.resolve(null);
 
 function emit(next) {
   state = next;
@@ -31,10 +32,16 @@ const snapshot = () => state;
 export function loadMutes(user) {
   if (!user || state.loadedFor === user.uid || pushSupport() === 'unavailable') return;
   state = { ...state, loadedFor: user.uid };
-  loadNotificationPrefs(user)
-    .then(({ muted }) => emit({ ...state, groups: muted.groups, users: muted.users, available: true }))
-    .catch(() => emit({ ...state, available: true }));
+  loaded = loadNotificationPrefs(user)
+    .then(({ muted }) => {
+      emit({ ...state, groups: muted.groups, users: muted.users, available: true });
+      return muted;
+    })
+    .catch(() => { emit({ ...state, available: true }); return null; });
 }
+
+/** The lists as the worker had them when the app opened, null if they could not be read (lib/blocks). */
+export const mutesLoaded = () => loaded;
 
 /** Mutes or unmutes; the UI changes at once and rolls back if the save fails. */
 export async function toggleMute(user, type, id, lang) {

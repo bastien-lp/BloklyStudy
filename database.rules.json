@@ -1,0 +1,169 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+
+    "presence": {
+      ".read": true,
+      "$uid": { ".write": "auth != null && auth.uid === $uid" }
+    },
+
+    "groupPresence": {
+      "$groupId": {
+        ".read": "auth != null",
+        "$uid": { ".write": "auth != null && auth.uid === $uid" }
+      }
+    },
+
+    "privateTyping": {
+      "$convId": {
+        ".read": "auth != null && $convId.contains(auth.uid)",
+        "$uid": { ".write": "auth != null && auth.uid === $uid && $convId.contains(auth.uid)" }
+      }
+    },
+
+    "groupSessions": {
+      "$groupId": {
+        ".read": "auth != null",
+        "current": {
+          ".write": "auth != null && (!data.exists() || !data.child('createdAt').exists() || data.child('hostUid').val() === auth.uid || data.child('endedAt').exists() || (!data.child('startedAt').exists() && now > data.child('createdAt').val() + 3600000) || (data.child('startedAt').exists() && now > data.child('startedAt').val() + data.child('pauseAccumMs').val() + (data.child('workMin').val() * data.child('rounds').val() + data.child('breakMin').val() * (data.child('rounds').val() - 1)) * 60000))",
+          ".validate": "!newData.exists() || newData.hasChildren(['id', 'hostUid', 'createdAt', 'workMin', 'breakMin', 'rounds'])",
+          "id":           { ".validate": "newData.isString() && newData.val().length <= 40" },
+          "hostUid":      { ".validate": "newData.isString()" },
+          "hostPseudo":   { ".validate": "newData.isString() && newData.val().length <= 40" },
+          "title":        { ".validate": "newData.isString() && newData.val().length <= 60" },
+          "subject":      { ".validate": "newData.isString() && newData.val().length <= 40" },
+          "workMin":      { ".validate": "newData.isNumber() && newData.val() >= 5 && newData.val() <= 120" },
+          "breakMin":     { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 30" },
+          "rounds":       { ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 8" },
+          "createdAt":    { ".validate": "newData.isNumber()" },
+          "startedAt":    { ".validate": "newData.isNumber()" },
+          "pauseAccumMs": { ".validate": "newData.isNumber() && newData.val() >= 0" },
+          "pausedAt":     { ".validate": "newData.isNumber()" },
+          "skipMs":       { ".validate": "newData.isNumber() && newData.val() >= 0" },
+          "endedAt":      { ".validate": "newData.isNumber()" },
+          "$other":       { ".validate": false }
+        },
+        "participants": {
+          ".write": "auth != null && !newData.exists()",
+          "$uid": {
+            ".write": "auth != null && auth.uid === $uid",
+            ".validate": "!newData.exists() || newData.hasChildren(['pseudo', 'joinedAt'])",
+            "pseudo":   { ".validate": "newData.isString() && newData.val().length <= 40" },
+            "joinedAt": { ".validate": "newData.isNumber()" },
+            "focusMs":  { ".validate": "newData.isNumber() && newData.val() >= 0" },
+            "lastSeen": { ".validate": "newData.isNumber()" },
+            "$other":   { ".validate": false }
+          }
+        }
+      }
+    },
+
+    "groupQuiz": {
+      "$groupId": {
+        ".read": "auth != null",
+        "current": {
+          ".write": "auth != null && (!data.exists() || !data.child('createdAt').exists() || data.child('hostUid').val() === auth.uid || data.child('endedAt').exists() || now > data.child('createdAt').val() + 7200000 || (data.child('startedAt').exists() && now > data.child('startedAt').val() + data.child('totalMs').val()))",
+          ".validate": "!newData.exists() || (newData.hasChildren(['id', 'hostUid', 'title', 'secondsPerQ', 'revealSec', 'questions', 'totalMs', 'createdAt']) && newData.child('hostUid').val() === auth.uid)",
+          "id":          { ".validate": "newData.isString() && newData.val().length <= 40" },
+          "hostUid":     { ".validate": "newData.isString()" },
+          "hostPseudo":  { ".validate": "newData.isString() && newData.val().length <= 40" },
+          "title":       { ".validate": "newData.isString() && newData.val().length <= 80" },
+          "secondsPerQ": { ".validate": "newData.isNumber() && newData.val() >= 5 && newData.val() <= 60" },
+          "revealSec":   { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 30" },
+          "totalMs":     { ".validate": "newData.isNumber() && newData.val() > 0 && newData.val() <= 3600000" },
+          "createdAt":   { ".validate": "newData.isNumber()" },
+          "startedAt":   { ".validate": "newData.isNumber()" },
+          "endedAt":     { ".validate": "newData.isNumber()" },
+          "questions": {
+            ".validate": "!newData.hasChild('30')",
+            "$index": {
+              ".validate": "newData.hasChildren(['q', 'choices', 'correct'])",
+              "q":       { ".validate": "newData.isString() && newData.val().length <= 300" },
+              "correct": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 3" },
+              "choices": {
+                ".validate": "!newData.hasChild('4')",
+                "$choice": { ".validate": "newData.isString() && newData.val().length <= 200" }
+              },
+              "$other":  { ".validate": false }
+            }
+          },
+          "$other": { ".validate": false }
+        },
+        "players": {
+          ".write": "auth != null && !newData.exists() && root.child('groupQuiz').child($groupId).child('current').child('hostUid').val() === auth.uid",
+          "$uid": {
+            ".write": "auth != null && auth.uid === $uid && !newData.exists()",
+            "pseudo":   { ".write": "auth != null && auth.uid === $uid", ".validate": "newData.isString() && newData.val().length <= 40" },
+            "joinedAt": { ".write": "auth != null && auth.uid === $uid", ".validate": "newData.isNumber()" },
+            "answers": {
+              "$question": {
+                ".write": "auth != null && auth.uid === $uid && !data.exists()",
+                ".validate": "newData.hasChildren(['c', 'ms'])",
+                "c":      { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 3" },
+                "ms":     { ".validate": "newData.isNumber() && newData.val() >= 0" },
+                "$other": { ".validate": false }
+              }
+            },
+            "$other": { ".validate": false }
+          }
+        }
+      }
+    },
+
+    "groupGroves": {
+      "$groupId": {
+        ".read": "auth != null",
+        "$uid": {
+          ".write": "auth != null && auth.uid === $uid",
+          ".validate": "!newData.exists() || newData.hasChildren(['week', 'mins', 'at'])",
+          "week":   { ".validate": "newData.isString() && newData.val().length <= 10" },
+          "mins":   { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 10080" },
+          "pseudo": { ".validate": "newData.isString() && newData.val().length <= 40" },
+          "at":     { ".validate": "newData.isNumber()" },
+          "prev": {
+            ".validate": "newData.hasChildren(['week', 'mins'])",
+            "week":   { ".validate": "newData.isString() && newData.val().length <= 10" },
+            "mins":   { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 10080" },
+            "$other": { ".validate": false }
+          },
+          "days": {
+            "$day": { ".validate": "$day.matches(/^d[1-7]$/) && newData.isBoolean()" }
+          },
+          "water": {
+            "$toUid": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 10000" }
+          },
+          "leaf": {
+            ".validate": "newData.hasChildren(['day', 'best', 'drops'])",
+            "day":    { ".validate": "newData.isString() && newData.val().length <= 10" },
+            "best":   { ".validate": "newData.isNumber() && newData.val() >= 0" },
+            "drops":  { ".validate": "newData.isNumber() && newData.val() >= 0" },
+            "$other": { ".validate": false }
+          },
+          "won": {
+            "$week": { ".validate": "newData.val() === true && $week.length <= 10" }
+          },
+          "$other": { ".validate": false }
+        }
+      }
+    },
+
+    "privateRooms": {
+      "$convId": {
+        ".read": "auth != null && ($convId.beginsWith(auth.uid + '_') || $convId.endsWith('_' + auth.uid))",
+        ".write": "auth != null && ($convId.beginsWith(auth.uid + '_') || $convId.endsWith('_' + auth.uid))"
+      }
+    },
+
+    "openSessions": {
+      ".read": "auth != null",
+      "$hostUid": {
+        "current": { ".write": "auth != null && auth.uid === $hostUid" },
+        "participants": {
+          ".write": "auth != null && auth.uid === $hostUid",
+          "$uid": { ".write": "auth != null && auth.uid === $uid" }
+        }
+      }
+    }
+  }
+}

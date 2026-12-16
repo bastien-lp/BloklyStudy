@@ -1,15 +1,16 @@
 import { useEffect } from 'react';
-import { applyTheme, GOOGLE_FONTS_URL } from './themes';
+import { applyTheme, FONTS_STYLESHEET } from './themes';
+import { asset } from '../lib/assets';
 
 let fontsLoaded = false;
 
 export default function ThemeProvider({ prefs, userXp, children }) {
-  // Charger Google Fonts une seule fois
+  // Load the theme fonts once (hosted with the app, public/fonts)
   useEffect(() => {
     if (fontsLoaded) return;
     const link = document.createElement('link');
     link.rel  = 'stylesheet';
-    link.href = GOOGLE_FONTS_URL;
+    link.href = asset(FONTS_STYLESHEET);
     document.head.appendChild(link);
     fontsLoaded = true;
   }, []);

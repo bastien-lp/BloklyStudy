@@ -42,7 +42,7 @@ import { updateProfile } from 'firebase/auth';
 import { db, auth } from '../firebase/config';
 import { useOnline } from '../lib/onlineNow';
 import UserProfileModal from '../components/UserProfileModal';
-import { sendFriendRequest, acceptFriendRequest, declineFriendRequest } from '../lib/friends';
+import { sendFriendRequest, acceptFriendRequest, declineFriendRequest, reportRequestError } from '../lib/friends';
 import { useTranslation } from '../i18n';
 import { reportSaveError, reportError } from '../lib/notify';
 import { fileToAvatarDataURL, saveProfilePhoto, resolveOwnPhoto } from '../lib/profilePhoto';
@@ -264,7 +264,7 @@ export default function PageProfile({ user, onOpenConv, actions = null }) {
     try {
       await sendFriendRequest(user, toUid, toPseudo);
       setSearchResult(null); setSearchQuery('');
-    } catch (e) { reportSaveError(e, 'Profile — send request'); }
+    } catch (e) { reportRequestError(e, 'Profile — send request'); }
   }
 
   async function acceptRequest(req) {

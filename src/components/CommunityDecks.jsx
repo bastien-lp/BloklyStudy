@@ -14,7 +14,8 @@
  *     deck's `importCount` (best-effort, allowed by the security rules);
  *   - a like is recorded in `likedDecks` on the student's own document
  *     (arrayUnion / arrayRemove, which dedups) and adjusts the deck's `likes`;
- *   - authors can unpublish their own decks (deleteDoc).
+ *   - authors can unpublish their own decks (deleteDoc); the others' can be
+ *     reported (lib/reports).
  * A share code is the first 8 characters of the deck's id, uppercased (see the
  * caveat in PageFlashcards' header).
  *
@@ -24,14 +25,18 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
-import { Search, Heart, Eye, Trash2, Download, X } from 'lucide-react';
+import { Search, Heart, Eye, Trash2, Download, Flag, X } from 'lucide-react';
 import {
   doc, onSnapshot, updateDoc, collection, getDocs, query, orderBy, limit, increment, arrayUnion, arrayRemove, deleteDoc,
 } from '../firebase/firestore';
 import { db } from '../firebase/config';
 import { useTranslation } from '../i18n';
 import { reportSaveError } from '../lib/notify';
+import { askToReport } from '../lib/safetyRequests';
 import styles from './CommunityDecks.module.css';
+
+/** Who published a deck; decks of the old site say `uid`. */
+const authorOf = deck => deck.authorId || deck.uid || '';
 
 /** Popularity = imports + likes combined (both signal a useful deck). */
 const popularity = d => (d.importCount || 0) + (d.likes || 0);
@@ -101,7 +106,7 @@ function ImportDestModal({ deck, subjects, onConfirm, onClose }) {
 }
 
 // ── One deck ─────────────────────────────────────────────────────────────────
-function DeckCard({ deck, liked, mine, onLike, onImport, onUnpublish }) {
+function DeckCard({ deck, liked, mine, onLike, onImport, onUnpublish, onReport }) {
   const { t } = useTranslation();
   const [preview, setPreview] = useState(false);
   const [confirmDel, setConfirmDel] = useState(false);
@@ -155,6 +160,11 @@ function DeckCard({ deck, liked, mine, onLike, onImport, onUnpublish }) {
             <button type="button" className={styles.btn} data-danger="" onClick={() => setConfirmDel(true)}
               title={t('flashcards.unpublish')} aria-label={t('flashcards.unpublish')}>
               <Trash2 size={13} strokeWidth={2.2} aria-hidden="true" />
+            </button>
+          )}
+          {onReport && (
+            <button type="button" className={styles.btn} onClick={onReport} title={t('safety.report')} aria-label={t('safety.report')}>
+              <Flag size={13} strokeWidth={2.2} aria-hidden="true" />
             </button>
           )}
           <button type="button" className={styles.importBtn} onClick={onImport}>
@@ -236,6 +246,10 @@ export default function CommunityDecks({ user }) {
     deleteDoc(doc(db, 'public_decks', deck.id)).catch(e => reportSaveError(e, 'Flashcards — unpublish'));
   }
 
+  const report = deck => askToReport({
+    targetType: 'deck', targetUid: authorOf(deck), targetPseudo: deck.author || '', contentId: deck.id,
+  });
+
   const visible = decks.filter(d => d.public !== false);
   const subjectTags = [...new Set(visible.filter(d => d.subject).map(d => d.subject))];
   const q = search.trim().toLowerCase();
@@ -279,7 +293,8 @@ export default function CommunityDecks({ user }) {
         <div className={styles.grid}>
           {list.map(deck => (
             <DeckCard key={deck.id} deck={deck} liked={likedSet.has(deck.id)} mine={deck.authorId === user.uid}
-              onLike={() => toggleLike(deck)} onImport={() => setImportDeck(deck)} onUnpublish={() => unpublish(deck)} />
+              onLike={() => toggleLike(deck)} onImport={() => setImportDeck(deck)} onUnpublish={() => unpublish(deck)}
+              onReport={!user.isGuest && authorOf(deck) && authorOf(deck) !== user.uid ? () => report(deck) : undefined} />
           ))}
         </div>
       )}

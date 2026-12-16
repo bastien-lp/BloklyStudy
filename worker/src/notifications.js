@@ -11,7 +11,7 @@
  *   POST   /notify/group             { groupId, kind: 'quiz'|'doc'|'mention', detail, mentions?: [uid] }
  *                                     { groupId, kind: 'message', messageId }
  *   POST   /notify/user              { kind: 'dm', toUid, messageId } | { kind: 'friendRequest', toUid }
- *   PUT    /notifications/mute       { type: 'groups'|'users', id, muted, lang }  → { muted }
+ *   PUT    /notifications/mute       { type: 'groups'|'users'|'blocked', id, muted, lang }  → { muted }
  *   GET    /notify/broadcast         (administrators) → { users, devices, pending }
  *   POST   /notify/broadcast         (administrators) { title?, body } → { queued, devices }
  *
@@ -35,6 +35,10 @@
  * notification from that. Each event is announced once (table notify_sent).
  * An @mention in a group message reaches the mentioned member even when the
  * group is muted.
+ * BLOCKED people (`prefs.muted.blocked`, kept in step by the app's
+ * lib/blocks.js) never reach the person who blocked them, mentions included.
+ * This list only silences: what forbids a private message or a friend request
+ * is the Firestore rules, which read `blocks/{uid}/users`.
  *
  * The worker never reads study data. The APP computes the upcoming reminders
  * (translated, in the student's time zone) and replaces its schedule here;
@@ -60,7 +64,7 @@ const SCHEDULE_HORIZON_DAYS = 31;
 const GROUP_NOTIFY_PER_DAY = 60;
 const CRON_BATCH = 400;
 const MAX_PREFS_JSON = 8000;
-const MAX_MUTED = 100;             // per list (groups, users)
+const MAX_MUTED = 100;             // per list (groups, users, blocked)
 const MAX_GROUP_FANOUT = 100;      // members notified for one group message
 const EVENT_FRESH_MS = 10 * 60_000; // a message older than this is not announced
 const NOTIFY_SENT_KEEP_MS = 2 * 86_400_000;
@@ -177,11 +181,12 @@ async function putPrefs({ request, env, uid }) {
   const data = await readJson(request);
   if (!data?.prefs || typeof data.prefs !== 'object') return fail('bad_request', 400);
   // The mute lists are only changed through PUT /notifications/mute, so a
-  // settings screen holding an older copy can never wipe them.
+  // settings screen holding an older copy can never wipe them. They have their
+  // own limit (MAX_MUTED): long lists never make the settings too big to save.
+  const settings = { ...data.prefs, muted: undefined };
+  if (JSON.stringify(settings).length > MAX_PREFS_JSON) return fail('bad_request', 400);
   const existing = await readPrefs(env, uid);
-  const prefs = { ...data.prefs, muted: existing.muted || { groups: [], users: [] } };
-  const json = JSON.stringify(prefs);
-  if (json.length > MAX_PREFS_JSON) return fail('bad_request', 400);
+  const json = JSON.stringify({ ...settings, muted: existing.muted || { groups: [], users: [] } });
   await env.DB.prepare(
     `INSERT INTO notification_prefs (uid, prefs, lang, updated_at) VALUES (?, ?, ?, ?)
      ON CONFLICT (uid) DO UPDATE SET prefs = excluded.prefs, lang = excluded.lang, updated_at = excluded.updated_at`
@@ -190,16 +195,16 @@ async function putPrefs({ request, env, uid }) {
   return ok({ saved: true });
 }
 
-/** Mutes or unmutes one group or one person. Works without any device registered. */
+/** Mutes or unmutes one group or one person, or records a block. Works without any device registered. */
 async function putMute({ request, env, uid }) {
   if (!env.DB) return fail('push_unavailable', 503);
   const data = await readJson(request);
-  const type = data?.type === 'groups' || data?.type === 'users' ? data.type : null;
+  const type = ['groups', 'users', 'blocked'].includes(data?.type) ? data.type : null;
   const id = String(data?.id || '');
   if (!type || !/^[A-Za-z0-9_-]{1,128}$/.test(id)) return fail('bad_request', 400);
 
   const prefs = await readPrefs(env, uid);
-  const muted = { groups: [], users: [], ...(prefs.muted || {}) };
+  const muted = { groups: [], users: [], blocked: [], ...(prefs.muted || {}) };
   const list = new Set(Array.isArray(muted[type]) ? muted[type] : []);
   if (data.muted) list.add(id); else list.delete(id);
   muted[type] = [...list].slice(-MAX_MUTED);
@@ -390,6 +395,7 @@ async function notifyGroupMessage(env, idToken, uid, groupId, data) {
   const name = text(msg.pseudo, 40) || '?';
   let notified = 0;
   for (const r of await reachable(env, targets)) {
+    if (isMuted(r.prefs, 'blocked', uid)) continue;
     const tx = socialText(r.lang);
     const isMention = mentioned.has(r.uid) && r.prefs?.group?.mention !== false;
     if (!isMention && (!socialOn(r.prefs, 'groupMessages') || isMuted(r.prefs, 'groups', groupId))) continue;
@@ -440,7 +446,8 @@ async function notifyUser({ request, env, uid, idToken }) {
   }
 
   const [r] = await reachable(env, [toUid]);
-  if (!r || !socialOn(r.prefs, prefKind) || (mutedBy && isMuted(r.prefs, 'users', mutedBy))) return ok({ notified: 0 });
+  if (!r || !socialOn(r.prefs, prefKind) || isMuted(r.prefs, 'blocked', uid)
+    || (mutedBy && isMuted(r.prefs, 'users', mutedBy))) return ok({ notified: 0 });
   const notified = await pushToUser(env, toUid, payload(r.lang), { ttl: 86_400, urgency: 'high' });
   return ok({ notified });
 }
@@ -478,7 +485,7 @@ async function notifyGroup({ request, env, uid, idToken }) {
   for (const row of results) {
     let prefs = {};
     try { prefs = JSON.parse(row.prefs); } catch { /* defaults */ }
-    if (!prefs?.enabled || !prefs?.group?.[kind]) continue;
+    if (!prefs?.enabled || !prefs?.group?.[kind] || isMuted(prefs, 'blocked', uid)) continue;
     const tpl = (GROUP_TEXT[cleanLang(row.lang)] || GROUP_TEXT.fr)[kind];
     const body = tpl.replace('{name}', name).replace('{detail}', detail);
     notified += await pushToUser(env, row.uid, { title: group.name || 'Blokly', body, tab: 'groups', tag: `group-${groupId}-${kind}` },

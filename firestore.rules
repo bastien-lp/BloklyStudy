@@ -1,0 +1,408 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ── Helpers ────────────────────────────────────────────────────────────
+    function signedIn()      { return request.auth != null; }
+    function isOwner(uid)    { return signedIn() && request.auth.uid == uid; }
+    function isAdmin()       { return signedIn() && request.auth.uid in ['VgHygV4pt5Qq7hL6yYQfXA0yql02']; }
+
+    // Le document principal d'un compte, utilisé pour vérifier un réglage.
+    function mainOf(uid)     { return get(/databases/$(database)/documents/users/$(uid)/data/main).data; }
+    // Compte tout neuf : pas encore de document principal, ou 0 XP.
+    function isNewAccount(uid) {
+      return !exists(/databases/$(database)/documents/users/$(uid)/data/main)
+          || mainOf(uid).get('xp', 0) == 0;
+    }
+    function isFriendOf(uid) { return exists(/databases/$(database)/documents/friends/$(uid)/list/$(request.auth.uid)); }
+
+    function groupDoc(gid)   { return get(/databases/$(database)/documents/groups/$(gid)).data; }
+    function isMember(gid)   { return signedIn() && request.auth.uid in groupDoc(gid).memberIds; }
+    function messageIn(gid, msgId) { return get(/databases/$(database)/documents/groups/$(gid)/messages/$(msgId)).data; }
+
+    // Quelqu'un a-t-il bloqué quelqu'un ? (blocks/{qui}/users/{bloqué})
+    function hasBlocked(uid, other) {
+      return exists(/databases/$(database)/documents/blocks/$(uid)/users/$(other));
+    }
+    // Aucun échange possible entre ces deux comptes, quel que soit celui qui bloque.
+    function blockedEitherWay(a, b) { return hasBlocked(a, b) || hasBlocked(b, a); }
+
+    // Un message (ou l'aperçu « dernier message » d'un groupe) vidé par la
+    // suppression du compte de son auteur : exactement cette forme, et rien
+    // d'autre, pour qu'on ne puisse jamais écrire sous un autre nom.
+    // Même forme que src/lib/erased.js.
+    function isErasedMessage(m) {
+      return m.keys().hasOnly(['uid', 'pseudo', 'text', 'type', 'sentAt', 'reactions'])
+        && m.uid == 'deleted' && m.pseudo == 'Compte supprimé'
+        && m.text == '' && m.type == 'erased'
+        && m.get('reactions', {}).size() == 0;
+    }
+    // L'auteur vide son propre message, même dans un groupe quitté depuis.
+    function erasesOwnMessage() {
+      return signedIn() && resource.data.uid == request.auth.uid
+        && isErasedMessage(request.resource.data)
+        && request.resource.data.get('sentAt', '') == resource.data.get('sentAt', '');
+    }
+
+    // ── Comptes ────────────────────────────────────────────────────────────
+    // Le document principal est lu par les autres comptes : fiche de profil,
+    // avatars des personnes en ligne, visages du quiz, classement. Il n'est
+    // écrit que par son propriétaire — et par l'administrateur, qui ajuste
+    // l'XP depuis la console.
+    match /users/{uid}/data/main {
+      allow read:  if signedIn();
+      allow write: if isOwner(uid) || isAdmin();
+    }
+
+    // Ancien document de profil, encore lu par la fiche publique.
+    match /users/{uid}/data/profile {
+      allow read:  if signedIn();
+      allow write: if isOwner(uid);
+    }
+
+    // La maison : lisible selon le réglage de son propriétaire
+    // (profile.privacy.house = 'all' | 'friends' | 'none', défaut 'friends').
+    // L'administrateur peut y écrire (pièces, cadeaux depuis la console).
+    match /users/{uid}/data/reserve {
+      allow read: if isOwner(uid) || isAdmin() || (
+        signedIn() && (
+          mainOf(uid).profile.privacy.house == 'all'
+          || (mainOf(uid).profile.privacy.house != 'none' && isFriendOf(uid))
+        )
+      );
+      allow write: if isOwner(uid) || isAdmin();
+    }
+
+    // Tout le reste d'un compte (templates, calendriers importés, quizSessions…)
+    // reste strictement privé : les URL d'agenda ne regardent personne d'autre.
+    match /users/{uid}/data/{docId} {
+      allow read, write: if isOwner(uid);
+    }
+
+    // ── Classement ─────────────────────────────────────────────────────────
+    // Lecture publique : la page d'accueil déconnectée affiche le nombre
+    // d'inscrits. Chacun n'écrit que sa propre ligne ; l'administrateur aussi
+    // (XP ajustée depuis la console).
+    match /leaderboard/{uid} {
+      allow read:   if true;
+      allow write:  if isOwner(uid) || isAdmin();
+      allow delete: if isOwner(uid) || isAdmin();
+    }
+
+    // ── Groupes ────────────────────────────────────────────────────────────
+    // Lecture ouverte aux comptes connectés : rejoindre par code demande de
+    // chercher un groupe dont on n'est pas encore membre.
+    match /groups/{gid} {
+      // Le créateur ne change que par sa main, au profit d'un membre ; s'il n'est
+      // plus membre (parti sans transmettre), un membre peut reprendre le groupe.
+      function keepsCreator() {
+        let before = resource.data.get('createdBy', '');
+        let after  = request.resource.data.get('createdBy', '');
+        return after == before
+          || ((before == request.auth.uid || !(before in resource.data.memberIds))
+              && after in request.resource.data.memberIds);
+      }
+      function handsOverAfterLeaving() {
+        return resource.data.get('createdBy', '') == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['createdBy', 'createdByPseudo'])
+          && request.resource.data.createdBy in resource.data.memberIds;
+      }
+      function erasesOwnPreview() {
+        return resource.data.get('lastMessage', {}).get('uid', '') == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastMessage'])
+          && isErasedMessage(request.resource.data.lastMessage);
+      }
+      function unpinsOwnMessage(groupId) {
+        return !('pinned' in request.resource.data)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['pinned'])
+          && messageIn(groupId, resource.data.pinned.id).uid == request.auth.uid;
+      }
+
+      allow read:   if signedIn();
+      allow create: if signedIn() && request.auth.uid in request.resource.data.memberIds;
+      // Les membres modifient le groupe ; quelqu'un qui rejoint s'ajoute lui-même.
+      // Personne ne s'empare du groupe d'un autre (keepsCreator), et celui qui
+      // est parti ne peut plus que transmettre ou effacer ses propres traces.
+      allow update: if signedIn() && (
+        ((request.auth.uid in resource.data.memberIds
+          || request.auth.uid in request.resource.data.memberIds) && keepsCreator())
+        || handsOverAfterLeaving()
+        || erasesOwnPreview()
+        || unpinsOwnMessage(gid)
+      );
+      allow delete: if isAdmin() || (signedIn() && resource.data.createdBy == request.auth.uid);
+
+      match /messages/{msgId} {
+        // Vider la citation d'un message à moi (ou déjà supprimé) dans la réponse d'un autre.
+        function erasesQuoteOfMine(groupId) {
+          let before = resource.data.replyTo;
+          let after  = request.resource.data.replyTo;
+          let quoted = /databases/$(database)/documents/groups/$(groupId)/messages/$(before.id);
+          return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['replyTo'])
+            && after.diff(before).affectedKeys().hasOnly(['pseudo', 'preview'])
+            && after.pseudo == 'Compte supprimé' && after.preview == ''
+            && (!exists(quoted) || get(quoted).data.uid == request.auth.uid);
+        }
+
+        // Le créateur d'un groupe vidé de ses membres le relit pour l'effacer en entier.
+        allow read:   if isMember(gid)
+          || (signedIn() && groupDoc(gid).createdBy == request.auth.uid && groupDoc(gid).memberIds.size() == 0);
+        allow create: if isMember(gid) && request.resource.data.uid == request.auth.uid;
+        // L'auteur modifie son message (sans en changer la signature) ; les
+        // autres ne touchent qu'aux réactions, aux votes d'un sondage et aux
+        // participants d'une session.
+        allow update: if erasesOwnMessage() || (isMember(gid) && (
+          (resource.data.uid == request.auth.uid && request.resource.data.uid == request.auth.uid)
+          || request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(['reactions', 'votes', 'participants'])
+          || erasesQuoteOfMine(gid)
+        ));
+        allow delete: if isAdmin()
+          || (signedIn() && resource.data.uid == request.auth.uid)
+          || (signedIn() && groupDoc(gid).createdBy == request.auth.uid);
+      }
+    }
+
+    // ── Amis ───────────────────────────────────────────────────────────────
+    // Ma liste m'appartient. Quelqu'un n'entre chez moi qu'en acceptant MA
+    // demande (encore présente à ce moment-là : lib/friends.js l'efface en
+    // dernier), et jamais si l'un de nous a bloqué l'autre. Une fois ami, il
+    // tient à jour sa propre entrée (nom, photo) ; chacun peut partir.
+    match /friends/{uid}/list/{friendUid} {
+      allow read:   if isOwner(uid);
+      allow create: if isOwner(uid) || (
+        isOwner(friendUid)
+        && exists(/databases/$(database)/documents/friendRequests/$(friendUid)/requests/$(uid))
+        && request.resource.data.keys().hasOnly(['uid', 'pseudo', 'addedAt', 'photoURL'])
+        && request.resource.data.uid == friendUid
+        && !blockedEitherWay(uid, friendUid)
+      );
+      allow update: if isOwner(uid) || (
+        isOwner(friendUid)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['pseudo', 'addedAt', 'photoURL'])
+      );
+      allow delete: if isOwner(uid) || isOwner(friendUid);
+    }
+
+    // Une demande est écrite par son expéditeur, lue et supprimée par les deux.
+    match /friendRequests/{targetUid}/requests/{fromUid} {
+      allow read:   if isOwner(targetUid) || isOwner(fromUid);
+      allow create: if isOwner(fromUid) && request.resource.data.from == request.auth.uid
+                    && !blockedEitherWay(targetUid, fromUid);
+      allow delete: if isOwner(targetUid) || isOwner(fromUid);
+      allow update: if isOwner(targetUid);
+    }
+
+    // ── Messages privés ────────────────────────────────────────────────────
+    // convId vaut "uidA_uidB", trié : seuls les deux concernés y entrent.
+    // Dès que l'un a bloqué l'autre, plus rien ne s'y écrit, ni nouveau message,
+    // ni modification d'un ancien (qui servirait à contourner le blocage) ; on
+    // peut encore effacer les siens. L'administrateur ne lit pas les
+    // conversations : il peut seulement retirer un message signalé.
+    match /privateMessages/{convId}/messages/{msgId} {
+      function inConversation() { return signedIn() && request.auth.uid in convId.split('_'); }
+      function conversationOpen() {
+        let people = convId.split('_');
+        return !blockedEitherWay(people[0], people[1]);
+      }
+
+      // Retirer sa réaction, son vote et sa place : permis malgré un blocage
+      // (suppression du compte). Seules MES clés disparaissent, rien ne s'ajoute.
+      function removesOwnMarks() {
+        let changed = request.resource.data.diff(resource.data).affectedKeys();
+        return changed.hasOnly(['reactions', 'votes', 'participants'])
+          && losesOnlyMine('reactions') && losesOnlyMine('votes') && losesOnlyMine('participants');
+      }
+      function losesOnlyMine(field) {
+        let change = request.resource.data.get(field, {}).diff(resource.data.get(field, {}));
+        return change.addedKeys().size() == 0 && change.changedKeys().size() == 0
+          && change.removedKeys().hasOnly([request.auth.uid]);
+      }
+      allow read:   if inConversation();
+      allow create: if inConversation() && request.resource.data.uid == request.auth.uid && conversationOpen();
+      // L'auteur modifie son message ; l'autre ne touche qu'à ses réactions, à un
+      // vote, à sa place dans une session ou à l'accusé de lecture.
+      allow update: if erasesOwnMessage() || (inConversation() && (
+        (resource.data.uid == request.auth.uid && request.resource.data.uid == request.auth.uid)
+        || request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['reactions', 'readAt', 'votes', 'participants'])
+      ) && (conversationOpen() || removesOwnMarks()));
+      allow delete: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid);
+    }
+
+    // ── Retrouver ses propres messages et demandes ─────────────────────────
+    // Télécharger ou supprimer son compte demande de retrouver ce qu'on a écrit,
+    // y compris dans un groupe quitté : une recherche dans TOUTES les collections
+    // « messages » (ou « requests »), limitée à ce dont on est l'auteur.
+    match /{path=**}/messages/{msgId} {
+      allow read: if signedIn() && resource.data.uid == request.auth.uid;
+    }
+    match /{path=**}/requests/{fromUid} {
+      allow read: if signedIn() && resource.data.from == request.auth.uid;
+    }
+
+    // ── Personnes bloquées ─────────────────────────────────────────────────
+    // Ma liste, que moi seul lis : la personne bloquée n'est pas prévenue.
+    match /blocks/{uid}/users/{blockedUid} {
+      allow read, delete: if isOwner(uid);
+      allow create, update: if isOwner(uid) && blockedUid != uid
+        && request.resource.data.keys().hasOnly(['uid', 'pseudo', 'blockedAt'])
+        && request.resource.data.uid == blockedUid
+        && request.resource.data.pseudo is string && request.resource.data.pseudo.size() <= 60;
+    }
+
+    // ── Signalements ───────────────────────────────────────────────────────
+    // Créé par son auteur, puis lu et traité par l'administrateur seul. L'id est
+    // imposé (auteur + type + contenu) : signaler deux fois le même contenu
+    // devient une modification, donc refusée. La copie du contenu est comparée à
+    // l'original au moment du signalement : elle ne peut pas être inventée.
+    match /reports/{reportId} {
+      function isReport(id, r) {
+        return r.keys().hasOnly(['reporterUid', 'reporterPseudo', 'targetUid', 'targetPseudo', 'targetType',
+                                 'contentId', 'roomId', 'reason', 'comment', 'content', 'status', 'createdAt'])
+          && r.reporterUid == request.auth.uid
+          && r.targetUid is string && r.targetUid != request.auth.uid
+          && r.contentId is string && r.roomId is string
+          && id == request.auth.uid + '_' + r.targetType + '_' + r.contentId
+          && r.reporterPseudo is string && r.reporterPseudo.size() <= 60
+          && r.targetPseudo is string && r.targetPseudo.size() <= 60
+          && r.reason in ['harassment', 'inappropriate', 'spam', 'other']
+          && r.comment is string && r.comment.size() <= 500
+          && r.content is map
+          && r.status == 'pending' && r.createdAt == request.time;
+      }
+      function reportsRealContent(r) {
+        return (r.targetType == 'profile' && r.contentId == r.targetUid && copiesProfile(r.content, mainOf(r.targetUid)))
+          || (r.targetType == 'group' && isMember(r.roomId)
+              && copiesMessage(r, messageIn(r.roomId, r.contentId)))
+          || (r.targetType == 'dm' && request.auth.uid in r.roomId.split('_')
+              && copiesMessage(r, get(/databases/$(database)/documents/privateMessages/$(r.roomId)/messages/$(r.contentId)).data))
+          || (r.targetType == 'deck' && copiesDeck(r, get(/databases/$(database)/documents/public_decks/$(r.contentId)).data));
+      }
+      // Le message entier, sans ce que les autres y ont ajouté.
+      function copiesMessage(r, msg) {
+        return msg.uid == r.targetUid
+          && r.content.diff(msg).affectedKeys().hasOnly(['reactions', 'votes', 'participants', 'mentions', 'readAt']);
+      }
+      function copiesDeck(r, deck) {
+        return deckAuthor(deck) == r.targetUid
+          && r.content.diff(deck).affectedKeys().hasOnly(['likes', 'importCount']);
+      }
+      function copiesProfile(copy, main) {
+        let profile = main.get('profile', {});
+        return copy.keys().hasOnly(['pseudo', 'bio', 'school', 'studies', 'photoURL'])
+          && copy.get('pseudo', '') == profile.get('pseudo', '')
+          && copy.get('bio', '') == profile.get('bio', '')
+          && copy.get('school', '') == profile.get('school', '')
+          && copy.get('studies', '') == profile.get('studies', '')
+          && copy.get('photoURL', '') == main.get('photoURL', '');
+      }
+
+      allow read, update, delete: if isAdmin();
+      allow create: if signedIn() && isReport(reportId, request.resource.data)
+                    && reportsRealContent(request.resource.data);
+    }
+
+    // ── Decks de flashcards publics ────────────────────────────────────────
+    // Tout le monde peut en importer un ; seul l'auteur peut le modifier ou le
+    // retirer, et les compteurs de likes et d'imports sont les seuls champs
+    // qu'un tiers peut toucher.
+    // L'auteur est dans « authorId » (src/pages/PageFlashcards.jsx), ou « uid »
+    // pour les decks de l'ancien site.
+    function deckAuthor(deck) { return deck.get('authorId', deck.get('uid', '')); }
+    match /public_decks/{deckId} {
+      allow read:   if signedIn();
+      allow create: if signedIn() && deckAuthor(request.resource.data) == request.auth.uid;
+      allow update: if signedIn() && (
+        (deckAuthor(resource.data) == request.auth.uid && deckAuthor(request.resource.data) == request.auth.uid)
+        || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likes', 'importCount'])
+      );
+      allow delete: if isAdmin() || (signedIn() && deckAuthor(resource.data) == request.auth.uid);
+    }
+
+    // ── Avis ───────────────────────────────────────────────────────────────
+    // Lecture publique : la page d'accueil déconnectée affiche les témoignages.
+    // Un avis anonyme n'a pas d'uid ; sinon c'est forcément celui de son auteur,
+    // qui peut le retirer.
+    match /reviews/{reviewId} {
+      allow read:   if true;
+      allow create: if signedIn() && request.resource.data.get('uid', null) in [null, request.auth.uid];
+      allow update: if isAdmin();
+      allow delete: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid);
+    }
+
+    // ── Messages de contact ────────────────────────────────────────────────
+    // On peut en envoyer un, relire et effacer les siens ; personne ne lit ceux
+    // des autres.
+    match /contactMessages/{msgId} {
+      allow create: if signedIn() && request.resource.data.get('uid', null) in [null, request.auth.uid];
+      allow read, delete: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid);
+      allow update: if isAdmin();
+    }
+
+    // ── Configuration de l'app ─────────────────────────────────────────────
+    // Bandeau système et mode maintenance : lus par tout le monde, écrits par
+    // l'administrateur seul.
+    match /config/{docId} {
+      allow read:  if true;
+      allow write: if isAdmin();
+    }
+
+    // ── Parrainage ─────────────────────────────────────────────────────────
+    // Un code court → son propriétaire. Lisible par tous les comptes connectés
+    // (pour suivre un lien d'invitation), créé seulement pour soi-même.
+    match /referralCodes/{code} {
+      allow get: if signedIn();
+      allow list: if signedIn() && resource.data.uid == request.auth.uid;
+      allow create: if signedIn()
+        && code.matches('^[A-Z0-9]{4,10}$')
+        && request.resource.data.keys().hasOnly(['uid', 'createdAt'])
+        && request.resource.data.uid == request.auth.uid;
+      allow update: if isAdmin();
+      allow delete: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid);
+    }
+
+    // Un parrainage par filleul : créé par le filleul à l'inscription, validé
+    // par lui (email vérifié + 5 min de focus), puis réclamé par le parrain.
+    match /referrals/{refereeUid} {
+      allow read: if isOwner(refereeUid)
+        || (signedIn() && resource.data.referrer == request.auth.uid);
+      allow create: if isOwner(refereeUid)
+        && request.resource.data.keys().hasOnly(['referrer', 'code', 'status', 'claimed', 'createdAt'])
+        && request.resource.data.code is string
+        && request.resource.data.code.matches('^[A-Z0-9]{4,10}$')
+        && request.resource.data.referrer != request.auth.uid
+        && get(/databases/$(database)/documents/referralCodes/$(request.resource.data.code)).data.uid == request.resource.data.referrer
+        && request.resource.data.status == 'pending'
+        && request.resource.data.claimed == false
+        && request.resource.data.createdAt == request.time
+        && isNewAccount(refereeUid);
+      allow update: if
+        (isOwner(refereeUid)
+          && request.auth.token.email_verified == true
+          && mainOf(refereeUid).get('totalFocusHours', 0) >= 0.083
+          && resource.data.status == 'pending'
+          && request.resource.data.status == 'qualified'
+          && request.resource.data.qualifiedAt == request.time
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'qualifiedAt']))
+        || (signedIn()
+          && resource.data.referrer == request.auth.uid
+          && resource.data.status == 'qualified'
+          && resource.data.claimed == false
+          && request.resource.data.claimed == true
+          && request.resource.data.claimedAt == request.time
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['claimed', 'claimedAt']));
+      // Le filleul efface le sien. Le parrain seulement en supprimant son compte
+      // (son document principal n'existe plus) : sinon il priverait le filleul
+      // de sa récompense.
+      allow delete: if isAdmin() || isOwner(refereeUid)
+        || (signedIn() && resource.data.referrer == request.auth.uid
+            && !exists(/databases/$(database)/documents/users/$(request.auth.uid)/data/main));
+    }
+
+    // Tout le reste est refusé.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

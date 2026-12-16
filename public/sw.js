@@ -8,7 +8,9 @@
  *     site is detected, the worker walks index.html and the JS chunks it
  *     references to cache the whole app (not only the pages already opened),
  *     then removes the files of older versions;
- *   - the app's public images and the Google Fonts used by the themes.
+ *   - the app's public images and fonts (public/fonts);
+ *   - the plain pages outside the app (public/confidentialite/ …), in a cache of
+ *     their own: they must never take the place of the app shell.
  * What it never caches: Firebase traffic and the Cloudflare worker API (user
  * data and documents). Offline data comes from Firestore's own offline cache.
  *
@@ -22,7 +24,8 @@
 const SHELL_CACHE = 'blokly-shell-v1';
 const ASSET_CACHE = 'blokly-assets-v1';
 const MEDIA_CACHE = 'blokly-media-v1';
-const KNOWN_CACHES = [SHELL_CACHE, ASSET_CACHE, MEDIA_CACHE];
+const PAGE_CACHE = 'blokly-pages-v1';
+const KNOWN_CACHES = [SHELL_CACHE, ASSET_CACHE, MEDIA_CACHE, PAGE_CACHE];
 
 const BASE = new URL(self.registration.scope).pathname;   // e.g. "/"
 const SHELL_URL = BASE;                                     // index.html
@@ -30,7 +33,8 @@ const NAV_TIMEOUT_MS = 3000;
 const MAX_CRAWL = 400;
 // PDF.js (≈1.6 MB) is only useful with documents, which need the network anyway.
 const SKIP_PRECACHE = /\/assets\/pdf(\.worker\.min)?-/;
-const FONT_HOSTS = ['fonts.googleapis.com', 'fonts.gstatic.com'];
+/** Where the fonts came from before they were hosted here: old copies are dropped. */
+const OLD_FONT_HOSTS = ['fonts.googleapis.com', 'fonts.gstatic.com'];
 
 self.addEventListener('install', event => {
   event.waitUntil(precacheApp().catch(() => {}).then(() => self.skipWaiting()));
@@ -40,6 +44,9 @@ self.addEventListener('activate', event => {
   event.waitUntil((async () => {
     const names = await caches.keys();
     await Promise.all(names.filter(n => n.startsWith('blokly-') && !KNOWN_CACHES.includes(n)).map(n => caches.delete(n)));
+    const media = await caches.open(MEDIA_CACHE);
+    const old = (await media.keys()).filter(req => OLD_FONT_HOSTS.includes(new URL(req.url).hostname));
+    await Promise.all(old.map(req => media.delete(req)));
     await self.clients.claim();
   })());
 });
@@ -91,16 +98,13 @@ self.addEventListener('fetch', event => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
 
-  // Google Fonts: cached copy, refreshed in the background.
-  if (FONT_HOSTS.includes(url.hostname)) {
-    event.respondWith(staleWhileRevalidate(req, MEDIA_CACHE));
-    return;
-  }
   if (url.origin !== self.location.origin || !url.pathname.startsWith(BASE)) return;
 
-  // Pages: network first, cached shell when offline (single-page app).
+  // Pages: network first. The app itself lives at the root (single-page app,
+  // cached shell when offline); any other address is a page of its own.
   if (req.mode === 'navigate') {
-    event.respondWith(networkFirstShell(event));
+    const isApp = url.pathname === SHELL_URL || url.pathname === `${BASE}index.html`;
+    event.respondWith(isApp ? networkFirstShell(event) : networkFirstPage(req));
     return;
   }
   // Content-hashed build files: cache first.
@@ -108,8 +112,8 @@ self.addEventListener('fetch', event => {
     event.respondWith(cacheFirst(req, ASSET_CACHE));
     return;
   }
-  // Public images, icons, manifest: cached copy, refreshed in the background.
-  if (/\.(png|svg|jpg|jpeg|webp|gif|ico|webmanifest)$/.test(url.pathname)) {
+  // Public images, icons, fonts, manifest: cached copy, refreshed in the background.
+  if (/\.(png|svg|jpg|jpeg|webp|gif|ico|webmanifest|woff2)$/.test(url.pathname) || url.pathname.startsWith(`${BASE}fonts/`)) {
     event.respondWith(staleWhileRevalidate(req, MEDIA_CACHE));
   }
 });
@@ -192,6 +196,20 @@ async function networkFirstShell(event) {
     return res;
   } catch {
     return (await cache.match(SHELL_URL)) || Response.error();
+  }
+}
+
+/** A page outside the app: the network's, its last copy when offline, else the app. */
+async function networkFirstPage(req) {
+  const cache = await caches.open(PAGE_CACHE);
+  try {
+    const res = await fetch(req);
+    if (res.ok) cache.put(req, res.clone()).catch(() => {});
+    return res;
+  } catch {
+    return (await cache.match(req, { ignoreSearch: true }))
+      || (await caches.match(SHELL_URL, { cacheName: SHELL_CACHE }))
+      || Response.error();
   }
 }
 

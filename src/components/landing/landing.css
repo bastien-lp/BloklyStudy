@@ -317,7 +317,9 @@ html:has(.lp), html:has(.lp) body { background-color: #FAF8F3; }
 .lp-footer nav h2 { --font-family: var(--lp-body); font-family: var(--font-family); font-size: .78rem; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; color: var(--lp-muted); margin-bottom: .3rem; }
 .lp-footer nav a { display: inline-flex; align-items: center; gap: .45rem; text-decoration: none; font-weight: 600; font-size: .95rem; color: var(--lp-text); }
 .lp-footer nav a:hover { color: var(--lp-accent-dark); }
-.lp-copyright { margin-top: 3rem; font-size: .85rem; color: var(--lp-muted); }
+.lp-copyright { margin-top: 3rem; font-size: .85rem; color: var(--lp-muted); display: flex; flex-wrap: wrap; align-items: center; gap: .25rem 1.5rem; }
+.lp-copyright a { display: inline-flex; align-items: center; min-height: 44px; text-underline-offset: 3px; }
+.lp-copyright a:hover { color: var(--lp-accent-dark); }
 
 /* ── Guest dialog ────────────────────────────────────────────────────── */
 .lp-dialog {

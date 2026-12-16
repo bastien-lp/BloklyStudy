@@ -823,7 +823,7 @@ export const THEMES = [
 ];
 
 export const FONTS = [
-  // --- Google Fonts (15) ---
+  // --- Web fonts (15), hosted in public/fonts ---
   { id: 'inter',                 name: 'Inter',                 family: "'Inter', sans-serif",                unlockXp: 0,      premium: false },
   { id: 'righteous',             name: 'Righteous',             family: "'Righteous', cursive",               unlockXp: 5000,   premium: false },
   { id: 'comfortaa',             name: 'Comfortaa',             family: "'Comfortaa', sans-serif",            unlockXp: 10000,  premium: false },
@@ -850,7 +850,11 @@ export const FONTS = [
   { id: 'bebas_neue',            name: 'Bebas Neue',            family: "'Bebas Neue', sans-serif",           unlockXp: 75000,  premium: false }
 ];
 
-export const GOOGLE_FONTS_URL = "https://fonts.googleapis.com/css2?family=Amatic+SC:wght@400;700&family=Audiowide&family=Bebas+Neue&family=Caveat:wght@400..700&family=Comfortaa:wght@300..700&family=Cormorant+Garamond:ital,wght@0,300..700;1,300..700&family=Crafty+Girls&family=Fredoka:wght@300..700&family=Inter:wght@300..900&family=Jim+Nightshade&family=Pacifico&family=Patua+One&family=Playwrite+England+Joined:wght@100..400&family=Playwrite+IT+Moderna:wght@100..400&family=Righteous&family=Shadows+Into+Light&family=Space+Mono:ital,wght@0,400;0,700;1,400;1,700&display=swap";
+/**
+ * The stylesheet of the fonts above, served from public/ (never from Google: that
+ * would send every visitor's IP address there). Load it through asset().
+ */
+export const FONTS_STYLESHEET = 'fonts/app.css';
 
 export const RADIUS_STYLES = [
   { id:'sharp',  name:'Sharp',  emoji:'⬛', desc:'Coins carrés',      value:'4px',  unlockXp:0 },

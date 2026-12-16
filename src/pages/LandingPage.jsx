@@ -48,10 +48,12 @@ import { ANONYMOUS } from '../lib/appReviews';
 import { startGuestSession, takeAuthIntent } from '../firebase/guest';
 import { notify } from '../lib/notify';
 import { asset } from '../lib/assets';
+import { legalLink } from '../legal/links';
 import { useTranslation } from '../i18n';
 import '../components/landing/landing.css';
 
-const FONTS_HREF = 'https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400..700&family=Fraunces:opsz,wght@9..144,500..700&display=swap';
+/** Fraunces and DM Sans, hosted with the site (public/fonts). */
+const FONTS_HREF = asset('fonts/brand.css');
 const CONTACT_EMAIL = 'bloklystudy@gmail.com';
 const SUPPORT_URL = 'https://ko-fi.com/bloklystudy';
 
@@ -407,7 +409,11 @@ export default function LandingPage({ lang, onLangChange }) {
             <LanguageSwitcher lang={lang} onChange={onLangChange} />
           </div>
         </div>
-        <p className="lp-container lp-copyright">{t('landing.footerCopyright', { year })}</p>
+        <div className="lp-container lp-copyright">
+          <p>{t('landing.footerCopyright', { year })}</p>
+          <a {...legalLink('privacy', lang)}>{t('legal.privacy')}</a>
+          <a {...legalLink('notice', lang)}>{t('legal.notice')}</a>
+        </div>
       </footer>
 
       <GuestDialog open={guestOpen} onCancel={() => setGuestOpen(false)} onConfirm={enterGuestMode} />

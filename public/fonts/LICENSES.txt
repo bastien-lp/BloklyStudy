@@ -1,0 +1,32 @@
+Fonts served by Blokly Study
+============================
+
+These files are unmodified copies of the web fonts published by Google Fonts
+(https://fonts.google.com), downloaded on 2026-12-15 and served from this site
+so that no visitor's IP address reaches Google.
+
+SIL Open Font License, Version 1.1 — https://openfontlicense.org
+----------------------------------------------------------------
+Amatic SC             Copyright 2015 The Amatic SC Project Authors (https://github.com/googlefonts/AmaticSC)
+Audiowide             Copyright (c) 2012 by Brian J. Bonislawsky DBA Astigmatic (AOETI), with Reserved Font Name "Audiowide"
+Bebas Neue            Copyright 2019 The Bebas Neue Project Authors (https://github.com/dharmatype/Bebas-Neue)
+Caveat                Copyright 2014 The Caveat Project Authors (https://github.com/googlefonts/caveat)
+Comfortaa             Copyright 2011 The Comfortaa Project Authors (https://github.com/alexeiva/comfortaa), with Reserved Font Name "Comfortaa"
+Cormorant Garamond    Copyright 2015 The Cormorant Project Authors (https://github.com/CatharsisFonts/Cormorant)
+DM Sans               Copyright 2014 The DM Sans Project Authors (https://github.com/googlefonts/dm-fonts)
+Fraunces              Copyright 2020 The Fraunces Project Authors (https://github.com/undercasetype/Fraunces)
+Fredoka               Copyright 2016 The Fredoka Project Authors (https://github.com/hafontia/Fredoka-One)
+Inter                 Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter)
+Jim Nightshade        Copyright (c) 2011 by Brian J. Bonislawsky DBA Astigmatic (AOETI), with Reserved Font Name "Jim Nightshade"
+Pacifico              Copyright 2018 The Pacifico Project Authors (https://github.com/googlefonts/Pacifico)
+Patua One             Copyright (c) 2011 by LatinoType Limitada, with Reserved Font Names "Patua" and "Patua One"
+Playwrite GB J        Copyright 2023 The Playwrite Project Authors (https://github.com/TypeTogether/Playwrite)
+                      (shown in the app as "Playwrite England Joined")
+Playwrite IT Moderna  Copyright 2023 The Playwrite Project Authors (https://github.com/TypeTogether/Playwrite)
+Righteous             Copyright (c) 2011 by Brian J. Bonislawsky DBA Astigmatic (AOETI), with Reserved Font Name "Righteous"
+Shadows Into Light    Copyright (c) 2010, Kimberly Geswein
+Space Mono            Copyright 2016 The Space Mono Project Authors (https://github.com/googlefonts/spacemono)
+
+Apache License, Version 2.0 — https://www.apache.org/licenses/LICENSE-2.0
+-------------------------------------------------------------------------
+Crafty Girls          Copyright (c) 2010 by Font Diner, Inc DBA Tart Workshop

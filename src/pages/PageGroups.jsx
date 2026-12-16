@@ -31,6 +31,11 @@
  * (components/social/ChatCards); a composer whose "+" opens the tools sheet
  * (components/social/ChatToolSheet), the group session first.
  *
+ * SAFETY: a message offers "Report", a conversation "Block" (lib/safetyRequests).
+ * Someone blocked (lib/blocks) has their group messages folded and their private
+ * conversation closed (social/BlockedChat); the messages of a deleted account
+ * stay in place, emptied (social/QuietMessage).
+ *
  * Props: { user, unreadByGroup, onMarkRead({ groups, convs }, see lib/readMarkers), pendingConv, onConvOpened, onNavigate(tab) }
  */
 
@@ -43,6 +48,7 @@ import {
   Square, FolderOpen, Trophy, Trees, BellOff, ThumbsUp, Heart, Laugh, Flame, BicepsFlexed, CircleCheck,
   ChartColumn, Timer, Layers, Link, Pin, Pencil, Trash2, Reply, Copy,
   MessagesSquare, Search, Users, Check, SendHorizontal, Medal, Plus, Share2, X, CheckCheck, KeyRound, ArrowLeft,
+  Ban, Flag,
 } from 'lucide-react';
 import UserProfileModal from '../components/UserProfileModal';
 import GroupEmblem from '../components/GroupEmblem';
@@ -53,6 +59,8 @@ import CreateGroupModal from '../components/social/CreateGroupModal';
 import ChatToolSheet from '../components/social/ChatToolSheet';
 import OpenSessions from '../components/social/OpenSessions';
 import { PollCard, FocusCard, FlashcardCard, DeckCard, DocCard, QuizCard, LinkCard } from '../components/social/ChatCards';
+import { ErasedMessage, HiddenMessage } from '../components/social/QuietMessage';
+import BlockedChat from '../components/social/BlockedChat';
 import chat from '../components/social/Chat.module.css';
 import { subscribeGrove, groveState } from '../lib/groupGrove';
 import { peekPageIntent, clearPageIntent } from '../lib/pageIntent';
@@ -73,7 +81,7 @@ import { useMediaQuery } from '../lib/useMediaQuery';
 const WIDE = '(min-width: 1100px)';
 /** A column's heading in the wide layout. */
 const COLUMN_TITLE = { display: 'flex', alignItems: 'center', gap: 8, margin: 0, fontSize: '1rem', fontWeight: 800, color: 'var(--text-primary)' };
-import { reportSaveError, notify } from '../lib/notify';
+import { reportSaveError, reportError, notify } from '../lib/notify';
 import { resolveOwnPhoto } from '../lib/profilePhoto';
 import {
   createSession, joinSession, pauseSession, resumeSession, skipPhase,
@@ -101,6 +109,10 @@ import LiveQuiz from '../components/quiz/LiveQuiz';
 import { subscribeQuiz, isQuizStale } from '../lib/groupQuiz';
 import { notifyGroup, notifyUser } from '../lib/notifications';
 import { useMutes } from '../lib/mutes';
+import { useBlocks } from '../lib/blocks';
+import { isErased } from '../lib/erased';
+import { quoteFor } from '../lib/messageQuote';
+import { askToBlock, askToReport } from '../lib/safetyRequests';
 import MuteButton from '../components/MuteButton';
 import FriendRequestsCard from '../components/FriendRequestsCard';
 import GroupGrove from '../components/GroupGrove';
@@ -229,6 +241,7 @@ function messagePreview(msg, t) {
 function lastMessageLabel(last, t) {
   const body = (last?.text || '').trim();
   switch (last?.type) {
+    case 'erased':     return t('account.deletedMessage');
     case 'poll':       return t('groups.pollPreview');
     case 'focus':      return t('groups.focusPreview');
     case 'sessionEnd': return t('groups.sessionEndedPreview');
@@ -267,7 +280,7 @@ const CARD_TYPES = new Set(['poll', 'focus', 'flashcard', 'deck', 'link', 'doc',
  * (or a long press on a phone) opens the reactions and the message actions.
  */
 function MessageBubble({ msg, isMe, showAvatar, showTime, onReact, onDelete, onViewUser, onVote, onSaveCard, onJoinFocus, myUid,
-                        onReply, onEdit, onPin, onJumpTo, memberNames, mentionsMe, user, onOpenDoc, onOpenQuiz }) {
+                        onReply, onEdit, onPin, onReport, onJumpTo, memberNames, hiddenNames, mentionsMe, user, onOpenDoc, onOpenQuiz }) {
   const { t, formatDate } = useTranslation();
   const [showReactions, setShowReactions] = useState(false);
   const longPressRef = useRef(null);
@@ -305,10 +318,11 @@ function MessageBubble({ msg, isMe, showAvatar, showTime, onReact, onDelete, onV
   }
 
   // The message this one answers; a tap scrolls back to it.
-  const quote = msg.replyTo && (
+  const quoted = msg.replyTo && quoteFor(msg.replyTo, hiddenNames, t);
+  const quote = quoted && (
     <button type="button" className={chat.quote} onClick={() => onJumpTo && onJumpTo(msg.replyTo.id)}>
-      <span className={chat.quoteName}>{msg.replyTo.pseudo}</span>
-      <span className={chat.quoteText}>{msg.replyTo.preview}</span>
+      <span className={chat.quoteName}>{quoted.name}</span>
+      <span className={chat.quoteText}>{quoted.text}</span>
     </button>
   );
 
@@ -358,7 +372,7 @@ function MessageBubble({ msg, isMe, showAvatar, showTime, onReact, onDelete, onV
                       <ReactionGlyph glyph={r} size={18} />
                     </button>
                   ))}
-                  {(onReply || onPin || (isMe && (onEdit || onDelete))) && <span className={chat.popSep} aria-hidden="true" />}
+                  {(onReply || onPin || (isMe ? onEdit || onDelete : onReport)) && <span className={chat.popSep} aria-hidden="true" />}
                   {onReply && (
                     <button type="button" className={chat.popBtn} onClick={() => { onReply(msg); setShowReactions(false); }}
                       title={t('groups.reply')} aria-label={t('groups.reply')}>
@@ -381,6 +395,12 @@ function MessageBubble({ msg, isMe, showAvatar, showTime, onReact, onDelete, onV
                     <button type="button" className={chat.popBtn} data-danger="" onClick={() => { onDelete(msg.id); setShowReactions(false); }}
                       title={t('groups.delete')} aria-label={t('groups.delete')}>
                       <Trash2 size={16} aria-hidden="true" />
+                    </button>
+                  )}
+                  {!isMe && onReport && (
+                    <button type="button" className={chat.popBtn} onClick={() => { onReport(msg); setShowReactions(false); }}
+                      title={t('safety.report')} aria-label={t('safety.report')}>
+                      <Flag size={16} aria-hidden="true" />
                     </button>
                   )}
                 </motion.div>
@@ -744,6 +764,8 @@ function GroupChat({ group, user, prefs, onClose, onLeave, onDelete, onOpenConv,
   // Everyone online in the app, like everywhere else: a member reading another
   // page is not "offline".
   const onlineMembers = useOnline();
+  const blocks = useBlocks();
+  const [shownIds, setShownIds] = useState(() => new Set()); // messages of blocked people I chose to see
   const [showPoll, setShowPoll]   = useState(false);
   const [showTools, setShowTools] = useState(false);
   const [showMembers, setShowMembers] = useState(false);
@@ -1174,7 +1196,16 @@ function GroupChat({ group, user, prefs, onClose, onLeave, onDelete, onOpenConv,
 
   const members     = Object.entries(group.members || {});
   const memberNames = new Set(members.map(([, m]) => (m.pseudo || '').toLowerCase()));
-  const typingUsers = Object.entries(typing).filter(([uid, v]) => uid !== user.uid && v).map(([, v]) => v);
+  const typingUsers = Object.entries(typing).filter(([uid, v]) => uid !== user.uid && !blocks.uids.has(uid) && v).map(([, v]) => v);
+  // A quote and the pinned message only keep a name: these are the blocked people's, here.
+  const hiddenNames = new Set([
+    ...members.filter(([uid]) => blocks.uids.has(uid)).map(([, m]) => m.pseudo),
+    ...messages.filter(m => blocks.uids.has(m.uid)).map(m => m.pseudo),
+  ]);
+  const showHidden = id => setShownIds(prev => new Set(prev).add(id));
+  const reportMessage = m => askToReport({
+    targetType: 'group', targetUid: m.uid, targetPseudo: m.pseudo, contentId: m.id, roomId: group.id,
+  });
   const onlineCount = members.filter(([uid]) => onlineMembers[uid]).length;
 
   // Session state, recomputed on every render (the hook above ticks twice a
@@ -1348,7 +1379,7 @@ function GroupChat({ group, user, prefs, onClose, onLeave, onDelete, onOpenConv,
           <Pin size={15} className={chat.bandIcon} aria-hidden="true" />
           <span className={chat.bandText}>
             <span className={chat.bandLabel}>{t('groups.pinned')}</span>
-            <span className={chat.bandLine}>{pinned.preview}</span>
+            <span className={chat.bandLine}>{hiddenNames.has(pinned.pseudo) ? t('safety.hiddenMessage') : pinned.preview}</span>
           </span>
           <button type="button" className={chat.dismiss} onClick={e => { e.stopPropagation(); unpinMessage(); }}
             title={t('groups.unpin')} aria-label={t('groups.unpin')}>
@@ -1437,7 +1468,11 @@ function GroupChat({ group, user, prefs, onClose, onLeave, onDelete, onOpenConv,
               {showDate && (
                 <div className={chat.datePill}>{formatDate(m.sentAt, { weekday: 'long', day: 'numeric', month: 'long' })}</div>
               )}
-              {m.type === 'sessionEnd' ? (
+              {isErased(m) ? (
+                <ErasedMessage msg={m} first={showAv} time={showTm ? formatFullTime(m.sentAt, formatDate) : ''} />
+              ) : blocks.uids.has(m.uid) && !shownIds.has(m.id) ? (
+                <HiddenMessage msg={m} onShow={showHidden} />
+              ) : m.type === 'sessionEnd' ? (
                 // A session closing is an event, not someone talking: a centred notice.
                 <div className={chat.notice}>
                   <Square size={11} strokeWidth={2.4} aria-hidden="true" />
@@ -1447,8 +1482,9 @@ function GroupChat({ group, user, prefs, onClose, onLeave, onDelete, onOpenConv,
                 <MessageBubble msg={m} isMe={isMe} showAvatar={showAv} showTime={showTm}
                   onReact={handleReact} onDelete={handleDeleteMsg} onViewUser={setViewUser}
                   myUid={user.uid} onVote={handleVote} onJoinFocus={handleJoinFocus} onSaveCard={handleSaveCard}
-                  onReply={startReply} onEdit={startEdit} onPin={pinMessage} onJumpTo={jumpTo}
-                  memberNames={memberNames} mentionsMe={Array.isArray(m.mentions) && m.mentions.includes(user.uid)}
+                  onReply={startReply} onEdit={startEdit} onPin={pinMessage} onReport={reportMessage} onJumpTo={jumpTo}
+                  memberNames={memberNames} hiddenNames={hiddenNames}
+                  mentionsMe={Array.isArray(m.mentions) && m.mentions.includes(user.uid)}
                   user={user} onOpenDoc={docsEnabled ? setOpenDocMsg : undefined} onOpenQuiz={() => setShowQuiz(true)} />
               )}
             </Fragment>
@@ -1816,7 +1852,10 @@ function PrivateChat({ friend, user, prefs, onClose, onRead }) {
       set(dbRef(rtdb, `privateTyping/${convId}/${user.uid}`), false);
       if (!extra) setInput('');
       setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: 'smooth' }), 50);
-    } catch (e) { reportSaveError(e); }
+    } catch (e) {
+      // Refused by the rules: they blocked me. Said without saying why.
+      reportError(e, 'Private chat — send', e.code === 'permission-denied' ? 'safety.messageRefused' : undefined);
+    }
     setSending(false);
   }
 
@@ -1834,6 +1873,10 @@ function PrivateChat({ friend, user, prefs, onClose, onRead }) {
     try { await deleteDoc(doc(db, 'privateMessages', convId, 'messages', msgId)); }
     catch (e) { reportSaveError(e); }
   }
+
+  const reportMessage = m => askToReport({
+    targetType: 'dm', targetUid: m.uid, targetPseudo: m.pseudo || friend.pseudo, contentId: m.id, roomId: convId,
+  });
 
   /** One field of a message both of us may write (a vote, a place in a session). */
   const mark = (msgId, field, value) =>
@@ -1936,6 +1979,10 @@ function PrivateChat({ friend, user, prefs, onClose, onRead }) {
             </button>
           )}
           <MuteButton user={user} type="users" id={friend.uid} />
+          <button type="button" className={chat.iconBtn} onClick={() => askToBlock({ uid: friend.uid, pseudo: friend.pseudo })}
+            aria-label={t('safety.block')} title={t('safety.block')}>
+            <Ban size={16} aria-hidden="true" />
+          </button>
         </div>
       </div>
 
@@ -1973,10 +2020,14 @@ function PrivateChat({ friend, user, prefs, onClose, onRead }) {
               {showDate && (
                 <div className={chat.datePill}>{formatDate(m.sentAt, { weekday: 'long', day: 'numeric', month: 'long' })}</div>
               )}
-              <MessageBubble msg={m} isMe={isMe} showAvatar={showAv} showTime={showTm} onReact={handleReact} onDelete={handleDeleteMsg}
-                user={user} myUid={user.uid} onVote={(poll, index) => mark(poll.id, 'votes', index)}
-                onJoinFocus={handleJoinFocus} onSaveCard={openImport}
-                onOpenDoc={docsEnabled ? setOpenDocMsg : undefined} onOpenQuiz={() => setPanel('quiz')} />
+              {isErased(m) ? (
+                <ErasedMessage msg={m} first={showAv} time={showTm ? formatFullTime(m.sentAt, formatDate) : ''} />
+              ) : (
+                <MessageBubble msg={m} isMe={isMe} showAvatar={showAv} showTime={showTm} onReact={handleReact} onDelete={handleDeleteMsg}
+                  user={user} myUid={user.uid} onVote={(poll, index) => mark(poll.id, 'votes', index)}
+                  onJoinFocus={handleJoinFocus} onSaveCard={openImport} onReport={reportMessage}
+                  onOpenDoc={docsEnabled ? setOpenDocMsg : undefined} onOpenQuiz={() => setPanel('quiz')} />
+              )}
             </Fragment>
           );
         })}
@@ -2052,6 +2103,7 @@ function PrivateChat({ friend, user, prefs, onClose, onRead }) {
 function GroupRow({ group, user, onOpen, unread = 0, session = null }) {
   const { t, formatDate } = useTranslation();
   const mutes = useMutes();
+  const blocks = useBlocks();
   const memberCount = (group.memberIds || Object.keys(group.members || {})).length;
   const last = group.lastMessage;
   // A session that is gathering or running earns a badge; a finished one does not.
@@ -2061,8 +2113,10 @@ function GroupRow({ group, user, onOpen, unread = 0, session = null }) {
   // Preview text, through the shared labeller so every message type is covered
   // and the line can never end on a bare "You : ".
   let preview = t('groups.noMessage');
-  if (last) {
-    const who = last.uid === user.uid ? t('groups.you') : (last.pseudo || '');
+  if (last && blocks.uids.has(last.uid)) {
+    preview = t('safety.hiddenMessage');
+  } else if (last) {
+    const who = last.uid === user.uid ? t('groups.you') : isErased(last) ? t('account.deletedName') : (last.pseudo || '');
     const body = lastMessageLabel(last, t);
     preview = who ? `${who} : ${body}` : body;
   }
@@ -2150,6 +2204,7 @@ export default function PageGroups({ user, prefs, unreadByGroup = {}, onMarkRead
   const [listFilter, setListFilter] = useState('all'); // 'all' | 'unread'
   const [friends, setFriends] = useState([]);
   const friendsOnline = useOnline();
+  const blocks = useBlocks();
   const [openPrivate, setOpenPrivate] = useState(null); // friend we're chatting with
   const [privatePreviews, setPrivatePreviews] = useState({}); // { convId: lastMessage }
   const [lastReadPrivate, setLastReadPrivate] = useState(null); // { convId: ISO last-read date }, null until known
@@ -2323,8 +2378,12 @@ export default function PageGroups({ user, prefs, unreadByGroup = {}, onMarkRead
         }
       `}</style>
       <div className="group-chat-wrapper" style={{ maxWidth: 720, margin: '0 auto', position: 'relative' }}>
-        <PrivateChat friend={openPrivate} user={user} prefs={prefs} onClose={() => setOpenPrivate(null)}
-          onRead={at => markPrivateRead(openPrivate.uid, at)} />
+        {blocks.uids.has(openPrivate.uid) ? (
+          <BlockedChat friend={openPrivate} user={user} onClose={() => setOpenPrivate(null)} />
+        ) : (
+          <PrivateChat friend={openPrivate} user={user} prefs={prefs} onClose={() => setOpenPrivate(null)}
+            onRead={at => markPrivateRead(openPrivate.uid, at)} />
+        )}
       </div>
     </>
   );
@@ -2386,7 +2445,7 @@ export default function PageGroups({ user, prefs, unreadByGroup = {}, onMarkRead
       data: f,
       preview: prev,
     };
-  }).filter(it => !it.data.isAdmin || it.ts);
+  }).filter(it => (!it.data.isAdmin || it.ts) && !blocks.uids.has(it.data.uid));
   // 2. One list, unread first, then by last-message date descending.
   const allItems = [...groupItems, ...privateItems].sort((a, b) => {
     if ((b.unread > 0) !== (a.unread > 0)) return (b.unread > 0) - (a.unread > 0);

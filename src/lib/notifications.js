@@ -79,10 +79,11 @@ export function withDefaults(prefs) {
   };
 }
 
-/** The mute lists of stored prefs: { groups: Set, users: Set }. */
+/** The mute lists of stored prefs: { groups, users, blocked }, each a Set (blocked: see lib/blocks). */
 export function mutedOf(prefs) {
   const m = prefs?.muted || {};
-  return { groups: new Set(Array.isArray(m.groups) ? m.groups : []), users: new Set(Array.isArray(m.users) ? m.users : []) };
+  const setOf = list => new Set(Array.isArray(list) ? list : []);
+  return { groups: setOf(m.groups), users: setOf(m.users), blocked: setOf(m.blocked) };
 }
 
 // ── Support ──
@@ -117,7 +118,7 @@ export async function loadNotificationPrefs(user) {
   return { prefs: withDefaults(data.prefs), devices: data.devices || 0, muted: mutedOf(data.prefs) };
 }
 
-/** Mutes / unmutes a group ('groups') or a person ('users'). Resolves to the new lists. */
+/** Mutes / unmutes a group ('groups') or a person ('users', 'blocked'). Resolves to the new lists. */
 export async function setMutedRemote(user, type, id, muted, lang) {
   const data = await api(user, 'PUT', '/notifications/mute', { type, id, muted, lang });
   return mutedOf({ muted: data.muted });

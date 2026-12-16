@@ -14,6 +14,7 @@
 import { collection, doc, setDoc, deleteDoc, onSnapshot } from '../firebase/firestore';
 import { db } from '../firebase/config';
 import { notifyUser } from './notifications';
+import { reportError } from './notify';
 
 const myPseudoOf = user => user.displayName || user.email?.split('@')[0] || 'Anonyme';
 
@@ -23,6 +24,14 @@ export async function sendFriendRequest(user, toUid, toPseudo) {
     sentAt: new Date().toISOString(), status: 'pending',
   });
   notifyUser(user, { kind: 'friendRequest', toUid });
+}
+
+/**
+ * A request that could not be sent. The rules refuse it when one of the two
+ * blocked the other (lib/blocks): it is said without saying why.
+ */
+export function reportRequestError(error, context) {
+  reportError(error, context, error?.code === 'permission-denied' ? 'safety.requestRefused' : undefined);
 }
 
 export async function acceptFriendRequest(user, req) {

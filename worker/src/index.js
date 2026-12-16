@@ -14,6 +14,7 @@
  *   /docs/:id/annotations, /annotations…  private PDF highlights and notes (annotations.js)
  *   /push/…, /notifications/…, /notify/group  push notifications (notifications.js);
  *   the cron trigger (wrangler.toml [triggers]) sends scheduled reminders.
+ *   /account, /account/export  export and deletion of everything the worker holds on an account (account.js)
  *
  * ── GET /events ──
  *
@@ -50,6 +51,8 @@ import { libraryRoutes } from './library.js';
 import { communityRoutes } from './libraryCommunity.js';
 import { annotationRoutes } from './annotations.js';
 import { notificationRoutes, runScheduled } from './notifications.js';
+import { accountRoutes } from './account.js';
+import { feedCopyKey, readUserCalendars } from './userCalendars.js';
 
 // ── Limits ──
 const MAX_CALENDARS       = 10;
@@ -117,6 +120,7 @@ const ROUTES = [
   ...communityRoutes,
   ...annotationRoutes,
   ...notificationRoutes,
+  ...accountRoutes,
 ];
 
 function matchRoute(method, pathname) {
@@ -231,29 +235,12 @@ async function verifyIdToken(token, projectId) {
   return claims.sub;
 }
 
-// ── Firestore (REST, authenticated as the user) ──
-
-/** Returns `[{ id, url }]` from `users/{uid}/data/calendars`; `[]` if the doc doesn't exist. */
-async function readUserCalendars(uid, idToken, projectId) {
-  const docUrl = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents/users/${encodeURIComponent(uid)}/data/calendars`;
-  const res = await fetch(docUrl, { headers: { Authorization: `Bearer ${idToken}` } });
-  if (res.status === 404) return [];
-  if (!res.ok) throw new Error(`firestore_${res.status}`);
-
-  const docJson = await res.json();
-  const entries = docJson.fields?.calendars?.arrayValue?.values || [];
-  return entries
-    .map(v => v.mapValue?.fields || {})
-    .map(f => ({ id: f.id?.stringValue || '', url: f.url?.stringValue || '' }))
-    .filter(c => c.id);
-}
-
 // ── .ics loading & parsing ──
 
 async function loadCalendar({ id, url }, range, kv) {
   if (!isAllowedFeedUrl(url)) return { id, events: [], error: 'invalid_url' };
 
-  const keepKey = kv ? `ics:${await sha256Hex(url)}` : null;
+  const keepKey = kv ? await feedCopyKey(url) : null;
 
   let text;
   try {
@@ -288,11 +275,6 @@ async function keepFeedCopy(kv, key, text) {
   } catch {
     // Best-effort: a KV hiccup must never break the live response.
   }
-}
-
-async function sha256Hex(input) {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(input));
-  return [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('');
 }
 
 function isAllowedFeedUrl(raw) {

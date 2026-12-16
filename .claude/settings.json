@@ -1,0 +1,7 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(node -e \"const l=require\\('lucide-react'\\); console.log\\(['CircleHelp','CircleQuestionMark','Pointer','CircleCheck','CircleX','Trophy','Lightbulb','Link2','Send'].map\\(n=>n+':'+!!l[n]\\).join\\(' '\\)\\)\")"
+    ]
+  }
+}

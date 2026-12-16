@@ -3,12 +3,14 @@
  * --------------------------------------------------------------------------
  * Gathers what used to sit in the profile tab under the information form:
  *   - reminders and push notifications (components/NotificationSettings);
- *   - privacy: the visibility switches and who may visit the house.
+ *   - privacy: the visibility switches and who may visit the house;
+ *   - the blocked people (components/BlockedPeople);
+ *   - the account's data: download, policy, deletion (components/PersonalDataSettings).
  *
  * The privacy values still belong to PageProfile (they are saved with the
  * profile, in `users/{uid}/data/main.profile.privacy` and `leaderboard/{uid}`),
  * so this sheet only draws them and calls back; "Save" runs the profile's own
- * save. Nothing here writes on its own except NotificationSettings, as before.
+ * save. The other sections act on their own.
  *
  * Props: {
  *   open, onClose, user,
@@ -25,6 +27,8 @@ import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 import { Settings, X, Lock, Save, Check } from 'lucide-react';
 import { useTranslation } from '../i18n';
 import NotificationSettings from './NotificationSettings';
+import BlockedPeople from './BlockedPeople';
+import PersonalDataSettings from './PersonalDataSettings';
 import { Button } from './ui';
 import styles from './ProfileSettings.module.css';
 
@@ -111,6 +115,9 @@ export default function ProfileSettings({
                 {saving ? t('profile.saving') : saved ? t('profile.saved') : t('profile.save')}
               </Button>
             </footer>
+
+            <BlockedPeople user={user} />
+            <PersonalDataSettings user={user} />
           </motion.div>
         </motion.div>
       )}

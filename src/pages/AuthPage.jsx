@@ -9,6 +9,11 @@
  * to send never blocks the sign-up: it can be sent again from the app. A
  * confirmed address is what validates an invitation (lib/referral).
  *
+ * Creating an account — by e-mail or with Google from the sign-up tab — needs
+ * the box "I am 13 or older and I accept the privacy policy" (lib/consent).
+ * Google can also create one from the log-in tab: the app then asks at once
+ * (components/ConsentGate).
+ *
  * Props: { onBack, defaultTab }  // defaultTab: 'login' | 'signup'
  */
 
@@ -25,6 +30,8 @@ import {
 import { auth } from '../firebase/config';
 import { useTranslation } from '../i18n';
 import { publishPublicName } from '../lib/publicName';
+import { declareConsent, withdrawDeclaredConsent } from '../lib/consent';
+import ConsentCheckbox from '../components/ConsentCheckbox';
 import BloklyLogo from '../components/BloklyLogo';
 
 // Firebase error code → i18n key.
@@ -47,6 +54,8 @@ export default function AuthPage({ onBack, defaultTab = 'login' }) {
   const [pseudo, setPseudo] = useState('');
   const [err, setErr] = useState('');
   const [loading, setLoading] = useState(false);
+  const [consent, setConsent] = useState(false);
+  const [consentMissing, setConsentMissing] = useState(false);
 
   function firebaseErr(code) {
     return t(ERR_KEYS[code] || 'auth.errGeneric');
@@ -60,11 +69,20 @@ export default function AuthPage({ onBack, defaultTab = 'login' }) {
     setLoading(false);
   }
 
+  /** Nobody signs up without the box; says so and returns false when it is empty. */
+  function checkConsent() {
+    setConsentMissing(!consent);
+    if (!consent) setErr(t('legal.consentRequired'));
+    return consent;
+  }
+
   async function doSignup() {
     setErr('');
     if (!pseudo.trim()) return setErr(t('auth.errNoPseudo'));
     if (pass !== pass2) return setErr(t('auth.errPassMismatch'));
+    if (!checkConsent()) return;
     setLoading(true);
+    declareConsent(); // recorded by the account's first screen
     try {
       const cred = await createUserWithEmailAndPassword(auth, email, pass);
       await updateProfile(cred.user, { displayName: pseudo.trim() });
@@ -73,15 +91,18 @@ export default function AuthPage({ onBack, defaultTab = 'login' }) {
       // The address confirmation, in the language the student is reading.
       auth.languageCode = lang;
       sendEmailVerification(cred.user).catch(() => { /* can be sent again from the app */ });
-    } catch (e) { setErr(firebaseErr(e.code)); }
+    } catch (e) { withdrawDeclaredConsent(); setErr(firebaseErr(e.code)); }
     setLoading(false);
   }
 
   async function doGoogle() {
-    setErr(''); setLoading(true);
+    setErr('');
+    if (tab === 'signup' && !checkConsent()) return;
+    setLoading(true);
+    if (tab === 'signup') declareConsent();
     try {
       await signInWithPopup(auth, new GoogleAuthProvider());
-    } catch (e) { setErr(firebaseErr(e.code)); }
+    } catch (e) { withdrawDeclaredConsent(); setErr(firebaseErr(e.code)); }
     setLoading(false);
   }
 
@@ -125,6 +146,11 @@ export default function AuthPage({ onBack, defaultTab = 'login' }) {
         {tab === 'signup' && (
           <input value={pass2} onChange={e => setPass2(e.target.value)} type="password" placeholder={t('auth.confirmPassword')} style={inputStyle} />
         )}
+        {tab === 'signup' && (
+          <ConsentCheckbox checked={consent} invalid={consentMissing}
+            onChange={v => { setConsent(v); if (v && consentMissing) { setConsentMissing(false); setErr(''); } }}
+            color="rgba(255,255,255,.78)" linkColor="#8CC2F5" style={{ margin: '4px 0 16px' }} />
+        )}
         {tab === 'login' && (
           <div style={{ textAlign: 'right', marginBottom: 8 }}>
             <button onClick={doForgot} style={{ background: 'none', border: 'none', color: 'rgba(255,255,255,.4)', fontSize: '.75rem', cursor: 'pointer' }}>{t('auth.forgot')}</button>
@@ -147,7 +173,7 @@ export default function AuthPage({ onBack, defaultTab = 'login' }) {
           {googleSvg} {t('auth.google')}
         </button>
 
-        {err && <div style={{ fontSize: '.8rem', textAlign: 'center', marginTop: 8, color: err.startsWith('✓') ? '#86efac' : '#fca5a5' }}>{err}</div>}
+        {err && <div role="alert" style={{ fontSize: '.8rem', textAlign: 'center', marginTop: 8, color: err.startsWith('✓') ? '#86efac' : '#fca5a5' }}>{err}</div>}
       </div>
     </div>
   );

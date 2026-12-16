@@ -88,6 +88,8 @@ import {
 } from '../lib/notifications';
 import { getDraft, subscribeDraft, runningTimer, sameTimer } from '../focus/focusSession';
 import { loadMutes, useMutes } from '../lib/mutes';
+import { useBlocks, watchBlocks } from '../lib/blocks';
+import SafetyDialogs from '../components/SafetyDialogs';
 import { subscribeFriendRequests } from '../lib/friends';
 import NotificationPrompt from '../components/NotificationPrompt';
 import FriendRequestAlert from '../components/FriendRequestAlert';
@@ -654,19 +656,21 @@ export default function AppPage({ user, prefs, setPrefs, setUserXp, devUnlocked,
   const onlineCount = useOnlineCount();
 
   const [srDueCount, setSrDueCount] = useState(0);
-  const [groupInbox, setGroupInbox] = useState({});     // { groupId: dates of the others' latest messages }
+  const [groupInbox, setGroupInbox] = useState({});     // { groupId: the others' latest messages, [{ uid, sentAt }] }
   const [privateInbox, setPrivateInbox] = useState({}); // { convId: its last message }
   const [friendRequests, setFriendRequests] = useState([]); // incoming, pending
   const mutes = useMutes();
+  const blocks = useBlocks();
 
-  // Social notifications: the shared mute lists, this device's push
+  // Social notifications: the shared mute lists, the blocked people, this device's push
   // registration (silent, only if the browser already allows it — otherwise
   // NotificationPrompt asks), and the incoming friend requests.
   useEffect(() => {
     if (!user || user.isGuest) return undefined; // a guest has no friends nor push registration
     loadMutes(user);
     ensurePushSubscription(user, lang).catch(() => {});
-    return subscribeFriendRequests(user, setFriendRequests);
+    const stops = [watchBlocks(user, lang), subscribeFriendRequests(user, setFriendRequests)];
+    return () => stops.forEach(stop => stop());
   }, [user]); // eslint-disable-line react-hooks/exhaustive-deps -- once per account, not per language change
 
   const [pseudo, setPseudo] = useState(user?.displayName || user?.email?.split('@')[0] || 'U');
@@ -865,7 +869,7 @@ export default function AppPage({ user, prefs, setPrefs, setUserXp, devUnlocked,
       groupUnsubs = mine.map(id => onSnapshot(
         query(collection(db, 'groups', id, 'messages'), where('sentAt', '>', groupReadAt(main, id, user.uid)), orderBy('sentAt', 'asc')),
         msgs => setGroupInbox(prev => ({
-          ...prev, [id]: msgs.docs.map(m => m.data()).filter(m => m.uid !== user.uid).map(m => m.sentAt),
+          ...prev, [id]: msgs.docs.map(m => m.data()).filter(m => m.uid !== user.uid).map(({ uid, sentAt }) => ({ uid, sentAt })),
         })),
         () => {}
       ));
@@ -895,16 +899,17 @@ export default function AppPage({ user, prefs, setPrefs, setUserXp, devUnlocked,
     return () => { unsubFriends(); msgUnsubs.forEach(u => u()); };
   }, [user]);
 
-  // What is unread: sent after its conversation's marker. Reading a
-  // conversation moves the marker, which alone brings these down.
-  const unreadByGroup = useMemo(() => Object.fromEntries(Object.entries(groupInbox).map(([id, dates]) => {
+  // What is unread: sent after its conversation's marker, by someone who is not
+  // blocked. Reading a conversation moves the marker, which alone brings these down.
+  const unreadByGroup = useMemo(() => Object.fromEntries(Object.entries(groupInbox).map(([id, messages]) => {
     const readAt = groupReadAt(mainDoc, id, user?.uid);
-    return [id, dates.filter(at => at > readAt).length];
-  })), [groupInbox, mainDoc, user]);
+    return [id, messages.filter(m => m.sentAt > readAt && !blocks.uids.has(m.uid)).length];
+  })), [groupInbox, mainDoc, user, blocks]);
   // The partners of the private conversations with something unread.
   const unreadPrivateFrom = useMemo(() => (!mainDoc ? [] : Object.entries(privateInbox)
-    .filter(([cid, last]) => last && last.uid !== user?.uid && last.sentAt > (mainDoc.lastReadPrivate?.[cid] || ''))
-    .map(([, last]) => last.uid)), [privateInbox, mainDoc, user]);
+    .filter(([cid, last]) => last && last.uid !== user?.uid && !blocks.uids.has(last.uid)
+      && last.sentAt > (mainDoc.lastReadPrivate?.[cid] || ''))
+    .map(([, last]) => last.uid)), [privateInbox, mainDoc, user, blocks]);
 
   // XP / level / subjects / pseudo.
   useEffect(() => {
@@ -951,14 +956,14 @@ export default function AppPage({ user, prefs, setPrefs, setUserXp, devUnlocked,
     + unreadPrivateFrom.filter(uid => !mutes.users.has(uid)).length
     + friendRequests.length;
   const prevUnread = useRef(null);
-  const prevMutes = useRef(mutes);
+  const prevSilenced = useRef({ mutes, blocks });
   useEffect(() => {
-    // Unmuting a conversation that has unread messages is not a new message.
-    const mutesChanged = prevMutes.current !== mutes;
-    if (prevUnread.current !== null && audible > prevUnread.current && !mutesChanged) playPing();
+    // Unmuting a conversation that has unread messages, or unblocking someone, is not a new message.
+    const silencedChanged = prevSilenced.current.mutes !== mutes || prevSilenced.current.blocks !== blocks;
+    if (prevUnread.current !== null && audible > prevUnread.current && !silencedChanged) playPing();
     prevUnread.current = audible;
-    prevMutes.current = mutes;
-  }, [audible, mutes]);
+    prevSilenced.current = { mutes, blocks };
+  }, [audible, mutes, blocks]);
 
   async function addSubject(name, color, date, chaps, chapNames = [], teacher = '') {
     if (!name.trim()) return;
@@ -1183,6 +1188,9 @@ export default function AppPage({ user, prefs, setPrefs, setUserXp, devUnlocked,
 
       {/* Referral: an invited friend's steps, the reminders, the invite sheet. */}
       {!user.isGuest && <ReferralHub user={user} pseudo={pseudo} />}
+
+      {/* "Block" and "Report", asked for from a profile, a message or a deck. */}
+      {!user.isGuest && <SafetyDialogs user={user} />}
 
       {/* The day and week rankings pay coins: the "still there?" of a long
           focus, and the prize to unwrap the day after. */}

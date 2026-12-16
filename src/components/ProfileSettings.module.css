@@ -64,7 +64,8 @@
   padding: 16px 0;
 }
 
-.section + .section { border-top: 1px solid var(--border); }
+.section + .section,
+.foot + .section { border-top: 1px solid var(--border); }
 
 .sectionTitle {
   display: flex;
@@ -178,11 +179,36 @@
 .foot {
   display: flex;
   justify-content: flex-end;
-  padding-top: 14px;
+  padding: 14px 0 18px;
   border-top: 1px solid var(--border);
 }
 
+/* My data: an action, and what it does underneath. */
+.dataRow {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+}
+
+.dataRow + .dataRow { margin-top: 14px; }
+
+.legalLinks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  margin: 14px 0 0;
+  font-size: .76rem;
+}
+
+.legalLinks a {
+  padding: 6px 0;
+  color: var(--text-secondary);
+  text-underline-offset: 2px;
+}
+
 .close:focus-visible,
+.legalLinks a:focus-visible,
 .switch:focus-visible,
 .pill:focus-visible {
   outline: 2px solid var(--accent);

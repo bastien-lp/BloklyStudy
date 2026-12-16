@@ -26,8 +26,8 @@ const IMAGE_MAX_PX = 2000;         // longest side kept when an image is importe
 
 /**
  * The fonts a text box can use. Besides the system ones (system, arial,
- * georgia), all are among the Google fonts the app already loads
- * (themes.GOOGLE_FONTS_URL), so nothing extra loads.
+ * georgia), all are among the fonts the app already loads
+ * (themes.FONTS_STYLESHEET), so nothing extra loads.
  */
 export const TEXT_FONTS = {
   system: TEXT_FONT,

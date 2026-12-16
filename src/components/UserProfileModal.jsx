@@ -2,20 +2,24 @@ import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   Home, GraduationCap, BookOpen, Check, Hourglass, UserPlus, MessageCircle, Lock, Zap, Gamepad2, Flame, Timer,
-  Trophy, Library, ChevronUp,
+  Trophy, Library, ChevronUp, Ban, Flag,
 } from 'lucide-react';
 import BadgeIcon from './BadgeIcon';
 import { doc, getDoc, deleteDoc, onSnapshot } from '../firebase/firestore';
 import { db } from '../firebase/config';
-import { sendFriendRequest } from '../lib/friends';
+import { reportRequestError, sendFriendRequest } from '../lib/friends';
 import { badgeById, knownBadges } from '../data/badges';
 import { useTranslation } from '../i18n';
 import { reportSaveError } from '../lib/notify';
+import { unblockPerson, useBlocks } from '../lib/blocks';
+import { askToBlock, askToReport } from '../lib/safetyRequests';
 import { canVisitHouse, houseVisibility } from '../lib/houseVisit';
 import HouseVisit from './HouseVisit';
+import { Button } from './ui';
 
 export default function UserProfileModal({ targetUid, targetPseudo, user, online=false, onClose, onOpenConv }) {
-  const { t, formatNumber } = useTranslation();
+  const { t, lang, formatNumber } = useTranslation();
+  const blocked = useBlocks().uids.has(targetUid);
   const [data, setData]         = useState(null);
   const [, setProfileDoc] = useState(null);
   const [lbData, setLbData]     = useState(null);
@@ -60,7 +64,7 @@ export default function UserProfileModal({ targetUid, targetPseudo, user, online
     if (busy) return;
     setBusy(true);
     try { await sendFriendRequest(user, targetUid, targetPseudo); }
-    catch(e){ reportSaveError(e); }
+    catch(e){ reportRequestError(e, 'Profile card — send request'); }
     setBusy(false);
   }
 
@@ -69,6 +73,13 @@ export default function UserProfileModal({ targetUid, targetPseudo, user, online
     setBusy(true);
     try { await deleteDoc(doc(db,'friendRequests',targetUid,'requests',user.uid)); }
     catch(e){ reportSaveError(e); }
+    setBusy(false);
+  }
+
+  async function unblock() {
+    setBusy(true);
+    try { await unblockPerson(user, targetUid, lang); }
+    catch(e){ reportSaveError(e, 'Safety — unblock'); }
     setBusy(false);
   }
 
@@ -152,7 +163,16 @@ export default function UserProfileModal({ targetUid, targetPseudo, user, online
           )}
 
           {/* Actions */}
-          {!isSelf && (
+          {!isSelf && blocked && (
+            <div style={{ display:'flex',alignItems:'center',justifyContent:'space-between',gap:10,
+              padding:'8px 8px 8px 14px',borderRadius:12,background:'var(--bg-card)' }}>
+              <span style={{ display:'inline-flex',alignItems:'center',gap:7,fontSize:'.82rem',fontWeight:600,color:'var(--text-secondary)' }}>
+                <Ban size={15} strokeWidth={2.2} aria-hidden="true" /> {t('safety.isBlocked')}
+              </span>
+              <Button size="sm" onClick={unblock} disabled={busy}>{t('safety.unblock')}</Button>
+            </div>
+          )}
+          {!isSelf && !blocked && (
             <div style={{ display:'flex',gap:8 }}>
               {isFriend ? (
                 <div style={{ flex:1,padding:'10px',borderRadius:12,
@@ -320,6 +340,19 @@ export default function UserProfileModal({ targetUid, targetPseudo, user, online
                 </div>
               )}
             </>
+          )}
+
+          {/* Protection: quiet, at the end of the card */}
+          {!isSelf && !user?.isGuest && !loading && (
+            <div style={{ display:'flex',justifyContent:'center',gap:6 }}>
+              {!blocked && (
+                <Button size="sm" variant="ghost" icon={Ban} onClick={() => askToBlock({ uid:targetUid, pseudo })}>{t('safety.block')}</Button>
+              )}
+              <Button size="sm" variant="ghost" icon={Flag}
+                onClick={() => askToReport({ targetType:'profile', targetUid, targetPseudo:pseudo, contentId:targetUid })}>
+                {t('safety.report')}
+              </Button>
+            </div>
           )}
         </div>
 
