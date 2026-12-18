@@ -26,6 +26,7 @@ import { db } from '../firebase/config';
 import { useOnline } from '../lib/onlineNow';
 import { useTranslation } from '../i18n';
 import UserProfileModal from './UserProfileModal';
+import UserAvatar from './UserAvatar';
 
 /** How many faces are shown before the row ends with a "…". */
 const AVATAR_LIMIT = 10;
@@ -34,8 +35,6 @@ const AVATAR_SIZE = 38;
 /** uid → { pseudo, photoURL }, kept for the whole session: profiles barely move. */
 const profileCache = new Map();
 
-/** Deterministic avatar colour — the same formula the rest of the app uses. */
-const avatarHue = uid => (uid?.charCodeAt(0) * 47 || 0) % 360;
 
 /** Who is online (me first), their profiles, and how many accounts exist. */
 function usePresence(user) {
@@ -84,20 +83,9 @@ function usePresence(user) {
   };
 }
 
-/** A face: the profile photo, or the initial on the account's colour. */
+/** A face: the shared UserAvatar (lib/avatars), seeded with the photo read here. */
 function Face({ uid, profile, size, style }) {
-  const photo = profile?.photoURL;
-  const hue = avatarHue(uid);
-  const common = { width: size, height: size, borderRadius: '50%', flexShrink: 0, ...style };
-  return photo ? (
-    <img src={photo} alt="" style={{ ...common, objectFit: 'cover', display: 'block' }} />
-  ) : (
-    <span style={{ ...common, display: 'flex', alignItems: 'center', justifyContent: 'center',
-      fontSize: size * 0.4, fontWeight: 700, color: '#fff',
-      background: `linear-gradient(150deg, hsl(${hue},62%,58%), hsl(${hue},58%,42%))` }}>
-      {(profile?.pseudo || '?')[0].toUpperCase()}
-    </span>
-  );
+  return <UserAvatar uid={uid} pseudo={profile?.pseudo} size={size} hint={profile?.photoURL || null} style={{ display: 'block', ...style }} />;
 }
 
 function Avatar({ uid, profile, isMe, index, label, onClick }) {

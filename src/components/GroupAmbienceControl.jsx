@@ -1,93 +1,139 @@
 /**
- * GroupAmbienceControl — picks my ambient sound during a group session.
+ * GroupAmbienceControl — picks my ambient sound during a shared session.
  * --------------------------------------------------------------------------
  * The same sounds as the solo timer (lib/ambience.js), in two pieces so each
- * view can place them where they fit:
+ * view can place them where they fit (a group, a private conversation or an
+ * open session all use GroupSessionPanel, which uses these):
  *   - <AmbienceToggle>: a small button that shows and hides the picker; it
- *     names the sound playing, if any;
- *   - <AmbiencePanel> : the sounds and the volume.
+ *     shows the sound chosen, with a moving equaliser while it plays;
+ *   - <AmbiencePanel> : the sounds as tiles, the volume (with a mute button)
+ *     and what happens next — playing now, starting with the session, or
+ *     waiting for the host to resume.
  * The choice is mine only (focus/groupAmbience.js): the other participants do
- * not hear it. GroupSessionEngine plays it while the session runs.
+ * not hear it. GroupSessionEngine plays it while the session runs (work and
+ * break phases, not in the lobby, not paused).
+ *
+ * `live` tells the views' state to both pieces: 'playing' | 'waiting' | 'paused'.
  */
 
+import { useRef } from 'react';
 import { motion } from 'motion/react';
 import {
-  AudioLines, Headphones, Volume1,
+  AudioLines, Headphones, Volume1, Volume2, X,
   VolumeX, CloudRain, Waves, Flame, Trees, Droplets, Moon, Coffee, Brain,
 } from 'lucide-react';
 import { useTranslation } from '../i18n';
 import { AMBIENCES, NEEDS_HEADPHONES } from '../lib/ambience';
 import { useGroupAmbience } from '../focus/groupAmbience';
-import { Button } from './ui';
-import { RADIUS } from './ui/scale';
+import styles from './GroupAmbienceControl.module.css';
 
 /** Maps an ambience's `icon` name to its lucide component (as on the study page). */
 const AMBIENCE_ICONS = { VolumeX, CloudRain, Waves, Flame, Trees, Droplets, Moon, Coffee, Brain };
 
-/** The button that opens the picker. */
-export function AmbienceToggle({ open, onToggle, size = 'sm' }) {
-  const { t } = useTranslation();
-  const [{ sound }] = useGroupAmbience();
-  const playing = AMBIENCES.find(a => a.id === sound && a.id !== 'none');
+/** Three bars that bounce while a sound plays (still with reduced motion). */
+function Equalizer({ on }) {
   return (
-    <Button size={size} icon={AudioLines} onClick={onToggle} aria-expanded={open}
-      title={t('study.ambiance')}
-      style={open || playing ? { background: 'var(--accent-subtle)', color: 'var(--accent)' } : undefined}>
-      {playing ? t(playing.labelKey) : t('study.ambiance')}
-    </Button>
+    <span className={styles.eq} data-on={on || undefined} aria-hidden="true">
+      <i /><i /><i />
+    </span>
   );
 }
 
-/** The sounds and the volume. */
-export function AmbiencePanel({ style }) {
+/** The button that opens the picker. */
+export function AmbienceToggle({ open, onToggle, size = 'sm', live = 'playing' }) {
+  const { t } = useTranslation();
+  const [{ sound }] = useGroupAmbience();
+  const chosen = AMBIENCES.find(a => a.id === sound && a.id !== 'none');
+  const Icon = chosen ? AMBIENCE_ICONS[chosen.icon] : AudioLines;
+  return (
+    <button type="button" className={styles.toggle} data-size={size} data-on={open || chosen ? '' : undefined}
+      onClick={onToggle} aria-expanded={open} title={t('ambience.title')}>
+      {Icon && <Icon size={size === 'md' ? 16 : 14} strokeWidth={2.2} aria-hidden="true" />}
+      <span>{chosen ? t(chosen.labelKey) : t('study.ambiance')}</span>
+      {chosen && <Equalizer on={live === 'playing'} />}
+    </button>
+  );
+}
+
+/** The sounds, the volume, and when the sound plays. */
+export function AmbiencePanel({ style, live = 'playing', onClose }) {
   const { t } = useTranslation();
   const [{ sound, volume }, setAmbience] = useGroupAmbience();
+  // The volume to give back when the sound is turned on again.
+  const lastVolume = useRef(volume > 0 ? volume : 0.5);
+
+  /** Mute keeps the volume it cut, to give it back. */
+  function toggleMute() {
+    if (volume > 0) {
+      lastVolume.current = volume;
+      setAmbience({ volume: 0 });
+    } else {
+      setAmbience({ volume: lastVolume.current || 0.5 });
+    }
+  }
+
+  const silent = sound === 'none';
+  const muted = volume === 0;
+  const status = silent ? null : live;
+  const VolumeIcon = muted ? VolumeX : volume < 0.5 ? Volume1 : Volume2;
+
   return (
-    <motion.div initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: .2, ease: 'easeOut' }}
-      style={{ display: 'flex', flexDirection: 'column', gap: 8, maxWidth: 420, ...style }}>
-      {/* Three by three, as on the study page: nine sounds, no orphan row. */}
-      <div role="group" aria-label={t('study.ambiance')}
-        style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }}>
+    <motion.div className={styles.panel} style={style}
+      initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: .2, ease: 'easeOut' }}>
+      <div className={styles.head}>
+        <span className={styles.headIcon} aria-hidden="true"><AudioLines size={18} strokeWidth={2.2} /></span>
+        <div className={styles.headText}>
+          <strong>{t('ambience.title')}</strong>
+          <span>{t('ambience.private')}</span>
+        </div>
+        {status && (
+          <span className={styles.status} data-state={status}>
+            <Equalizer on={status === 'playing'} />
+            {t(`ambience.state_${status}`)}
+          </span>
+        )}
+        {onClose && (
+          <button type="button" className={styles.close} onClick={onClose} aria-label={t('common.close')}>
+            <X size={16} strokeWidth={2.4} aria-hidden="true" />
+          </button>
+        )}
+      </div>
+
+      <div className={styles.tiles} role="group" aria-label={t('study.ambiance')}>
         {AMBIENCES.map(a => {
           const active = sound === a.id;
           const Icon = AMBIENCE_ICONS[a.icon];
           return (
-            <motion.button key={a.id} type="button" onClick={() => setAmbience({ sound: a.id })} aria-pressed={active}
-              whileHover={{ scale: 1.03 }} whileTap={{ scale: .97 }}
-              title={NEEDS_HEADPHONES.includes(a.id) ? t('study.soundHeadphones') : undefined}
-              style={{ padding: '9px 4px', borderRadius: RADIUS.sm, border: 'none', cursor: 'pointer',
-                background: active ? 'var(--accent-subtle)' : 'var(--bg-card-hover)',
-                display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, transition: 'background .15s' }}>
-              {Icon && <Icon size={15} strokeWidth={1.9} aria-hidden="true" style={{ color: active ? 'var(--accent)' : 'var(--text-muted)' }} />}
-              <span style={{ fontSize: '.62rem', color: active ? 'var(--accent)' : 'var(--text-muted)', fontWeight: active ? 700 : 500 }}>
-                {t(a.labelKey)}
+            <button key={a.id} type="button" className={styles.tile} data-active={active || undefined}
+              onClick={() => setAmbience({ sound: a.id })} aria-pressed={active}
+              title={NEEDS_HEADPHONES.includes(a.id) ? t('study.soundHeadphones') : undefined}>
+              <span className={styles.tileIcon}>
+                {Icon && <Icon size={18} strokeWidth={2} aria-hidden="true" />}
               </span>
-            </motion.button>
+              <span className={styles.tileLabel}>{t(a.labelKey)}</span>
+              {active && a.id !== 'none' && <Equalizer on={live === 'playing' && !muted} />}
+            </button>
           );
         })}
       </div>
 
+      <div className={styles.volume} data-off={silent || undefined}>
+        <button type="button" className={styles.mute} disabled={silent}
+          onClick={toggleMute}
+          aria-label={muted ? t('ambience.unmute') : t('ambience.mute')} title={muted ? t('ambience.unmute') : t('ambience.mute')}>
+          <VolumeIcon size={17} strokeWidth={2.2} aria-hidden="true" />
+        </button>
+        <input type="range" min="0" max="1" step="0.05" value={volume} disabled={silent}
+          className={styles.range} style={{ '--fill': `${volume * 100}%` }} aria-label={t('study.volume')}
+          onChange={e => setAmbience({ volume: parseFloat(e.target.value) })} />
+        <span className={styles.percent}>{Math.round(volume * 100)} %</span>
+      </div>
+
       {/* Binaural beats only work when each ear hears its own tone. */}
       {NEEDS_HEADPHONES.includes(sound) && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: '.64rem', color: 'var(--text-muted)' }}>
-          <Headphones size={11} strokeWidth={2} aria-hidden="true" />
-          {t('study.soundHeadphones')}
-        </div>
+        <p className={styles.note}><Headphones size={13} strokeWidth={2.2} aria-hidden="true" /> {t('study.soundHeadphones')}</p>
       )}
-
-      <label style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-        <Volume1 size={15} strokeWidth={2} aria-hidden="true" style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
-        <input type="range" min="0" max="1" step="0.05" value={volume} aria-label={t('study.volume')}
-          onChange={e => setAmbience({ volume: parseFloat(e.target.value) })}
-          style={{ flex: 1, accentColor: 'var(--accent)', cursor: 'pointer', margin: 0 }} />
-        <span style={{ fontSize: '.66rem', color: 'var(--text-muted)', minWidth: 30, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
-          {Math.round(volume * 100)}%
-        </span>
-      </label>
-
-      <div style={{ fontSize: '.64rem', color: 'var(--text-muted)', lineHeight: 1.45 }}>
-        {t('groups.sessionAmbienceNote')}
-      </div>
+      {status && status !== 'playing' && <p className={styles.note}>{t(`ambience.hint_${status}`)}</p>}
     </motion.div>
   );
 }

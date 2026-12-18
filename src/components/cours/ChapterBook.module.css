@@ -357,8 +357,27 @@
 .stations li[data-next] .station { border-color: var(--c); box-shadow: 0 0 0 4px color-mix(in srgb, var(--c) 22%, transparent); }
 .stations li[data-next] { color: var(--text-primary); }
 
-.counterValue { font-size: .8rem; color: var(--text-secondary); }
-.counterValue strong { font-size: 1.7rem; font-weight: 900; color: var(--text-primary); margin-right: 3px; }
+.counterValue { display: inline-flex; align-items: baseline; gap: 5px; flex-wrap: wrap; font-size: .8rem; color: var(--text-secondary); }
+.counterValue strong { font-size: 1.7rem; font-weight: 900; color: var(--text-primary); }
+.counterSlash { font-size: .92rem; font-weight: 700; color: var(--text-muted); }
+.goalInput {
+  box-sizing: border-box;
+  width: 34px;
+  height: 26px;
+  padding: 0 4px;
+  border: 1.5px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-modal);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: .85rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  transition: border-color .15s, background .15s;
+}
+.goalInput:hover { border-color: var(--border-strong); }
+.goalInput:focus { outline: none; border-color: var(--accent); background: var(--bg-input); }
 .counterBtns { display: flex; gap: 8px; }
 .counterBtns button {
   display: inline-flex;
@@ -554,23 +573,45 @@
 .queueBar { flex: 0 0 90px; height: 5px; border-radius: 99px; background: var(--border); overflow: hidden; }
 .queueBar > span { display: block; height: 100%; background: var(--accent); transition: width .2s; }
 
-/* ── Flashcards: a fan of index cards ────────────────────────────────────── */
+/* ── Flashcards & QCM: two cards side by side ────────────────────────────── */
 
-.flash { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }
-.fan { position: relative; width: 150px; height: 104px; flex-shrink: 0; }
+.practice {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 16px 14px;
+}
+.practiceCol { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+
+.deckBtn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 4px;
+  margin: -4px;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.deckBtn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.fan, .mcqStack { position: relative; width: 146px; height: 98px; flex-shrink: 0; display: block; }
 .card {
   position: absolute;
-  left: 8px;
+  left: 6px;
   top: 6px;
-  width: 128px;
-  height: 86px;
+  width: 124px;
+  height: 82px;
   box-sizing: border-box;
-  padding: 10px 11px;
+  padding: 9px 10px;
   border-radius: 8px;
   background: var(--bg-modal);
   border-top: 5px solid var(--c);
   box-shadow: 0 6px 14px -8px rgba(0, 0, 0, .45), 0 0 0 1px var(--border);
-  font-size: .66rem;
+  font-size: .65rem;
   font-weight: 600;
   line-height: 1.35;
   color: var(--text-primary);
@@ -580,10 +621,80 @@
   display: -webkit-box;
   -webkit-line-clamp: 4;
   -webkit-box-orient: vertical;
+  transition: transform .18s ease, box-shadow .18s ease;
 }
-.flashText { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
-.flashText strong { font-size: .95rem; font-weight: 900; color: var(--text-primary); }
-.flashEmpty { display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap; }
+.deckBtn:hover .card,
+.deckBtn:focus-visible .card {
+  transform: rotate(calc((var(--i) - 1) * 8deg - 1deg)) translateX(calc(var(--i) * 5px)) translateY(-2px);
+  box-shadow: 0 10px 18px -8px rgba(0, 0, 0, .5), 0 0 0 1px color-mix(in srgb, var(--c) 45%, var(--border));
+}
+
+.mcqBack, .mcqCard {
+  position: absolute;
+  left: 6px;
+  top: 6px;
+  width: 128px;
+  height: 84px;
+  box-sizing: border-box;
+  border-radius: 8px;
+  background: var(--bg-modal);
+  border-top: 5px solid var(--c);
+  box-shadow: 0 6px 14px -8px rgba(0, 0, 0, .45), 0 0 0 1px var(--border);
+  transition: transform .18s ease, box-shadow .18s ease;
+}
+.mcqBack { transform: rotate(5deg) translate(6px, 2px); opacity: .75; }
+.mcqCard {
+  padding: 7px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  transform: rotate(-1.5deg);
+}
+.deckBtn:hover .mcqBack,
+.deckBtn:focus-visible .mcqBack { transform: rotate(7deg) translate(8px, 1px); }
+.deckBtn:hover .mcqCard,
+.deckBtn:focus-visible .mcqCard {
+  transform: rotate(-2.5deg) translateY(-2px);
+  box-shadow: 0 10px 18px -8px rgba(0, 0, 0, .5), 0 0 0 1px color-mix(in srgb, var(--c) 45%, var(--border));
+}
+.mcqQ {
+  font-size: .62rem;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--text-primary);
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.mcqOpts { display: flex; flex-direction: column; gap: 3px; margin-top: auto; }
+.mcqOpt { display: flex; align-items: center; gap: 5px; }
+.mcqDot {
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: .5rem;
+  font-weight: 800;
+  background: color-mix(in srgb, var(--c) 16%, var(--bg-card));
+  color: color-mix(in srgb, var(--c) 70%, var(--text-primary));
+}
+.mcqBar {
+  flex: 1;
+  height: 4px;
+  border-radius: 99px;
+  background: var(--border);
+}
+.mcqOpt:nth-child(2) .mcqBar { max-width: 72%; }
+.mcqOpt:nth-child(3) .mcqBar { max-width: 85%; }
+
+.flashText { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.flashText strong { font-size: .92rem; font-weight: 900; color: var(--text-primary); }
+.deckBtn:hover .flashText strong { color: color-mix(in srgb, var(--c) 60%, var(--text-primary)); }
+.flashEmpty { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 
 /* ── Phone and narrow tablet: one page that scrolls ─────────────────────── */
 
@@ -612,6 +723,9 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .queueBar > span { transition: none; }
+  .queueBar > span, .card, .mcqBack, .mcqCard { transition: none; }
   .blockGo, .blockLink:hover .blockGo { transition: none; transform: none; }
+  .deckBtn:hover .card, .deckBtn:focus-visible .card { transform: rotate(calc((var(--i) - 1) * 6deg)) translateX(calc(var(--i) * 4px)); }
+  .deckBtn:hover .mcqBack, .deckBtn:focus-visible .mcqBack { transform: rotate(5deg) translate(6px, 2px); }
+  .deckBtn:hover .mcqCard, .deckBtn:focus-visible .mcqCard { transform: rotate(-1.5deg); }
 }

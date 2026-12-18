@@ -11,6 +11,9 @@
  * Whether the door opens at all is decided by lib/houseVisit.js and enforced
  * by the Firestore rules; this screen only reports what it is told.
  *
+ * Their bamboo shows the drops it received this week (lib/bamboo), and a
+ * visitor can help it with one of theirs (grove/HelpBambooButton).
+ *
  * Props: { uid, pseudo, visibility, isFriend, isSelf, onClose }
  */
 
@@ -22,6 +25,9 @@ import { canVisitHouse, visitDenialReason, loadHouse, houseSize } from '../lib/h
 import { moduleById } from '../lib/house/houseModel';
 import { countDrawn } from '../lib/houseCatalog';
 import HouseScene from './home/HouseScene';
+import HelpBambooButton from './grove/HelpBambooButton';
+import BambooDropsTag from './home/BambooDropsTag';
+import { useBamboos } from '../lib/bamboo';
 
 export default function HouseVisit({ uid, pseudo, visibility, isFriend, isSelf, onClose }) {
   const { t } = useTranslation();
@@ -29,6 +35,8 @@ export default function HouseVisit({ uid, pseudo, visibility, isFriend, isSelf, 
   // undefined = loading, null = unreadable, object = { house, bamboo }
   const [data, setData] = useState(allowed ? undefined : null);
   const [focus, setFocus] = useState({ type: 'home' });
+  // Their one bamboo this week (lib/bamboo): drops received, shown at its foot.
+  const care = useBamboos(allowed ? [uid] : [])[uid] || null;
 
   useEffect(() => {
     if (!allowed) return undefined;
@@ -89,9 +97,13 @@ export default function HouseVisit({ uid, pseudo, visibility, isFriend, isSelf, 
                 {room
                   ? t('house.itemsHere', { count: countDrawn(room.placedItems) })
                   : t('house.summary', { rooms: house.modules.length, items: houseSize(house) })}
+                {/* the drops their bamboo got this week */}
+                {care && <> · <BambooDropsTag care={care} /></>}
               </div>
             )}
           </div>
+          {/* One of my drops for their bamboo */}
+          {!isSelf && <HelpBambooButton targetUid={uid} name={ownerName} shrink />}
           <button type="button" onClick={onClose} aria-label={t('common.close')}
             style={{ width: 44, height: 44, background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer',
               display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>

@@ -31,6 +31,16 @@
  * open session (openRoomId). roomPath() turns either into its RTDB path, so
  * the schedule math, the host controls, the engine and the banking are shared.
  * Group ids are "{uid}_{timestamp}" and can never start with "open-".
+ *
+ * AN OPEN SESSION BELONGS TO THOSE IN IT, not to whoever started it:
+ *   - when its host leaves, the host role goes to the participant who joined
+ *     first (leaveSession), in the same write;
+ *   - a host who vanished (tab closed, connection lost) is replaced after a
+ *     short grace by that same participant (claimOpenHost, from the engine);
+ *   - the last participant out removes the session: the room is empty, so it
+ *     is over. A room left with a session but nobody in it (two leaving at
+ *     once) is not listed, and its creator may start a new one over it.
+ * The room keeps its id (the creator's uid) whoever hosts it.
  */
 
 import { ref as dbRef, onValue, set, update, remove, get, onDisconnect } from '../firebase/database';
@@ -170,8 +180,18 @@ export function subscribeParticipants(groupId, cb) {
   return onValue(participantsRef(groupId), snap => cb(snap.val() || {}));
 }
 
-/** An open session still worth listing: gathering (for at most 2 h) or running. */
-function isListable(session, now) {
+/** Participants of a room, the first to have joined first. */
+function byArrival(participants) {
+  return Object.entries(participants || {})
+    .sort(([a, pa], [b, pb]) => (pa?.joinedAt || 0) - (pb?.joinedAt || 0) || (a < b ? -1 : 1));
+}
+
+/**
+ * An open session still worth listing: someone is in it, and it is gathering
+ * (for at most 2 h) or running.
+ */
+function isListable(session, participants, now) {
+  if (!Object.keys(participants || {}).length) return false;
   const { phase } = phaseAt(session, now);
   if (phase === 'done') return false;
   if (phase === 'lobby') return now - session.createdAt < 2 * 3600 * 1000;
@@ -188,7 +208,7 @@ export function subscribeOpenSessions(cb, onError) {
   return onValue(dbRef(rtdb, 'openSessions'), snap => {
     const now = serverNow();
     const list = Object.entries(snap.val() || {})
-      .filter(([, room]) => room?.current && isListable(room.current, now))
+      .filter(([, room]) => room?.current && isListable(room.current, room.participants, now))
       .map(([hostUid, room]) => ({
         roomId: openRoomId(hostUid),
         hostUid,
@@ -209,7 +229,11 @@ export function subscribeOpenSessions(cb, onError) {
 export async function createSession(groupId, { uid, pseudo, title, subject, workMin, breakMin, rounds }) {
   const snap = await get(currentRef(groupId));
   const existing = snap.val();
-  if (existing && isLive(existing)) return { ok: false, existing };
+  if (existing && isLive(existing)) {
+    // An open room nobody is in any more is free again.
+    const empty = isOpenRoom(groupId) && !Object.keys((await get(participantsRef(groupId))).val() || {}).length;
+    if (!empty) return { ok: false, existing };
+  }
 
   const programme = normalizeProgramme({ workMin, breakMin, rounds });
   const session = {
@@ -286,7 +310,40 @@ export async function heartbeat(groupId, uid, focusMs) {
   await update(meRef(groupId, uid), { focusMs, lastSeen: serverNow() });
 }
 
-/** Leave the live list. */
+/**
+ * Leave the live list. In an open room, leaving as its host hands the role to
+ * the participant who joined first, and the last one out removes the session
+ * (see the header) — all in one write.
+ */
 export async function leaveSession(groupId, uid) {
-  await remove(meRef(groupId, uid));
+  if (!isOpenRoom(groupId)) {
+    await remove(meRef(groupId, uid));
+    return;
+  }
+  const [cur, parts] = await Promise.all([get(currentRef(groupId)), get(participantsRef(groupId))]);
+  const session = cur.val();
+  const others = byArrival(parts.val()).filter(([id]) => id !== uid);
+  const changes = { [`participants/${uid}`]: null };
+  if (session && !others.length) changes.current = null;
+  else if (session && session.hostUid === uid) {
+    const [nextUid, next] = others[0];
+    changes['current/hostUid'] = nextUid;
+    changes['current/hostPseudo'] = next?.pseudo || '';
+  }
+  await update(dbRef(rtdb, roomPath(groupId)), changes);
+}
+
+/**
+ * The host of an open session is gone (not among the participants): the
+ * participant who joined first takes the role. Returns true when it was me.
+ * Called by the engine after a grace period, so a host reloading the page
+ * keeps their role.
+ */
+export async function claimOpenHost(groupId, uid, pseudo, session, participants) {
+  if (!isOpenRoom(groupId) || !session || !participants?.[uid]) return false;
+  if (participants[session.hostUid]) return false;
+  const [firstUid] = byArrival(participants)[0] || [];
+  if (firstUid !== uid) return false;
+  await update(currentRef(groupId), { hostUid: uid, hostPseudo: pseudo || participants[uid]?.pseudo || '' });
+  return true;
 }

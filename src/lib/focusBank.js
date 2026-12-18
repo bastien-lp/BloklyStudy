@@ -43,6 +43,7 @@ import {
   settleGardenMigration,
 } from './bambooGarden';
 import { addGroveMinutes } from './groupGrove';
+import { sharedMinutes, syncMyBamboo } from './bamboo';
 
 /* ── The focus log (`main.sessions`) ─────────────────────────────────────────
    It used to keep the last 30 sessions only. A student who banks about ten
@@ -95,8 +96,11 @@ export async function bankFocusSession(uid, secs, xp, { subjId = '', mode = 'fre
   const mins = Math.floor(secs / 60);
   const today = dayKey();
   const mainRef = doc(db, 'users', uid, 'data', 'main');
-  // Read from the main document and used further down, for the group groves.
+  // Read from the main document and used further down, for the group groves
+  // and the personal bamboo others see (lib/bamboo).
   let myPseudo = '';
+  let loggedSessions = null;
+  let bambooPool = null;
 
   try {
     // Read first: the daily counters and the streak both depend on which day
@@ -120,6 +124,7 @@ export async function bankFocusSession(uid, secs, xp, { subjId = '', mode = 'fre
       at: new Date().toISOString(), mins, xp, subjId: subjId || '', mode, ...(groupId ? { room: groupId } : null),
     };
     const sessions = appendToSessionLog(d.sessions, entry);
+    loggedSessions = sessions;
     const newXp = (d.xp || 0) + xp;
 
     await updateDoc(mainRef, {
@@ -178,6 +183,7 @@ export async function bankFocusSession(uid, secs, xp, { subjId = '', mode = 'fre
         }
         if (subjId) patch.studyTime = { ...(d.studyTime || {}), [subjId]: (d.studyTime?.[subjId] || 0) + mins };
         tx.set(ref, patch, { merge: true });
+        bambooPool = patch.bamboo.pool;
         return gain;
       });
       if (harvested > 0) notify('garden.autoHarvested', 'success', { params: { coins: harvested } });
@@ -190,6 +196,16 @@ export async function bankFocusSession(uid, secs, xp, { subjId = '', mode = 'fre
   // be written (rules not published, offline) costs nothing and warns nobody.
   if (mins > 0 && groupId) {
     try { await addGroveMinutes(groupId, uid, mins, myPseudo); } catch { /* optional feature */ }
+  }
+
+  // My bamboo as others see it, the same in every grove (lib/bamboo): its new
+  // height, and the shared minutes that earn its drops. Silent, like the grove.
+  if (mins > 0) {
+    await syncMyBamboo(uid, {
+      pool: bambooPool ?? undefined,
+      shared: loggedSessions ? sharedMinutes(loggedSessions) : undefined,
+      pseudo: myPseudo,
+    });
   }
 
   // Everything is saved: tell the app (referral validation, invite reminder).

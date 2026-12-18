@@ -34,6 +34,7 @@ import { notifyUser } from '../../lib/notifications';
 import GroupEmblem from '../GroupEmblem';
 import { EMBLEM_GLYPHS } from '../groupEmblems';
 import styles from './CreateGroupModal.module.css';
+import { AvatarFill } from '../UserAvatar';
 
 /** What a group is for: each one suggests an emblem and a description. */
 const PURPOSES = [
@@ -220,7 +221,7 @@ export default function CreateGroupModal({ user, photoURL, friends = [], onOpen,
                       <li key={f.uid}>
                         <button type="button" aria-pressed={on} onClick={() => toggleFriend(f.uid)}>
                           <span className={styles.face} style={{ '--h': friendHue(f.uid) }} aria-hidden="true">
-                            {f.photoURL ? <img src={f.photoURL} alt="" /> : (f.pseudo || '?')[0].toUpperCase()}
+                            <AvatarFill uid={f.uid} pseudo={f.pseudo} hint={f.photoURL || null} />
                             {on && <span className={styles.tick}><Check size={11} strokeWidth={3} /></span>}
                           </span>
                           <span className={styles.faceName}>{f.pseudo}</span>

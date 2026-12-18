@@ -24,10 +24,12 @@ const subs = new Set();
 
 /**
  * Membership shape:
- *   { groupId, groupName, sessionId, joinedAt, focusMs }
+ *   { groupId, groupName, sessionId, joinedAt, focusMs, subjId? }
  *   - focusMs : milliseconds I have actually spent in a WORK phase while
  *               joined. It is the basis for the pro-rata XP credited at the
  *               end, so it is persisted — a reload must not reset it.
+ *   - subjId  : the subject I work on (SessionSubjectPicker), '' for none,
+ *               absent until suggested; banked with my minutes.
  */
 let membership = load();
 let snapshot = { session: null, participants: {} };
@@ -73,6 +75,16 @@ export function getSnapshot() {
 export function setMembership(m) {
   membership = m ? { focusMs: 0, joinedAt: Date.now(), ...m } : null;
   if (!membership) snapshot = { session: null, participants: {} };
+  persist();
+  emit();
+}
+
+/** The subject I work on in this session ('' for none). */
+export function setMembershipSubject(subjId) {
+  if (!membership) return;
+  const next = String(subjId ?? '');
+  if (membership.subjId === next) return;
+  membership = { ...membership, subjId: next };
   persist();
   emit();
 }

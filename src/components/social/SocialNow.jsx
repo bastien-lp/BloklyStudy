@@ -26,6 +26,7 @@ import { useTranslation } from '../../i18n';
 import { phaseAt } from '../../lib/groupSession';
 import GroupEmblem from '../GroupEmblem';
 import styles from './SocialNow.module.css';
+import { AvatarFill } from '../UserAvatar';
 
 /** Same colour rule as the conversation list, so a friend keeps their colour. */
 const friendHue = uid => (uid?.charCodeAt(0) * 47 || 0) % 360;
@@ -86,9 +87,7 @@ export default function SocialNow({ groups, sessions, friends, online, onOpenGro
                 <button type="button" className={styles.face} onClick={() => onOpenFriend(f)}
                   aria-label={t('groups.nowWrite', { name: f.pseudo || '' })} title={t('groups.nowWrite', { name: f.pseudo || '' })}>
                   <span className={styles.faceImg} style={{ '--h': friendHue(f.uid) }}>
-                    {f.photoURL
-                      ? <img src={f.photoURL} alt="" />
-                      : <span aria-hidden="true">{(f.pseudo || '?')[0].toUpperCase()}</span>}
+                    <AvatarFill uid={f.uid} pseudo={f.pseudo} hint={f.photoURL || null} />
                   </span>
                   <span className={styles.faceName} aria-hidden="true">{f.pseudo}</span>
                 </button>

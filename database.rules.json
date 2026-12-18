@@ -148,6 +148,43 @@
       }
     },
 
+    "bamboos": {
+      ".read": "auth != null",
+      "$uid": {
+        ".write": "auth != null && auth.uid === $uid",
+        ".validate": "!newData.exists() || newData.hasChildren(['week', 'at'])",
+        "week":   { ".validate": "newData.isString() && newData.val().length <= 10" },
+        "at":     { ".validate": "newData.isNumber()" },
+        "pool":   { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 100000" },
+        "shared": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 10080" },
+        "pseudo": { ".validate": "newData.isString() && newData.val().length <= 40" },
+        "water": {
+          "$toUid": { ".validate": "$toUid !== $uid && newData.isNumber() && newData.val() >= 0 && newData.val() <= 10000" }
+        },
+        "leaf": {
+          ".validate": "newData.hasChildren(['day', 'best', 'drops'])",
+          "day":    { ".validate": "newData.isString() && newData.val().length <= 10" },
+          "best":   { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000" },
+          "drops":  { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000" },
+          "$other": { ".validate": false }
+        },
+        "$other": { ".validate": false }
+      }
+    },
+
+    "bambooWater": {
+      "$toUid": {
+        ".read": "auth != null",
+        "$fromUid": {
+          ".write": "auth != null && auth.uid === $fromUid && $fromUid !== $toUid",
+          ".validate": "!newData.exists() || newData.hasChildren(['week', 'n'])",
+          "week":   { ".validate": "newData.isString() && newData.val().length <= 10" },
+          "n":      { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 10000" },
+          "$other": { ".validate": false }
+        }
+      }
+    },
+
     "privateRooms": {
       "$convId": {
         ".read": "auth != null && ($convId.beginsWith(auth.uid + '_') || $convId.endsWith('_' + auth.uid))",
@@ -158,9 +195,11 @@
     "openSessions": {
       ".read": "auth != null",
       "$hostUid": {
-        "current": { ".write": "auth != null && auth.uid === $hostUid" },
+        "current": {
+          ".write": "auth != null && (auth.uid === $hostUid || (data.exists() && data.child('hostUid').val() === auth.uid) || (data.exists() && newData.exists() && data.child('hostUid').isString() && newData.parent().child('participants').child(auth.uid).exists() && !newData.parent().child('participants').child(data.child('hostUid').val()).exists()) || (!newData.exists() && !newData.parent().child('participants').exists()))"
+        },
         "participants": {
-          ".write": "auth != null && auth.uid === $hostUid",
+          ".write": "auth != null && (auth.uid === $hostUid || root.child('openSessions').child($hostUid).child('current/hostUid').val() === auth.uid)",
           "$uid": { ".write": "auth != null && auth.uid === $uid" }
         }
       }

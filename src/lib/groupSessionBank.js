@@ -7,7 +7,9 @@
  *
  * The XP is pro-rata: only the work time I was actually present for, run
  * through the ordinary `bankFocusSession` path so streak, level, leaves and
- * leaderboard all behave exactly as they do after a solo session.
+ * leaderboard all behave exactly as they do after a solo session. The subject
+ * is the one I picked for myself in the session (SessionSubjectPicker), so
+ * shared sessions count in the per-subject statistics too.
  *
  * An open session (no group: lib/groupSession isOpenRoom) banks the same way:
  * its minutes fill the jar all the open sessions share (lib/groupGrove OPEN_JAR).
@@ -25,7 +27,7 @@ import { notify } from './notify';
  * is remembered, so a second call is a no-op.
  *
  * @param {string} uid
- * @param {object} membership  { groupId, sessionId, focusMs }
+ * @param {object} membership  { groupId, sessionId, focusMs, subjId }
  * @param {object} [opts]      { chime = true }
  * @returns {Promise<number>}  the XP credited (0 if under a minute)
  */
@@ -43,7 +45,7 @@ export async function bankMyGroupSession(uid, membership, { chime = true } = {})
   try {
     if (xp > 0) {
       await bankFocusSession(uid, secs, xp, {
-        subjId: '', mode: 'group', groupId: isOpenRoom(membership.groupId) ? OPEN_JAR : membership.groupId,
+        subjId: membership.subjId || '', mode: 'group', groupId: isOpenRoom(membership.groupId) ? OPEN_JAR : membership.groupId,
         context: 'Group session',
       });
       if (chime) playChime(0.6);

@@ -7,21 +7,22 @@
  * the spaced reviews (a ribbon when one is due today). The notebooks all have
  * the same size and stand on full-width wooden shelves.
  *
- * Above the bookcase, "Add a chapter" (also the last place on the shelf).
- * Every chapter stands in its order, whatever its status. A click on a notebook opens it
- * (ChapterBook): the cover zooms to the middle of the screen and swings
- * open. Files dropped on a notebook are filed under that chapter and the
- * notebook opens on them.
+ * Below, the chapters stand on a shelf (ChapterCover); the last slot on the
+ * shelf is "Add a chapter". Every chapter stands in its order, whatever its
+ * status. A click on a notebook opens it (ChapterBook): the cover zooms to
+ * the middle of the screen and swings open. Files dropped on a notebook are
+ * filed under that chapter and the notebook opens on them.
  *
  * Reads `main` (from PageCours), the documents (`lib`, useDocs) and, for the
  * accounts that have them, the handwritten notebooks; writes through
  * lib/chapterActions only.
  *
- * Props: { user, subject, main, lib, can, notebooks|null, highlightCounts,
- *          initialOpen?, onOpenDeck(i), onOpenDocs(i), onOpenReviews(i), onNavigate(tab) }
+ * Props: { user, subject, main, lib, can, notebooks|null, highlightCounts, mcqSets?,
+ *          initialOpen?, onOpenDeck(i), onOpenMcq?(i), onOpenDocs(i), onOpenReviews(i),
+ *          onBookOpenChange?(open), onNavigate(tab) }
  */
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Plus, Star, Layers, FolderOpen, NotebookPen, Repeat, Trophy, BookOpen } from 'lucide-react';
 import { useTranslation } from '../../i18n';
@@ -56,13 +57,18 @@ function CoverInfo({ stars, cards, docs, notes, review }) {
 }
 
 export default function ChapterShelf({
-  user, subject, main, lib, can, notebooks, highlightCounts = {}, initialOpen = null,
-  onOpenDeck, onOpenDocs, onOpenReviews, onNavigate,
+  user, subject, main, lib, can, notebooks, highlightCounts = {}, mcqSets = {}, initialOpen = null,
+  onOpenDeck, onOpenMcq, onOpenDocs, onOpenReviews, onBookOpenChange, onNavigate,
 }) {
   const { t } = useTranslation();
   const [openIdx, setOpenIdx] = useState(initialOpen);
   const [overIdx, setOverIdx] = useState(null);   // a notebook files are dragged over
   const [now] = useState(() => Date.now());
+
+  useEffect(() => {
+    onBookOpenChange?.(openIdx != null);
+    return () => onBookOpenChange?.(false);
+  }, [openIdx, onBookOpenChange]);
 
   const fallbackName = i => t('syntheses.chapterFull', { count: i + 1 });
   const chapters = Array.isArray(subject.chapters)
@@ -112,12 +118,6 @@ export default function ChapterShelf({
 
   return (
     <div className={styles.root}>
-      <div className={styles.bar}>
-        <button type="button" className={styles.addBtn} onClick={add}>
-          <Plus size={15} strokeWidth={2.6} aria-hidden="true" /> {t('cours.addChapter')}
-        </button>
-      </div>
-
       <div className={styles.case} style={{ '--c': color }}>
         <ul className={styles.shelf}>
           {chapters.map((chapter, i) => {
@@ -159,9 +159,11 @@ export default function ChapterShelf({
       <AnimatePresence>
         {openIdx != null && openIdx < chapters.length && (
           <ChapterBook key={openIdx} user={user} subject={subject} index={openIdx} main={main} lib={lib} can={can}
-            notebooks={notebooks} coverId={`chapter-cover-${sid}-${openIdx}`}
+            notebooks={notebooks} mcqItems={mcqSets?.[`${sid}_${openIdx}`] || []}
+            coverId={`chapter-cover-${sid}-${openIdx}`}
             onClose={() => setOpenIdx(null)}
             onOpenDeck={i => { setOpenIdx(null); onOpenDeck(i); }}
+            onOpenMcq={i => { setOpenIdx(null); onOpenMcq?.(i); }}
             onOpenDocs={i => { setOpenIdx(null); onOpenDocs(i); }}
             onOpenReviews={i => { setOpenIdx(null); onOpenReviews(i); }}
             onNavigate={onNavigate} />

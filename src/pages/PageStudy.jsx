@@ -13,6 +13,9 @@
  * picture (focus/useTimerPip): the same timer in a small window that floats
  * above other windows and apps, with play / pause.
  *
+ * During a Pomodoro break the leaf game is offered (grove/BreakLeafInvite):
+ * a round for the student's one bamboo (lib/bamboo), never started by itself.
+ *
  * The countdown follows the wall clock: each tick moves by the whole seconds
  * really gone by, so it keeps its pace in a background tab, whose timers the
  * browser may slow down to one call a minute.
@@ -56,6 +59,7 @@ import { PAGE_MAX_W, SPACE, RADIUS } from '../components/ui/scale';
 import DurationPicker from '../components/DurationPicker';
 import { Card, Section } from '../components/ui';
 import FocusFullscreen from '../components/FocusFullscreen';
+import BreakLeafInvite from '../components/grove/BreakLeafInvite';
 import { enterFullscreen, exitFullscreen } from '../lib/fullscreen';
 import { useTimerPip } from '../focus/useTimerPip';
 import { formatClock } from '../lib/duration';
@@ -702,7 +706,8 @@ export default function PageStudy({ user, prefs }) {
       {/* ── Full screen focus ── */}
       {focusMode && (
         <FocusFullscreen timeLeft={timeLeft} totalTime={totalTime} running={running}
-          subject={focusSubject} onToggle={focusToggle} onExit={closeFullscreen} />
+          subject={focusSubject} onToggle={focusToggle} onExit={closeFullscreen}
+          extra={isPomodoro(mode) && pomoPhase === 'break' ? <BreakLeafInvite user={user} variant="floating" /> : null} />
       )}
 
       <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: SPACE.sm }}>
@@ -805,6 +810,9 @@ export default function PageStudy({ user, prefs }) {
               </div>
             </div>
           )}
+
+          {/* A Pomodoro break: the leaf game is one tap away (grove/BreakLeafInvite). */}
+          {isPomodoro(mode) && pomoPhase === 'break' && <BreakLeafInvite user={user} />}
 
           {/* The numbers of this session. */}
           <div style={{ display: 'flex', gap: SPACE.xl, flexWrap: 'wrap' }}>

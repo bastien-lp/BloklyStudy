@@ -102,6 +102,102 @@
 .holds > span[data-tone='due'] { color: var(--accent); }
 .holds > span[data-tone='due'] > svg { color: var(--accent); }
 
+/* ── Subject switcher bar & swipeable shelf stage ──────────────────────── */
+
+.subjectNav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px;
+  border-radius: 999px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+}
+
+.navArrow {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: background .15s, color .15s;
+}
+.navArrow:hover { background: var(--bg-card-hover); color: var(--text-primary); }
+.navArrow:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.navPills {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  scroll-behavior: smooth;
+}
+.navPills::-webkit-scrollbar { display: none; }
+
+.navPill {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 32px;
+  padding: 5px 12px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: .76rem;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background .15s, color .15s, border-color .15s;
+}
+.navPill:hover { background: var(--bg-card-hover); color: var(--text-primary); }
+.navPill:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.navPill[data-active] {
+  background: color-mix(in srgb, var(--sc) 16%, var(--bg-modal));
+  border-color: color-mix(in srgb, var(--sc) 45%, transparent);
+  color: var(--text-primary);
+  font-weight: 800;
+}
+
+.navDot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--sc);
+  flex-shrink: 0;
+}
+
+/* The shelves slide on a track (see the .jsx): the current one in the flow,
+   its neighbours laid beside it, hidden until the track moves. */
+.shelfStage {
+  position: relative;
+  touch-action: pan-y;
+  overflow-x: clip;
+}
+.shelfStage[data-moving] { user-select: none; -webkit-user-select: none; }
+.track { position: relative; will-change: transform; }
+.pane[data-side] {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  display: none;
+  transform: translateX(calc(var(--side) * (100% + 28px)));
+  pointer-events: none;
+}
+.shelfStage[data-moving] .pane[data-side] { display: block; }
+
 /* ── A tool opened from a chapter's notebook ─────────────────────────────── */
 
 .tool { min-width: 0; display: flex; flex-direction: column; gap: 16px; }
@@ -155,7 +251,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .toolBack > svg { transition: none; }
+  .toolBack > svg, .navArrow, .navPill { transition: none; }
+  .navPills { scroll-behavior: auto; }
 }
 
 .loading { margin: 0; padding: 40px 0; text-align: center; font-size: .8rem; color: var(--text-muted); }

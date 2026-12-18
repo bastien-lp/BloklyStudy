@@ -53,7 +53,7 @@ import { doc, onSnapshot, updateDoc } from '../firebase/firestore';
 import { db } from '../firebase/config';
 import { GuidedTour, useGuidedTour, TourButton } from '../components/GuidedTour';
 import { useTranslation } from '../i18n';
-import { bumpChapter, askMode } from '../data/revTracker';
+import { bumpChapter, setSubjectGoal, setChapterGoal, askMode } from '../data/revTracker';
 import { startOfWeek, weekDateStrings } from '../lib/weeklyRecap';
 import { shortDayName } from '../lib/dayNames';
 import { reportSaveError } from '../lib/notify';
@@ -261,6 +261,8 @@ export default function PageProgress({ user, onTuto, embedded = false, section: 
   }
 
   const bumpChapterCount = (subjectId, index, delta) => saveCounts(bumpChapter(revCounts, subjectId, index, delta));
+  const setSubjectGoalCount = (subjectId, target) => saveCounts(setSubjectGoal(revCounts, subjectId, target));
+  const setChapterGoalCount = (subjectId, index, target) => saveCounts(setChapterGoal(revCounts, subjectId, index, target));
 
   // Whether finishing a spaced review offers to add +1 to that chapter.
   async function saveAsk(mode) {
@@ -450,7 +452,10 @@ export default function PageProgress({ user, onTuto, embedded = false, section: 
           </section>
           <section className={styles.panel}>
             <RevTracker subjects={subjects} revCounts={revCounts} ask={ask}
-              onBumpChapter={bumpChapterCount} onSetAsk={saveAsk} />
+              onBumpChapter={bumpChapterCount}
+              onSetSubjectGoal={setSubjectGoalCount}
+              onSetChapterGoal={setChapterGoalCount}
+              onSetAsk={saveAsk} />
           </section>
         </div>
       )}

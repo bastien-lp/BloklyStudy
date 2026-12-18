@@ -21,13 +21,15 @@
  * (GroupSessionPanel's SessionFocusView), which adds the optional props.
  *
  * Props: { timeLeft, totalTime, running, subject, onToggle, onExit,
- *          color?, detail?, toggleLabel?, onSwitchView?, switchLabel?, label?, zIndex? }
+ *          color?, detail?, toggleLabel?, onSwitchView?, switchLabel?, label?, zIndex?, extra? }
  *   subject: { name, color } written under the digits, or null.
  *   onToggle: play / pause; without it (a session's guest) there is no such
  *     control and Space does nothing. toggleLabel replaces its label.
  *   color: the border while running (default the accent; a break is green).
  *   detail: a quieter line under the subject (who is in the session).
  *   onSwitchView: a control to switch to another view (switchLabel).
+ *   extra: something that stays in view at the top of the stage, controls or
+ *     not (a break's leaf game invitation, grove/BreakLeafInvite).
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -66,7 +68,7 @@ function borderPath(w, h, r, inset) {
 
 export default function FocusFullscreen({
   timeLeft, totalTime, running, subject, onToggle, onExit,
-  color = 'var(--accent)', detail = null, toggleLabel, onSwitchView, switchLabel, label, zIndex = 3000,
+  color = 'var(--accent)', detail = null, toggleLabel, onSwitchView, switchLabel, label, zIndex = 3000, extra = null,
 }) {
   const { t } = useTranslation();
   const [vp, setVp] = useState(viewportSize);
@@ -111,6 +113,9 @@ export default function FocusFullscreen({
   // Space pauses/resumes, Escape leaves, any key shows the controls.
   useEffect(() => {
     function onKey(e) {
+      // A key aimed inside another dialog above this view (the leaf game of a
+      // break) belongs to it.
+      if (e.target instanceof Node && e.target !== document.body && !rootRef.current?.contains(e.target)) return;
       if (e.key === 'Escape') { latest.current.onExit(); return; }
       reveal();
       // A focused control handles its own Space press.
@@ -147,7 +152,8 @@ export default function FocusFullscreen({
   const clock = formatClock(timeLeft);
   const digits = clock.replace(/\D/g, '').length;
   const widthEm = digits * 0.62 + 0.32;
-  const digitsMaxH = subject ? (detail ? 60 : 66) : 74; // cqh
+  // Something kept in view at the top (extra) takes a band off the digits.
+  const digitsMaxH = (subject ? (detail ? 60 : 66) : 74) - (extra ? 12 : 0); // cqh
   const stroke = strokeFor(W, H);
   const path = borderPath(W, H, screenCorner(), stroke / 2 + EDGE_GAP);
   // Room kept on both sides for the notch, wherever it is: the larger of the
@@ -182,7 +188,7 @@ export default function FocusFullscreen({
         {/* The digits and the subject, filling the stage — moving up and
             stepping back while the controls show, to leave them room. */}
         <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column',
-          alignItems: 'center', justifyContent: 'center', gap: '2cqh',
+          alignItems: 'center', justifyContent: 'center', gap: '2cqh', paddingTop: extra ? '12cqh' : 0,
           opacity: running ? 1 : 0.45, transform: shown ? 'translateY(-6cqh) scale(.68)' : 'none',
           transition: 'transform .35s ease, opacity .4s' }}>
           <span style={{ fontSize: `min((90cqw - 2 * ${notch}) / ${widthEm.toFixed(2)}, ${digitsMaxH}cqh)`, fontWeight: 800, lineHeight: 1,
@@ -204,6 +210,14 @@ export default function FocusFullscreen({
             </span>
           )}
         </div>
+
+        {/* Always in view, above the digits (a break's invitation). */}
+        {extra && (
+          <div style={{ position: 'absolute', left: 0, right: 0, top: 'max(22px, 6cqh)', zIndex: 2,
+            display: 'flex', justifyContent: 'center', padding: '0 24px', pointerEvents: 'none' }}>
+            <div style={{ pointerEvents: 'auto' }}>{extra}</div>
+          </div>
+        )}
 
         {/* Controls: only after a tap, for a few seconds. */}
         <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column',

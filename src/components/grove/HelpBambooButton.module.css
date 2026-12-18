@@ -1,0 +1,34 @@
+/* "Aider son bambou": the water blue of the grove's drops. */
+.help {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  flex-shrink: 0;
+  border: none;
+  background: color-mix(in srgb, #3E9CC7 16%, transparent);
+  color: color-mix(in srgb, #3E9CC7 68%, var(--text-primary));
+  font: 750 .7rem var(--font-family);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background .15s, transform .15s;
+}
+.help[data-variant='chip'] { min-height: 30px; padding: 0 11px 0 9px; border-radius: 15px; }
+.help[data-variant='icon'] { width: 32px; height: 32px; border-radius: 50%; }
+.help:hover:not([data-empty]) { background: color-mix(in srgb, #3E9CC7 26%, transparent); transform: translateY(-1px); }
+.help[data-empty] { opacity: .5; cursor: default; }
+.help:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.splash { animation: splash .6s cubic-bezier(.22, 1, .36, 1); }
+@keyframes splash {
+  0% { transform: translateY(-9px) scale(.55); opacity: 0; }
+  60% { transform: translateY(1px) scale(1.2); opacity: 1; }
+  100% { transform: none; }
+}
+@media (max-width: 520px) {
+  .help[data-shrink] { width: 32px; padding: 0; border-radius: 50%; }
+  .help[data-shrink] span { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .splash { animation: none; }
+  .help { transition: none; }
+}

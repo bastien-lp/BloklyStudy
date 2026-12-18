@@ -15,7 +15,9 @@
  *
  * The section:
  *   - my open session, when I am in one: the live bar (GroupSessionPanel),
- *     host controls included, and its two full-screen views;
+ *     host controls included, and its two full-screen views. It is not ended
+ *     or cancelled for everyone: it closes when its last participant leaves,
+ *     and its host's role passes on when they go (lib/groupSession);
  *   - the other open sessions, gathering or running, with "Join";
  *   - "Start an open session" (the group creation modal's open variant);
  *   - the week's jar of the open sessions.
@@ -32,7 +34,7 @@ import { Globe, Plus, Users, CloudOff, Radio } from 'lucide-react';
 import { useTranslation } from '../../i18n';
 import { isGuestSession } from '../../firebase/guest';
 import {
-  createSession, joinSession, startSession, pauseSession, resumeSession, skipPhase, endSession, clearSession,
+  createSession, joinSession, startSession, pauseSession, resumeSession, skipPhase, clearSession,
   subscribeOpenSessions, openRoomId, isOpenRoom, phaseAt,
 } from '../../lib/groupSession';
 import { startServerClock, serverNow } from '../../lib/serverClock';
@@ -45,6 +47,7 @@ import { notify, reportSaveError } from '../../lib/notify';
 import { GroupSessionBar, SessionFocusView, SessionFullscreen, NewSessionModal } from '../GroupSessionPanel';
 import { OpenSessionsJar } from '../grove/SharedJar';
 import styles from './OpenSessions.module.css';
+import { AvatarFill } from '../UserAvatar';
 
 /** Same colour rule as the conversations, so a student keeps their colour. */
 const hueOf = uid => (String(uid || '').charCodeAt(0) * 47 || 0) % 360;
@@ -136,10 +139,6 @@ export default function OpenSessions({ user, prefs }) {
     try { await bankMyGroupSession(user.uid, g.membership); }
     catch (e) { reportSaveError(e, 'Open sessions — leave'); }
   }
-  async function end() {
-    if (!window.confirm(t('groups.sessionEndConfirm'))) return;
-    await host(() => endSession(myRoomId));
-  }
 
   const others = (rooms || []).filter(r => r.roomId !== myRoomId);
   const canStart = !guest && !blocked && !myRoomId;
@@ -173,6 +172,7 @@ export default function OpenSessions({ user, prefs }) {
               remainingPct={mine.remainingPct}
               paused={mine.paused}
               joined
+              openRoom
               isHost={mine.isHost}
               ringStyle={prefs?.ringStyle || 'default'}
               onJoin={() => {}}
@@ -181,7 +181,6 @@ export default function OpenSessions({ user, prefs }) {
               onPause={() => host(() => pauseSession(myRoomId))}
               onResume={() => host(() => resumeSession(myRoomId, mine.session))}
               onSkip={() => host(() => skipPhase(myRoomId, mine.session))}
-              onEnd={end}
               onClose={() => host(() => clearSession(myRoomId))}
               onFullscreen={openFullscreen}
             />
@@ -226,7 +225,7 @@ export default function OpenSessions({ user, prefs }) {
                 <span className={styles.faces} title={people.map(([, x]) => x.pseudo).join(', ')}>
                   {people.slice(0, 3).map(([uid, x]) => (
                     <span key={uid} className={styles.face} style={{ '--h': hueOf(uid) }} aria-hidden="true">
-                      {(x.pseudo || '?').slice(0, 1).toUpperCase()}
+                      <AvatarFill uid={uid} pseudo={x.pseudo} />
                     </span>
                   ))}
                   <span className={styles.count}><Users size={12} aria-hidden="true" /> {people.length}</span>
@@ -266,7 +265,6 @@ export default function OpenSessions({ user, prefs }) {
             onPause={() => host(() => pauseSession(myRoomId))}
             onResume={() => host(() => resumeSession(myRoomId, mine.session))}
             onSkip={() => host(() => skipPhase(myRoomId, mine.session))}
-            onEnd={end}
             onSwitchView={() => switchView('focus')} />
         )}
       </AnimatePresence>

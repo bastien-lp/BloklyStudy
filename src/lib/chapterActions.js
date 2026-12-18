@@ -19,7 +19,7 @@
 
 import { doc, getDoc, updateDoc } from '../firebase/firestore';
 import { db } from '../firebase/config';
-import { bumpChapter } from '../data/revTracker';
+import { bumpChapter, setChapterGoal } from '../data/revTracker';
 import { newReviewEntry } from './srRhythm';
 
 const mainRef = uid => doc(db, 'users', uid, 'data', 'main');
@@ -75,4 +75,24 @@ export async function bumpChapterCount(uid, subjectId, index, delta) {
   const ref = mainRef(uid);
   const counts = bumpChapter((await getDoc(ref)).data()?.revCounts || {}, subjectId, index, delta);
   if (counts) await updateDoc(ref, { revCounts: counts });
+}
+
+/** Sets one chapter's optional target pass count (minimum 1). */
+export async function setChapterGoalCount(uid, subjectId, index, target) {
+  const ref = mainRef(uid);
+  const counts = setChapterGoal((await getDoc(ref)).data()?.revCounts || {}, subjectId, index, target);
+  if (counts) await updateDoc(ref, { revCounts: counts });
+}
+
+/** Updates `ok` on a chapter's flashcards after a quiz session. */
+export async function saveChapterFlashcardResults(uid, subjectId, index, results) {
+  const ref = mainRef(uid);
+  const flashcards = (await getDoc(ref)).data()?.flashcards || {};
+  const key = `${subjectId}_${index}`;
+  const cards = [...(flashcards[key] || [])];
+  results.forEach(r => {
+    const orig = cards.find(c => c.q === r.q);
+    if (orig) orig.ok = r.ok;
+  });
+  await updateDoc(ref, { flashcards: { ...flashcards, [key]: cards } });
 }

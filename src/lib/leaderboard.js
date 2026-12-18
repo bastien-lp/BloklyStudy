@@ -27,8 +27,8 @@
  * the reader. Only a LINK is stored there (a Google account picture, say),
  * never an uploaded photo: those are data URLs of around 10 kB, and the
  * ranking reads the whole collection — a hundred of them would be a megabyte
- * downloaded to draw twenty avatars. Uploaded photos keep showing everywhere
- * they are read one account at a time (profile card, who is online, groups).
+ * downloaded to draw twenty avatars. The ranking draws its faces with
+ * lib/avatars (one small card per account shown); this link is the first guess.
  */
 
 import { doc, setDoc } from '../firebase/firestore';
@@ -113,7 +113,9 @@ export async function syncLeaderboard(uid, totalXp, sessions, photoURL = '', pse
       weekKey: wk,
       board,
       updatedAt: new Date().toISOString(),
-      ...(publicPhoto(photoURL) ? { photoURL: publicPhoto(photoURL) } : {}),
+      // Always written: an empty value clears an old link left behind by a
+      // photo uploaded since (the ranking kept showing the old face).
+      photoURL: publicPhoto(photoURL),
       ...(String(pseudo || '').trim() ? { pseudo: String(pseudo).trim().slice(0, 40) } : {}),
     };
     // Only these fields: the document also carries `hidden`, owned by the

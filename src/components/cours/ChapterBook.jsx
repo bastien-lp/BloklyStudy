@@ -26,7 +26,7 @@
  *   - the notes: the handwritten notebooks linked to it (accounts that have
  *     notebooks) and the highlights & notes made in its documents;
  *   - its documents (drop or add files, open them);
- *   - its flashcards (a peek, then the deck).
+ *   - its flashcards and QCM (a peek, clicking the card opens the review).
  *
  * Every write goes through lib/chapterActions (or setChapterConfidence) in
  * the shapes the other pages use; nothing new is stored. The page reads
@@ -34,8 +34,8 @@
  *
  * Rendered in a portal (the page wrapper animates a transform).
  *
- * Props: { user, subject, index, main, lib, can, notebooks|null, coverId,
- *          onClose(), onOpenDeck(i), onOpenDocs(i), onOpenReviews(i), onNavigate(tab) }
+ * Props: { user, subject, index, main, lib, can, notebooks|null, mcqItems?, coverId,
+ *          onClose(), onOpenDeck(i), onOpenMcq?(i), onOpenDocs(i), onOpenReviews(i), onNavigate(tab) }
  */
 
 import { useEffect, useRef, useState } from 'react';
@@ -43,10 +43,11 @@ import { createPortal } from 'react-dom';
 import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 import {
   X, Pencil, Check, Circle, PenLine, CircleCheck, Star, Repeat, CalendarPlus, Minus, Plus, StickyNote,
-  NotebookPen, Highlighter, FolderOpen, Layers, Play, Upload, ArrowRight, ArrowUpRight, Trophy,
+  NotebookPen, Highlighter, FolderOpen, Layers, ListChecks, Upload, ArrowRight, ArrowUpRight, Trophy,
 } from 'lucide-react';
 import { useTranslation } from '../../i18n';
 import ConfidenceStars from '../ConfidenceStars';
+import GoalNumberInput from '../GoalNumberInput';
 import DocCover from '../docs/DocCover';
 import DocViewer from '../docs/DocViewer';
 import ChapterNotesModal from '../docs/ChapterNotesModal';
@@ -54,13 +55,18 @@ import { HIGHLIGHT_SWATCH } from '../docs/docVisuals';
 import ChapterCover from './ChapterCover';
 import { SpiralBinding } from './Spiral';
 import NotebookThumb from './NotebookThumb';
+import ChapterPracticeModal from './ChapterPracticeModal';
 import { DOC_ACCEPT, listChapterAnnotations } from '../../lib/docs';
 import { chapterRating } from '../../lib/confidence';
 import { setChapterConfidence, setNotebooksIntent, setNotebookPageIntent } from '../../lib/notebookLinks';
-import { updateChapter, scheduleChapterReview, bumpChapterCount } from '../../lib/chapterActions';
+import {
+  updateChapter, scheduleChapterReview, bumpChapterCount, setChapterGoalCount, saveChapterFlashcardResults,
+} from '../../lib/chapterActions';
+import { saveMcqSet } from '../../lib/mcq';
+import { enterFullscreen, exitFullscreen } from '../../lib/fullscreen';
 import { newChapterEase } from '../../lib/srRhythm';
 import { SR_INTERVALS, isMastered } from '../../data/repetition';
-import { chapterCountFor } from '../../data/revTracker';
+import { chapterCountFor, chapterGoalFor } from '../../data/revTracker';
 import { pendingReviews } from '../../lib/reviewDays';
 import { reportSaveError } from '../../lib/notify';
 import { useMediaQuery } from '../../lib/useMediaQuery';
@@ -110,8 +116,8 @@ function BlockTitle({ icon: Icon, children, aside = null, onOpen = null, openLab
 }
 
 export default function ChapterBook({
-  user, subject, index, main, lib, can, notebooks, coverId,
-  onClose, onOpenDeck, onOpenDocs, onOpenReviews, onNavigate,
+  user, subject, index, main, lib, can, notebooks, mcqItems = [], coverId,
+  onClose, onOpenDeck, onOpenMcq, onOpenDocs, onOpenReviews, onNavigate,
 }) {
   const { t } = useTranslation();
   const reduce = useReducedMotion();
@@ -151,8 +157,9 @@ export default function ChapterBook({
   // Escape closes (the viewers opened from here handle their own first).
   const [viewer, setViewer] = useState(null);     // { docs, index } shown in DocViewer
   const [notesOpen, setNotesOpen] = useState(false);
+  const [practice, setPractice] = useState(null); // { mode: 'cards'|'mcq', items }
   useEffect(() => {
-    if (viewer || notesOpen) return undefined;
+    if (viewer || notesOpen || practice) return undefined;
     const onKey = e => { if (e.key === 'Escape') close(); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -164,6 +171,7 @@ export default function ChapterBook({
   const rate = v => save(setChapterConfidence(user.uid, subject.id, index, v), 'confidence');
   const schedule = () => save(scheduleChapterReview(user.uid, subject.id, index, newChapterEase(user.uid)), 'schedule review');
   const bump = delta => save(bumpChapterCount(user.uid, subject.id, index, delta), 'revision counter');
+  const setGoal = target => save(setChapterGoalCount(user.uid, subject.id, index, target), 'revision goal');
 
   // Name, edited in place.
   const [editingName, setEditingName] = useState(false);
@@ -195,6 +203,7 @@ export default function ChapterBook({
     ? pendingReviews([subject], main.srData, fallbackName, now).items.find(i => i.ci === index)
     : null;
   const revCount = chapterCountFor(main?.revCounts, subject.id, index);
+  const revGoal = chapterGoalFor(main?.revCounts, subject.id, index);
   const whenText = journey && (journey.due
     ? (journey.dayDiff < 0 ? t('repetition.whenLate') : t('repetition.whenToday'))
     : journey.dayDiff <= 0 ? t('repetition.whenToday') : t('repetition.inDays', { count: journey.dayDiff }));
@@ -239,9 +248,41 @@ export default function ChapterBook({
     onDrop: e => { if (!hasFiles(e)) return; e.preventDefault(); setFileOver(false); upload(e.dataTransfer.files); },
   } : {};
 
-  // ── Flashcards ──
+  // ── Flashcards & QCM ──
   const cards = Array.isArray(main?.flashcards?.[key]) ? main.flashcards[key] : [];
   const cardsMastered = cards.filter(c => c.ok === true).length;
+  const mcqMastered = mcqItems.filter(c => c.ok === true).length;
+
+  function startPractice(mode) {
+    const source = mode === 'mcq' ? mcqItems : cards;
+    if (!source.length) return;
+    enterFullscreen({ landscape: false });
+    setPractice({
+      mode,
+      items: mode === 'cards' ? [...source].sort(() => Math.random() - 0.5) : source,
+    });
+  }
+
+  function closePractice() {
+    setPractice(null);
+    exitFullscreen();
+  }
+
+  function finishPractice(results) {
+    const mode = practice?.mode;
+    closePractice();
+    if (!mode || !results?.length) return;
+    if (mode === 'cards') {
+      save(saveChapterFlashcardResults(user.uid, subject.id, index, results), 'flashcards practice');
+    } else {
+      const next = mcqItems.map(it => {
+        const r = results.find(x => x.q === it.q);
+        return r ? { ...it, ok: r.ok } : it;
+      });
+      save(saveMcqSet(user.uid, key, next), 'mcq practice');
+    }
+    if (results.some(r => r.ok === false) && !sr) schedule();
+  }
 
   const open = opened && !closing;
   const titleId = `chapter-book-${key}`;
@@ -351,7 +392,16 @@ export default function ChapterBook({
               <div className={styles.counter}>
                 <span className={styles.srLabel}>{t('cours.counterTitle')}</span>
                 <span className={styles.counterValue}>
-                  <strong>{revCount}</strong> {t('cours.counterTimes', { count: revCount })}
+                  <strong>{revCount}</strong>
+                  <span className={styles.counterSlash} aria-hidden="true">/</span>
+                  <GoalNumberInput
+                    value={revGoal}
+                    onChange={setGoal}
+                    className={styles.goalInput}
+                    label={t('revTracker.chapterGoalLabel', { name, count: revGoal })}
+                    title={t('revTracker.chapterGoalTitle', { count: revGoal })}
+                  />
+                  <span>{t('cours.counterTimes', { count: revCount })}</span>
                 </span>
                 <span className={styles.counterBtns}>
                   <button type="button" onClick={() => bump(-1)} disabled={revCount === 0} aria-label={t('cours.counterRemove')}>
@@ -479,30 +529,74 @@ export default function ChapterBook({
             </div>
           )}
 
-          {can.flashcards && (
-            <div className={styles.block}>
-              <BlockTitle icon={Layers} onOpen={() => onOpenDeck(index)} openLabel={t('cours.openDeck')}>{t('cours.flashTitle')}</BlockTitle>
-              {cards.length > 0 ? (
-                <div className={styles.flash}>
-                  <div className={styles.fan} aria-hidden="true">
-                    {cards.slice(0, 3).map((c, i) => (
-                      <span key={i} className={styles.card} style={{ '--i': i }}>{c.q}</span>
-                    ))}
-                  </div>
-                  <div className={styles.flashText}>
-                    <strong>{t('cours.cards', { count: cards.length })}</strong>
-                    <span className={styles.hint}>{t('cours.flashMastered', { count: cardsMastered })}</span>
-                    <button type="button" className={styles.primary} onClick={() => onOpenDeck(index)}>
-                      <Play size={14} strokeWidth={2.4} aria-hidden="true" /> {t('cours.flashReview')}
+          {(can.flashcards || can.mcq) && (
+            <div className={`${styles.block} ${styles.practice}`}>
+              {can.flashcards && (
+                <div className={styles.practiceCol}>
+                  <BlockTitle icon={Layers} onOpen={() => onOpenDeck(index)} openLabel={t('cours.openDeck')}>
+                    {t('cours.flashTitle')}
+                  </BlockTitle>
+                  {cards.length > 0 ? (
+                    <button type="button" className={styles.deckBtn} onClick={() => startPractice('cards')}
+                      aria-label={`${t('cours.flashReview')} — ${t('cours.cards', { count: cards.length })}`}
+                      title={t('cours.flashReview')}>
+                      <span className={styles.fan} aria-hidden="true">
+                        {cards.slice(0, 3).map((c, i) => (
+                          <span key={i} className={styles.card} style={{ '--i': i }}>{c.q}</span>
+                        ))}
+                      </span>
+                      <span className={styles.flashText}>
+                        <strong>{t('cours.cards', { count: cards.length })}</strong>
+                        <span className={styles.hint}>{t('cours.flashMastered', { count: cardsMastered })}</span>
+                      </span>
                     </button>
-                  </div>
+                  ) : (
+                    <div className={styles.flashEmpty}>
+                      <span className={styles.hint}>{t('cours.flashEmpty')}</span>
+                      <button type="button" className={styles.small} onClick={() => onOpenDeck(index)}>
+                        <Plus size={13} strokeWidth={2.4} aria-hidden="true" /> {t('cours.flashCreate')}
+                      </button>
+                    </div>
+                  )}
                 </div>
-              ) : (
-                <div className={styles.flashEmpty}>
-                  <span className={styles.hint}>{t('cours.flashEmpty')}</span>
-                  <button type="button" className={styles.small} onClick={() => onOpenDeck(index)}>
-                    <Plus size={13} strokeWidth={2.4} aria-hidden="true" /> {t('cours.flashCreate')}
-                  </button>
+              )}
+
+              {can.mcq && (
+                <div className={styles.practiceCol}>
+                  <BlockTitle icon={ListChecks} onOpen={() => onOpenMcq?.(index)} openLabel={t('cours.openMcq')}>
+                    {t('mcq.modeMcq')}
+                  </BlockTitle>
+                  {mcqItems.length > 0 ? (
+                    <button type="button" className={styles.deckBtn} onClick={() => startPractice('mcq')}
+                      aria-label={`${t('mcq.practice')} — ${t('mcq.count', { count: mcqItems.length })}`}
+                      title={t('mcq.practice')}>
+                      <span className={styles.mcqStack} aria-hidden="true">
+                        {mcqItems.length > 1 && <span className={styles.mcqBack} />}
+                        <span className={styles.mcqCard}>
+                          <span className={styles.mcqQ}>{mcqItems[0].q}</span>
+                          <span className={styles.mcqOpts}>
+                            {['A', 'B', 'C'].map(letter => (
+                              <span key={letter} className={styles.mcqOpt}>
+                                <span className={styles.mcqDot}>{letter}</span>
+                                <span className={styles.mcqBar} />
+                              </span>
+                            ))}
+                          </span>
+                        </span>
+                      </span>
+                      <span className={styles.flashText}>
+                        <strong>{t('mcq.count', { count: mcqItems.length })}</strong>
+                        <span className={styles.hint}>{t('cours.flashMastered', { count: mcqMastered })}</span>
+                      </span>
+                    </button>
+                  ) : (
+                    <div className={styles.flashEmpty}>
+                      <span className={styles.hint}>{t('cours.mcqEmpty')}</span>
+                      <button type="button" className={styles.small} onClick={() => onOpenMcq?.(index)}>
+                        <Plus size={13} strokeWidth={2.4} aria-hidden="true" /> {t('cours.mcqCreate')}
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -545,6 +639,18 @@ export default function ChapterBook({
       </AnimatePresence>
       <AnimatePresence>
         {notesOpen && <ChapterNotesModal user={user} subject={subject} chapterIdx={index} onClose={() => setNotesOpen(false)} />}
+      </AnimatePresence>
+      <AnimatePresence>
+        {practice && (
+          <ChapterPracticeModal
+            mode={practice.mode}
+            items={practice.items}
+            chapterName={name}
+            subjectColor={color}
+            onDone={finishPractice}
+            onClose={closePractice}
+          />
+        )}
       </AnimatePresence>
     </motion.div>,
     document.body,

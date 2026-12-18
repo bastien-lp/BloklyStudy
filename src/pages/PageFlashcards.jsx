@@ -31,9 +31,9 @@
  * QCM, adding / generating cards, publishing) works as on the full page.
  * Mount it with a `key` per subject: the subject is read once.
  * `initialChapter` opens straight on that chapter's deck (the chapter book of
- * the Cours tab, "Review the cards").
+ * the Cours tab); `initialMode` ('cards' | 'mcq') chooses the review type.
  *
- * Props: { user, onNavigate(tab), subjectId?, initialChapter? }
+ * Props: { user, onNavigate(tab), subjectId?, initialChapter?, initialMode? }
  */
 
 import { useState, useEffect, useRef } from 'react';
@@ -362,7 +362,7 @@ function PublishModal({ deck, author, user, onClose }) {
 }
 
 // ── Page ─────────────────────────────────────────────────────────────────────
-export default function PageFlashcards({ user, onNavigate, subjectId = null, initialChapter = null }) {
+export default function PageFlashcards({ user, onNavigate, subjectId = null, initialChapter = null, initialMode = 'cards' }) {
   const scoped = subjectId != null;
   const tour = useGuidedTour('flashcards');
   const { t } = useTranslation();
@@ -381,7 +381,7 @@ export default function PageFlashcards({ user, onNavigate, subjectId = null, ini
   const hubOpen = useFeature('publicDecks');
   const mcqOpen = useFeature('mcq');
   const [view, setView]                   = useState(initialChapter != null ? 'deck' : 'grid');  // 'grid' | 'deck' | 'quiz'
-  const [deckMode, setDeckMode]           = useState('cards'); // 'cards' | 'mcq' — review type inside a chapter
+  const [deckMode, setDeckMode]           = useState(initialMode === 'mcq' ? 'mcq' : 'cards'); // 'cards' | 'mcq' — review type inside a chapter
   const [mcqSets, setMcqSets]             = useState({});      // { "<subjectId>_<chapterIndex>": McqItem[] }
   const [quizSubset, setQuizSubset]       = useState('all');   // 'all' | 'missed'
   const [showCardModal, setShowCardModal] = useState(false);

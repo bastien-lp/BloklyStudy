@@ -20,7 +20,8 @@
  *
  * The page owns the data and the writes; this only draws and calls back.
  *
- * Props: { subjects, revCounts, ask, onBumpChapter(id, index, delta), onSetAsk(mode) }
+ * Props: { subjects, revCounts, ask, onBumpChapter(id, index, delta),
+ *          onSetSubjectGoal?(id, target), onSetChapterGoal?(id, index, target), onSetAsk(mode) }
  */
 
 import { useState } from 'react';
@@ -28,29 +29,37 @@ import { motion, AnimatePresence } from 'motion/react';
 import { Repeat, ChevronDown, Plus, Minus, Flag } from 'lucide-react';
 import { useTranslation } from '../i18n';
 import { subjectCounts } from '../data/revTracker';
+import GoalNumberInput from './GoalNumberInput';
 import styles from './RevTracker.module.css';
 
 // −/+ around a chapter's number (sm; md is the larger size). The minus is
-// disabled at zero rather than hidden, so the row never changes width.
-function CounterStepper({ value, size = 'md', onBump }) {
+// disabled at `min` rather than hidden, so the row never changes width.
+function CounterStepper({
+  value, min = 0, size = 'md', onBump, decreaseLabel, increaseLabel, valueLabel,
+}) {
   const { t } = useTranslation();
   const icon = size === 'sm' ? 11 : 14;
+  const dec = decreaseLabel || t('revTracker.decrease');
+  const inc = increaseLabel || t('revTracker.increase');
+  const val = valueLabel || t('revTracker.passes', { count: value });
   return (
     <div className={styles.stepper} data-size={size}>
-      <motion.button type="button" whileTap={{ scale: .85 }} onClick={() => onBump(-1)} disabled={value <= 0}
-        aria-label={t('revTracker.decrease')} title={t('revTracker.decrease')}>
+      <motion.button type="button" whileTap={{ scale: .85 }} onClick={() => onBump(-1)} disabled={value <= min}
+        aria-label={dec} title={dec}>
         <Minus size={icon} strokeWidth={2.6} aria-hidden="true" />
       </motion.button>
-      <span className={styles.value} data-zero={value ? undefined : ''} title={t('revTracker.passes', { count: value })}>{value}</span>
+      <span className={styles.value} data-zero={value === 0 ? '' : undefined} title={val}>{value}</span>
       <motion.button type="button" whileTap={{ scale: .85 }} onClick={() => onBump(1)} data-plus=""
-        aria-label={t('revTracker.increase')} title={t('revTracker.increase')}>
+        aria-label={inc} title={inc}>
         <Plus size={icon} strokeWidth={2.6} aria-hidden="true" />
       </motion.button>
     </div>
   );
 }
 
-export default function RevTracker({ subjects, revCounts, ask, onBumpChapter, onSetAsk }) {
+export default function RevTracker({
+  subjects, revCounts, ask, onBumpChapter, onSetSubjectGoal, onSetChapterGoal, onSetAsk,
+}) {
   const { t } = useTranslation();
   const [openId, setOpenId] = useState(null);
 
@@ -94,18 +103,27 @@ export default function RevTracker({ subjects, revCounts, ask, onBumpChapter, on
         {rows.map(({ s, c }) => {
           const open = openId === s.id;
           const chapters = c.chapters.length;
-          const coverage = chapters ? c.chaptersTouched / chapters : 0;
+          const coverage = c.chaptersGoal ? c.chaptersProgress / c.chaptersGoal : 0;
           return (
             <li key={s.id} className={styles.subject} style={{ '--c': s.color || 'var(--accent)' }} data-open={open ? '' : undefined}>
               {/* The whole row opens the subject's chapter counters. */}
               <div className={styles.row}>
                 <button type="button" className={styles.toggle} onClick={() => setOpenId(open ? null : s.id)} aria-expanded={open}>
                   <span className={styles.dot} aria-hidden="true" />
-                  <span className={styles.name}>{s.name}</span>
+                  <span className={styles.nameWrap}>
+                    <span className={styles.name}>{s.name}</span>
+                    <span className={styles.totalCount} data-zero={c.chaptersTotal ? undefined : ''}>
+                      {t('revTracker.passes', { count: c.chaptersTotal })}
+                    </span>
+                  </span>
                   {chapters > 0 && (
                     <span className={styles.coverage}>
                       <span className={styles.coverageBar} aria-hidden="true"><span style={{ width: `${coverage * 100}%` }} /></span>
-                      <span className={styles.coverageText}>{t('revTracker.coverage', { done: c.chaptersTouched, total: chapters })}</span>
+                      <span className={styles.coverageText}>
+                        {c.hasCustomGoal
+                          ? t('revTracker.coverageGoal', { done: c.chaptersProgress, total: c.chaptersGoal })
+                          : t('revTracker.coverage', { done: c.chaptersTouched, total: chapters })}
+                      </span>
                     </span>
                   )}
                   <ChevronDown size={15} strokeWidth={2.2} className={styles.chevron} aria-hidden="true" />
@@ -120,14 +138,48 @@ export default function RevTracker({ subjects, revCounts, ask, onBumpChapter, on
                     {c.chapters.length === 0 ? (
                       <p className={styles.empty}>{t('revTracker.noChapters')}</p>
                     ) : (
-                      <ul className={styles.chapters}>
-                        {c.chapters.map(ch => (
-                          <li key={ch.index} data-zero={ch.count ? undefined : ''}>
-                            <span className={styles.chapterName}>{ch.name}</span>
-                            <CounterStepper value={ch.count} size="sm" onBump={d => onBumpChapter(s.id, ch.index, d)} />
-                          </li>
-                        ))}
-                      </ul>
+                      <>
+                        {onSetSubjectGoal && (
+                          <div className={styles.goalBar}>
+                            <span className={styles.goalLabel}>{t('revTracker.goalDefault')}</span>
+                            <span className={styles.goalInline} data-custom={c.goal > 1 ? '' : undefined}>
+                              <span className={styles.slash} aria-hidden="true">/</span>
+                              <GoalNumberInput
+                                value={c.goal}
+                                onChange={v => onSetSubjectGoal(s.id, v)}
+                                className={styles.goalInput}
+                                label={t('revTracker.goalDefault')}
+                                title={t('revTracker.chapterGoalTitle', { count: c.goal })}
+                              />
+                            </span>
+                          </div>
+                        )}
+                        <ul className={styles.chapters}>
+                          {c.chapters.map(ch => {
+                            const done = ch.count >= ch.goal;
+                            return (
+                              <li key={ch.index} data-zero={ch.count ? undefined : ''} data-done={done ? '' : undefined}>
+                                <span className={styles.chapterName}>{ch.name}</span>
+                                <div className={styles.chapterControls}>
+                                  <CounterStepper value={ch.count} size="sm" onBump={d => onBumpChapter(s.id, ch.index, d)} />
+                                  {onSetChapterGoal && (
+                                    <span className={styles.goalInline} data-custom={ch.customGoal || ch.goal > 1 ? '' : undefined}>
+                                      <span className={styles.slash} aria-hidden="true">/</span>
+                                      <GoalNumberInput
+                                        value={ch.goal}
+                                        onChange={v => onSetChapterGoal(s.id, ch.index, v)}
+                                        className={styles.goalInput}
+                                        label={t('revTracker.chapterGoalLabel', { name: ch.name, count: ch.goal })}
+                                        title={t('revTracker.chapterGoalTitle', { count: ch.goal })}
+                                      />
+                                    </span>
+                                  )}
+                                </div>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      </>
                     )}
                   </motion.div>
                 )}

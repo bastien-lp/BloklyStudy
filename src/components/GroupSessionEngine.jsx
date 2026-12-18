@@ -14,7 +14,10 @@
  *   - my ambient sound (focus/groupAmbience.js), played while the session
  *     runs — work and break phases, not in the lobby, not paused, not over —
  *     and on whatever tab I am, like the session itself,
- *   - banking the XP once, when the session ends.
+ *   - banking the XP once, when the session ends,
+ *   - in an open session whose host has vanished (tab closed), taking the
+ *     host role when I am the first participant (lib/groupSession
+ *     claimOpenHost), after HOST_GRACE_MS so a reload keeps it in place.
  *
  * The countdown itself is never stored or received: it is derived from the
  * session's absolute timestamps against the shared server clock, so every
@@ -26,7 +29,7 @@ import {
   getMembership, addFocusMs, setSnapshot, subscribeGroupFocus,
 } from '../focus/groupFocus';
 import { getGroupAmbience, subscribeGroupAmbience } from '../focus/groupAmbience';
-import { subscribeSession, subscribeParticipants, phaseAt, heartbeat } from '../lib/groupSession';
+import { subscribeSession, subscribeParticipants, phaseAt, heartbeat, isOpenRoom, claimOpenHost } from '../lib/groupSession';
 import { startServerClock, serverNow } from '../lib/serverClock';
 import { bankMyGroupSession } from '../lib/groupSessionBank';
 import { playChime } from '../lib/chime';
@@ -34,6 +37,8 @@ import { createAmbience } from '../lib/ambience';
 
 /** How often I publish my focus time to the others. */
 const HEARTBEAT_MS = 30000;
+/** How long an open session's host may be missing before someone takes over. */
+const HOST_GRACE_MS = 20000;
 
 /**
  * Brings the ambient sound in line with what should be heard: the chosen
@@ -61,6 +66,10 @@ export function GroupSessionEngine({ user }) {
   const lastBeatRef = useRef(0);
   const bankingRef = useRef(false);
   const sessionLoadedRef = useRef(false);
+  const participantsRef = useRef({});
+  // When the open session's host was first seen missing (0 = present).
+  const hostMissingRef = useRef(0);
+  const claimingRef = useRef(false);
   // The ambient sound being played, and whether the session wants one now.
   const ambienceRef = useRef({ player: null, sound: 'none' });
   const ambienceOnRef = useRef(false);
@@ -100,6 +109,8 @@ export function GroupSessionEngine({ user }) {
   useEffect(() => {
     if (!groupId) return;
     sessionLoadedRef.current = false;
+    participantsRef.current = {};
+    hostMissingRef.current = 0;
     const offSession = subscribeSession(groupId, s => {
       // A null here is a real answer from the server ("no session"), not the
       // initial unknown — which is what lets the tick below tell the two apart.
@@ -107,7 +118,7 @@ export function GroupSessionEngine({ user }) {
       sessionRef.current = s;
       setSnapshot({ session: s });
     });
-    const offParts = subscribeParticipants(groupId, p => setSnapshot({ participants: p }));
+    const offParts = subscribeParticipants(groupId, p => { participantsRef.current = p; setSnapshot({ participants: p }); });
     return () => { offSession(); offParts(); };
   }, [groupId]);
 
@@ -161,6 +172,20 @@ export function GroupSessionEngine({ user }) {
         playChime(0.5);
       }
       lastPhaseRef.current = phaseKey;
+
+      // An open session outlives its host: if they are gone for good, the
+      // first participant (maybe me) takes over the controls.
+      if (isOpenRoom(m.groupId) && phase !== 'done') {
+        const parts = participantsRef.current || {};
+        if (parts[session.hostUid] || !parts[user.uid]) hostMissingRef.current = 0;
+        else if (!hostMissingRef.current) hostMissingRef.current = now;
+        else if (now - hostMissingRef.current > HOST_GRACE_MS && !claimingRef.current) {
+          claimingRef.current = true;
+          claimOpenHost(m.groupId, user.uid, parts[user.uid]?.pseudo, session, parts)
+            .catch(() => {})
+            .finally(() => { claimingRef.current = false; hostMissingRef.current = 0; });
+        }
+      }
 
       // Publish my presence + focus time periodically.
       if (now - lastBeatRef.current > HEARTBEAT_MS && phase !== 'done') {

@@ -1,0 +1,112 @@
+/* The break's invitation to the leaf game: leaf green, leaves falling round it. */
+.card, .floating {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 12px 12px 14px;
+  border-radius: 20px;
+  isolation: isolate;
+}
+.card {
+  overflow: hidden;
+  background: color-mix(in srgb, var(--success) 14%, var(--bg-card-hover));
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--success) 34%, transparent);
+}
+/* Over a full-screen timer: a lighter pill, its leaves drifting below it. */
+.floating {
+  max-width: min(560px, 88cqw);
+  padding: 10px 10px 10px 12px;
+  border-radius: 26px;
+  background: color-mix(in srgb, var(--bg-nav) 90%, transparent);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--success) 40%, transparent), 0 10px 30px rgba(0, 0, 0, .18);
+}
+.icon {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--success) 22%, transparent);
+  color: var(--success);
+}
+.text { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.text strong { font-size: .86rem; color: var(--text-primary); }
+.text span { font-size: .72rem; line-height: 1.4; color: var(--text-secondary); }
+.play, .chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  border: none;
+  font-family: var(--font-family);
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.play {
+  min-height: 40px;
+  padding: 0 18px;
+  border-radius: 20px;
+  background: linear-gradient(180deg, #7DAE52, #4E8233);
+  color: #F6FBEF;
+  font-size: .8rem;
+  animation: breathe 2.4s ease-in-out infinite;
+}
+.chip {
+  min-height: 32px;
+  padding: 0 13px;
+  border-radius: 16px;
+  background: linear-gradient(180deg, #7DAE52, #4E8233);
+  color: #F6FBEF;
+  font-size: .72rem;
+  animation: breathe 2.4s ease-in-out infinite;
+}
+.play:focus-visible, .chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* A soft glow that comes and goes, to catch the eye without shouting. */
+@keyframes breathe {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(125, 174, 82, .45); }
+  50% { box-shadow: 0 0 0 7px rgba(125, 174, 82, 0); }
+}
+.sway { animation: sway 2.8s ease-in-out infinite; transform-origin: 50% 90%; }
+@keyframes sway {
+  0%, 100% { transform: rotate(-8deg); }
+  50% { transform: rotate(10deg); }
+}
+
+.falling {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+.floating .falling { inset: -6px 10px -46px; }
+.leaf {
+  position: absolute;
+  top: -14px;
+  color: color-mix(in srgb, var(--success) 70%, #C98A3A);
+  opacity: 0;
+  animation-name: fall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+.leaf:nth-child(even) { color: color-mix(in srgb, #D9822B 80%, var(--success)); }
+@keyframes fall {
+  0% { top: -14px; transform: translateX(0) rotate(0deg); opacity: 0; }
+  12% { opacity: .75; }
+  50% { transform: translateX(10px) rotate(140deg); }
+  85% { opacity: .6; }
+  100% { top: 100%; transform: translateX(-6px) rotate(280deg); opacity: 0; }
+}
+
+@media (max-width: 520px) {
+  .floating .text span { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .play, .chip, .sway { animation: none; }
+  .falling { display: none; }
+}

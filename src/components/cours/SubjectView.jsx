@@ -13,6 +13,7 @@
  * place of the shelf —
  *   - Documents  components/docs/DocLibrary, on that chapter
  *   - Flashcards pages/PageFlashcards, on that chapter's deck
+ *   - QCM        pages/PageFlashcards, on that chapter's multiple-choice set
  *   - Revisions  pages/PageRepetition, the subject's spaced reviews
  *   - Notes      the notebooks tab on that chapter (accounts that have
  *                notebooks), else the chapter's highlights (ChapterBook)
@@ -28,19 +29,23 @@
  * keep their own subscriptions and writes.
  *
  * Props: { user, main, subjectId, initial?: { section?, chapterIdx?, files? },
- *          can: { docs, flashcards, reviews }, onBack(), onManageSubjects(), onNavigate(tab) }
- *   initial.section: 'docs' | 'flashcards' | 'reviews' opens that tool first;
+ *          can: { docs, flashcards, mcq, reviews }, onBack(), onSelectSubject?(id),
+ *          onManageSubjects(), onNavigate(tab) }
+ *   initial.section: 'docs' | 'flashcards' | 'mcq' | 'reviews' opens that tool first;
  *   'chapter' opens the book of chapter `initial.chapterIdx` on the shelf.
  */
 
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { motion } from 'motion/react';
-import { ArrowLeft, CalendarDays, FolderOpen, Layers, Repeat, Pencil, SearchX } from 'lucide-react';
+import { motion, useReducedMotion } from 'motion/react';
+import {
+  ArrowLeft, CalendarDays, ChevronLeft, ChevronRight, FolderOpen, Layers, ListChecks, Repeat, Pencil, SearchX,
+} from 'lucide-react';
 import { useTranslation } from '../../i18n';
 import { useDocs } from '../../hooks/useDocs';
 import ChapterShelf from './ChapterShelf';
 import DocLibrary from '../docs/DocLibrary';
 import { annotationSummary } from '../../lib/docs';
+import { subscribeMcqSets } from '../../lib/mcq';
 import { canUseNotebooks } from '../../lib/notebookLinks';
 import { listNotebooks } from '../../lib/notebookStore';
 import { pendingReviews } from '../../lib/reviewDays';
@@ -58,12 +63,41 @@ const PageRepetition = lazy(() => import('../../pages/PageRepetition'));
 const TOOLS = {
   docs: { icon: FolderOpen, labelKey: 'cours.docsTitle', needs: 'docs' },
   flashcards: { icon: Layers, labelKey: 'cours.flashTitle', needs: 'flashcards' },
+  mcq: { icon: ListChecks, labelKey: 'mcq.modeMcq', needs: 'mcq' },
   reviews: { icon: Repeat, labelKey: 'cours.srTitle', needs: 'reviews' },
 };
 
-export default function SubjectView({ user, main, subjectId, initial = null, can, onBack, onManageSubjects, onNavigate }) {
+/**
+ * Sliding from one subject to the next. The shelves beside the current one
+ * stay mounted (hidden), so a swipe, an arrow or a pill only moves a track:
+ * nothing is built or loaded while it glides. See the stage below.
+ */
+const GLIDE_MS = 340;
+const GLIDE_EASE = 'cubic-bezier(.22, .8, .26, 1)';
+/** Share of the width, or speed (px/ms), that carries a swipe to the next subject. */
+const SWIPE_SHARE = 0.2;
+const SWIPE_SPEED = 0.45;
+/** The track's offset for a side (-1, 0, 1), the gap between two shelves included. */
+const offsetFor = side => `translateX(calc(${side} * (100% + 28px)))`;
+
+export default function SubjectView({
+  user, main, subjectId, initial = null, can, onBack, onSelectSubject, onManageSubjects, onNavigate,
+}) {
   const { t, formatDate } = useTranslation();
+  const reduce = useReducedMotion();
   const [now] = useState(() => Date.now());
+  const [bookOpen, setBookOpen] = useState(false);
+  const activePillRef = useRef(null);
+  // The glide: { dir, targetId } while the track moves to a neighbouring shelf;
+  // a pill far away first places its shelf beside this one ({ id, dir }).
+  const [glide, setGlide] = useState(null);
+  const [jump, setJump] = useState(null);
+  const stageRef = useRef(null);
+  const trackRef = useRef(null);
+  const gestureRef = useRef(null);
+  const suppressClickRef = useRef(false);
+  const wheelLockRef = useRef(0);
+  const committedRef = useRef(false);
 
   // The tool shown in place of the shelf: { id, chapterIdx } or null.
   const [ownTool, setTool] = useState(() => (TOOLS[initial?.section]
@@ -123,6 +157,13 @@ export default function SubjectView({ user, main, subjectId, initial = null, can
     return () => { alive = false; };
   }, [countsWanted, user]);
 
+  // Multiple-choice sets (users/{uid}/data/mcq) shown inside each chapter book.
+  const [mcqSets, setMcqSets] = useState({});
+  useEffect(() => {
+    if (!can.mcq || !user?.uid) return undefined;
+    return subscribeMcqSets(user.uid, setMcqSets);
+  }, [can.mcq, user?.uid]);
+
   // ── Between the shelf and the tools ──
   // { index, seq }: a chapter to open on the shelf (at first, the one asked for by `initial`).
   const [bookRequest, setBookRequest] = useState(() => (initial?.section === 'chapter' && initial.chapterIdx != null
@@ -140,7 +181,163 @@ export default function SubjectView({ user, main, subjectId, initial = null, can
   }
 
   const subjects = main?.subjects || [];
-  const subject = subjects.find(s => String(s.id) === String(subjectId));
+  const currentIdx = subjects.findIndex(s => String(s.id) === String(subjectId));
+  const subjectById = id => subjects.find(s => String(s.id) === String(id)) || null;
+  // While gliding, the header and the pills already show where the track goes.
+  const current = currentIdx >= 0 ? subjects[currentIdx] : null;
+  const subject = (glide && subjectById(glide.targetId)) || current;
+
+  // The shelves mounted beside the current one: the previous and the next
+  // subject (round the list), or the far subject a pill asked for. With two
+  // subjects there is one neighbour, placed on the side the track goes.
+  const count = subjects.length;
+  const neighbours = [];
+  if (currentIdx >= 0 && count > 1 && !tool) {
+    const prev = jump?.dir < 0 ? subjectById(jump.id) : subjects[(currentIdx - 1 + count) % count];
+    const next = jump?.dir > 0 ? subjectById(jump.id) : subjects[(currentIdx + 1) % count];
+    if (next) neighbours.push({ subject: next, side: 1 });
+    if (prev && String(prev.id) !== String(next?.id)) neighbours.push({ subject: prev, side: -1 });
+    else if (prev && glide) neighbours[0].side = glide.dir;
+  }
+  const neighbourOn = side => neighbours.find(n => n.side === side) || (count === 2 ? neighbours[0] : null);
+
+  useEffect(() => {
+    activePillRef.current?.scrollIntoView({ block: 'nearest', inline: 'center', behavior: reduce ? 'auto' : 'smooth' });
+  }, [subject?.id, reduce]);
+
+  /** The track has arrived: the neighbour becomes the current shelf, in the same frame. */
+  function commitGlide(target) {
+    if (committedRef.current) return;
+    committedRef.current = true;
+    setGlide(null);
+    setJump(null);
+    setBookRequest(null);
+    setDocFocus(null);
+    onSelectSubject?.(target);
+  }
+
+  /** Glides the track one shelf to `dir` (1: next, -1: previous), to `targetId`. */
+  function glideTo(targetId, dir) {
+    if (!onSelectSubject || glide || String(targetId) === String(subjectId)) return;
+    committedRef.current = false;
+    if (reduce) { commitGlide(targetId); return; }
+    setGlide({ dir, targetId });
+  }
+
+  // A glide ends on the track's transitionend; this timer is the safety net
+  // (a hidden tab, an interrupted transition).
+  useEffect(() => {
+    if (!glide) return undefined;
+    const timer = setTimeout(() => commitGlide(glide.targetId), GLIDE_MS + 160);
+    return () => clearTimeout(timer);
+  }, [glide]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // A far subject: its shelf is placed beside this one first, then the track glides.
+  useEffect(() => {
+    if (!jump) return undefined;
+    const frame = requestAnimationFrame(() => glideTo(jump.id, jump.dir));
+    return () => cancelAnimationFrame(frame);
+  }, [jump]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  function stepSubject(delta) {
+    const target = neighbourOn(delta > 0 ? 1 : -1);
+    if (target) glideTo(target.subject.id, delta > 0 ? 1 : -1);
+  }
+
+  function pickSubject(id, idx) {
+    if (glide || String(id) === String(subjectId)) return;
+    const dir = idx > currentIdx ? 1 : -1;
+    const beside = neighbourOn(dir);
+    if (beside && String(beside.subject.id) === String(id)) glideTo(id, dir);
+    else { committedRef.current = false; setJump({ id, dir }); }
+  }
+
+  // ── Swipe: the track follows the finger, then glides or springs back ──
+  const canSwipe = count > 1 && !bookOpen && !tool && !glide && !jump;
+
+  function showNeighbours(on, side = 0) {
+    const stage = stageRef.current;
+    if (!stage) return;
+    if (on) stage.dataset.moving = '';
+    else delete stage.dataset.moving;
+    // With two subjects, the only neighbour goes where the finger reveals it.
+    if (count === 2 && side) stage.querySelector('[data-side]')?.style.setProperty('--side', side);
+  }
+
+  function onSwipeStart(e) {
+    if (!canSwipe) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    // Event time stamps, not the clock: these handlers never run during a render.
+    gestureRef.current = { x: e.clientX, y: e.clientY, id: e.pointerId, t: e.timeStamp, axis: null, dx: 0 };
+  }
+
+  function onSwipeMove(e) {
+    const g = gestureRef.current;
+    if (!g || g.id !== e.pointerId) return;
+    const dx = e.clientX - g.x;
+    const dy = e.clientY - g.y;
+    if (!g.axis) {
+      if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { gestureRef.current = null; return; }
+      if (Math.abs(dx) < 8 || Math.abs(dx) < Math.abs(dy) * 1.2) return;
+      g.axis = 'x';
+      try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* the pointer is gone */ }
+      showNeighbours(true, dx < 0 ? 1 : -1);
+    }
+    g.dx = dx;
+    if (count === 2) showNeighbours(true, dx < 0 ? 1 : -1);
+    const track = trackRef.current;
+    if (track) track.style.transform = `translateX(${dx}px)`;
+  }
+
+  function onSwipeEnd(e) {
+    const g = gestureRef.current;
+    gestureRef.current = null;
+    if (!g || g.id !== e.pointerId || g.axis !== 'x') return;
+    const width = stageRef.current?.clientWidth || 1;
+    const speed = g.dx / Math.max(1, e.timeStamp - g.t);
+    const far = Math.abs(g.dx) > width * SWIPE_SHARE || (Math.abs(speed) > SWIPE_SPEED && Math.abs(g.dx) > 30);
+    suppressClickRef.current = true;
+    setTimeout(() => { suppressClickRef.current = false; }, 160);
+    const dir = g.dx < 0 ? 1 : -1;
+    const target = far ? neighbourOn(dir) : null;
+    if (target) { glideTo(target.subject.id, dir); return; }
+    // Not far enough: back to this shelf.
+    const track = trackRef.current;
+    if (!track) return;
+    track.style.transition = `transform 260ms ${GLIDE_EASE}`;
+    track.style.transform = offsetFor(0);
+    const done = () => {
+      track.style.transition = 'none';
+      showNeighbours(false);
+      if (count === 2) stageRef.current?.querySelector('[data-side]')?.style.setProperty('--side', 1);
+    };
+    track.addEventListener('transitionend', done, { once: true });
+    setTimeout(done, 320);
+  }
+
+  function onSwipeCancel() {
+    if (gestureRef.current?.axis === 'x' && trackRef.current) {
+      trackRef.current.style.transform = offsetFor(0);
+      showNeighbours(false);
+    }
+    gestureRef.current = null;
+  }
+
+  function onShelfClickCapture(e) {
+    if (!suppressClickRef.current) return;
+    e.preventDefault();
+    e.stopPropagation();
+    suppressClickRef.current = false;
+  }
+
+  function onShelfWheel(e) {
+    if (!canSwipe) return;
+    if (Math.abs(e.deltaX) > 42 && Math.abs(e.deltaX) > Math.abs(e.deltaY) * 1.6) {
+      if (e.timeStamp - wheelLockRef.current < 600) return;
+      wheelLockRef.current = e.timeStamp;
+      stepSubject(e.deltaX > 0 ? 1 : -1);
+    }
+  }
 
   if (!subject) {
     return (
@@ -239,9 +436,9 @@ export default function SubjectView({ user, main, subjectId, initial = null, can
               <DocLibrary user={user} subjects={subjects} pseudo={pseudo} profile={main?.profile || null} lib={lib}
                 focus={docFocus} onFocusChange={setDocFocus} scopeSubjectId={subject.id} />
             )}
-            {tool.id === 'flashcards' && (
-              <PageFlashcards key={`${subject.id}:${tool.chapterIdx ?? ''}`} user={user} subjectId={subject.id}
-                initialChapter={tool.chapterIdx} onNavigate={onNavigate} />
+            {(tool.id === 'flashcards' || tool.id === 'mcq') && (
+              <PageFlashcards key={`${subject.id}:${tool.chapterIdx ?? ''}:${tool.id}`} user={user} subjectId={subject.id}
+                initialChapter={tool.chapterIdx} initialMode={tool.id === 'mcq' ? 'mcq' : 'cards'} onNavigate={onNavigate} />
             )}
             {tool.id === 'reviews' && (
               <PageRepetition user={user} subjectId={subject.id} onNavigate={onNavigate} />
@@ -249,13 +446,76 @@ export default function SubjectView({ user, main, subjectId, initial = null, can
           </Suspense>
         </section>
       ) : (
-        <ChapterShelf key={bookRequest?.seq || 0} user={user} subject={subject} main={main} lib={lib} can={can}
-          notebooks={withNotebooks ? notebooks : null} highlightCounts={highlightCounts}
-          initialOpen={bookRequest?.index ?? null}
-          onOpenDeck={i => openTool('flashcards', i)}
-          onOpenDocs={i => openTool('docs', i)}
-          onOpenReviews={i => openTool('reviews', i)}
-          onNavigate={onNavigate} />
+        <>
+          {subjects.length > 0 && (
+            <nav className={styles.subjectNav} aria-label={t('cours.subjectNavLabel')}>
+              {subjects.length > 1 && (
+                <button type="button" className={styles.navArrow}
+                  onClick={() => stepSubject(-1)}
+                  aria-label={t('cours.prevSubject')} title={t('cours.prevSubject')}>
+                  <ChevronLeft size={16} strokeWidth={2.5} aria-hidden="true" />
+                </button>
+              )}
+              <div className={styles.navPills}>
+                {subjects.map((s, idx) => {
+                  const active = String(s.id) === String(subject.id);
+                  return (
+                    <button key={s.id} type="button"
+                      ref={active ? activePillRef : undefined}
+                      className={styles.navPill}
+                      data-active={active ? '' : undefined}
+                      style={{ '--sc': s.color || 'var(--accent)' }}
+                      aria-current={active ? 'page' : undefined}
+                      onClick={() => pickSubject(s.id, idx)}>
+                      <span className={styles.navDot} aria-hidden="true" />
+                      <span>{s.name}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              {subjects.length > 1 && (
+                <button type="button" className={styles.navArrow}
+                  onClick={() => stepSubject(1)}
+                  aria-label={t('cours.nextSubject')} title={t('cours.nextSubject')}>
+                  <ChevronRight size={16} strokeWidth={2.5} aria-hidden="true" />
+                </button>
+              )}
+            </nav>
+          )}
+
+          <div ref={stageRef} className={styles.shelfStage}
+            data-moving={glide || jump ? '' : undefined}
+            onPointerDown={onSwipeStart}
+            onPointerMove={onSwipeMove}
+            onPointerUp={onSwipeEnd}
+            onPointerCancel={onSwipeCancel}
+            onClickCapture={onShelfClickCapture}
+            onWheel={onShelfWheel}>
+            <div ref={trackRef} className={styles.track}
+              style={{
+                transform: offsetFor(glide ? -glide.dir : 0),
+                transition: glide ? `transform ${GLIDE_MS}ms ${GLIDE_EASE}` : 'none',
+              }}
+              onTransitionEnd={e => { if (glide && e.target === e.currentTarget) commitGlide(glide.targetId); }}>
+              {[...(current ? [{ subject: current, side: 0 }] : []), ...neighbours].map(({ subject: s, side }) => (
+                <div key={s.id} className={styles.pane} data-side={side || undefined}
+                  style={side ? { '--side': side } : undefined}
+                  aria-hidden={side ? true : undefined} inert={side ? true : undefined}>
+                  <ChapterShelf key={side ? `${s.id}:0` : `${s.id}:${bookRequest?.seq || 0}`}
+                    user={user} subject={s} main={main} lib={lib} can={can}
+                    notebooks={withNotebooks ? notebooks : null} highlightCounts={highlightCounts} mcqSets={mcqSets}
+                    initialOpen={side ? null : bookRequest?.index ?? null}
+                    onOpenDeck={i => openTool('flashcards', i)}
+                    onOpenMcq={i => openTool('mcq', i)}
+                    onOpenDocs={i => openTool('docs', i)}
+                    onOpenReviews={i => openTool('reviews', i)}
+                    onBookOpenChange={side ? undefined : setBookOpen}
+                    onNavigate={onNavigate} />
+                </div>
+              ))}
+            </div>
+          </div>
+        </>
       )}
     </div>
   );

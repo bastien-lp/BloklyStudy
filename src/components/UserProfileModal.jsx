@@ -16,6 +16,8 @@ import { askToBlock, askToReport } from '../lib/safetyRequests';
 import { canVisitHouse, houseVisibility } from '../lib/houseVisit';
 import HouseVisit from './HouseVisit';
 import { Button } from './ui';
+import UserAvatar from './UserAvatar';
+import BambooGift from './grove/BambooGift';
 
 export default function UserProfileModal({ targetUid, targetPseudo, user, online=false, onClose, onOpenConv }) {
   const { t, lang, formatNumber } = useTranslation();
@@ -114,18 +116,9 @@ export default function UserProfileModal({ targetUid, targetPseudo, user, online
 
           {/* Avatar + identité */}
           <div style={{ display:'flex', alignItems:'center', gap:14 }}>
-            {photo ? (
-              <img src={photo} alt={pseudo}
-                style={{ width:64,height:64,borderRadius:'50%',objectFit:'cover',flexShrink:0,
-                  border:`2px solid ${color}`,boxShadow:`0 0 16px ${color}45` }} />
-            ) : (
-              <div style={{ width:64,height:64,borderRadius:'50%',flexShrink:0,
-                background:`linear-gradient(135deg, ${color}, #9B59B6)`,
-                display:'flex',alignItems:'center',justifyContent:'center',
-                fontSize:'1.6rem',fontWeight:800,color:'#fff',boxShadow:`0 0 16px ${color}45` }}>
-                {(pseudo||'?')[0].toUpperCase()}
-              </div>
-            )}
+            {/* The same face as everywhere (lib/avatars), the photo read here shown first. */}
+            <UserAvatar uid={targetUid} pseudo={pseudo} size={64} hint={photo || null} ring={color}
+              style={{ boxShadow: `0 0 0 2px ${color}, 0 0 16px ${color}45` }} />
             <div style={{ flex:1,minWidth:0 }}>
               <div style={{ fontSize:'1.15rem',fontWeight:800,color:'var(--text-primary)',marginBottom:3,
                 lineHeight:1.2 }}>{pseudo}</div>
@@ -213,6 +206,9 @@ export default function UserProfileModal({ targetUid, targetPseudo, user, online
               )}
             </div>
           )}
+
+          {/* Their bamboo: one of my drops, whoever they are (lib/bamboo) */}
+          {!isSelf && !blocked && <BambooGift user={user} targetUid={targetUid} name={pseudo} />}
 
           {/* The house, when its owner leaves it open */}
           {houseOpen && (

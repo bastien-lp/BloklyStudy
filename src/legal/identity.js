@@ -10,8 +10,8 @@
  * europe-west1" or "United States, nam5").
  */
 export const IDENTITY = {
-  name: '[NOM PRÉNOM]',
-  email: '[EMAIL]',
+  name: 'Leprince Bastien',
+  email: 'bloklystudy@gmail.com',
   address: '[ADRESSE]',
   company: '[NUMÉRO BCE]',
   firestoreRegion: '[RÉGION FIRESTORE]',

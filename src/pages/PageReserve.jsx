@@ -82,6 +82,7 @@ import DailyQuests from '../components/DailyQuests';
 import { useAppConfig } from '../lib/appConfig';
 import { isEnabled } from '../lib/features';
 import { PAGE_MAX_W } from '../components/ui/scale';
+import { syncMyBamboo, useMyBamboo } from '../lib/bamboo';
 // the scene's chrome and this page's header share one stylesheet
 import '../components/home/home.css';
 
@@ -161,6 +162,8 @@ export default function PageReserve({ user, prefs, onNavigate }) {
   const migratedRef = useRef(false);
   const replayedRef = useRef(false);
   const reserveRef = () => doc(db, 'users', user.uid, 'data', 'reserve');
+  // My one bamboo's drops this week (lib/bamboo), on its pill in the house.
+  const bambooCare = useMyBamboo(user && !user.isGuest ? user.uid : null) || null;
 
   useEffect(() => {
     if (!user) return;
@@ -322,6 +325,8 @@ export default function PageReserve({ user, prefs, onNavigate }) {
     setReserve(r => ({ ...r, coins: newCoins, bamboo: next }));
     try {
       await setDoc(reserveRef(), { coins: newCoins, bamboo: next }, { merge: true });
+      // The same bamboo stands in every grove (lib/bamboo): cut there too.
+      if (!user.isGuest) syncMyBamboo(user.uid, { pool: next.pool });
     } catch (e) { reportSaveError(e); }
   }
 
@@ -555,7 +560,8 @@ export default function PageReserve({ user, prefs, onNavigate }) {
                 onSaveHouse={saveHouse} onCut={cutGarden}
                 onGoShop={() => setTab('shop')} onDismissNote={dismissNote} onDismissRefund={dismissRefund}
                 onDismissLookRefund={() => setLookRefund(0)}
-                gift={welcomeOpen || !user ? null : <HouseGift user={user} gifts={reserve.gifts} />} />
+                gift={welcomeOpen || !user ? null : <HouseGift user={user} gifts={reserve.gifts} />}
+                bambooCare={bambooCare} />
               {questsLoaded && (
                 <DailyQuests state={questState(main, reserve, questCtx, questDay)} busy={questBusy}
                   onClaim={(id, button) => playQuest(d => claimQuest(main, d, questCtx, id, questDay), button)}

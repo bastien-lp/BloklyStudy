@@ -19,10 +19,13 @@
  *   cutting   true while a cut is being animated (the button rests)
  *   onCut()   cut the bamboo
  *   onGoShop() open the shop, where the auto-harvest is sold
+ *   care      the bamboo's drops this week (lib/bamboo bambooState), or null:
+ *             the drops it received (anyone can help it), its bloom, mine to give
  */
 
 import { motion } from 'motion/react';
-import { Scissors, Check, Store } from 'lucide-react';
+import { Scissors, Check, Store, Droplet, Flower2 } from 'lucide-react';
+import { BLOOM_DROPS } from '../lib/groveGame';
 import { useTranslation } from '../i18n';
 import {
   COINS_PER_MINUTE, SEGMENTS, STANDARD_RULES,
@@ -34,7 +37,7 @@ import { CoinIcon } from './GardenScene';
 
 export default function GardenTab({
   garden, rules = STANDARD_RULES, subjects = [], harvester = false, cutting = false,
-  onCut, onGoShop,
+  onCut, onGoShop, care = null,
 }) {
   const { t, formatNumber } = useTranslation();
 
@@ -88,6 +91,25 @@ export default function GardenTab({
           )}
         </button>
       </div>
+
+      {/* ── Its drops: the same bamboo stands in every grove, and anyone can help it ── */}
+      {care && (
+        <div className="hv-row hv-row-wrap" style={{ gap: 10 }}>
+          <span aria-hidden="true" style={{ width: 30, height: 30, borderRadius: '50%', flexShrink: 0, display: 'grid', placeItems: 'center',
+            background: care.bloomed ? 'rgba(224, 113, 155, .18)' : 'rgba(62, 156, 199, .18)', color: care.bloomed ? '#B0476F' : '#2B7FA6' }}>
+            {care.bloomed ? <Flower2 size={16} strokeWidth={2.2} /> : <Droplet size={15} fill="currentColor" />}
+          </span>
+          <div className="hv-grow" style={{ minWidth: 160 }}>
+            <div className="hv-strong" style={{ fontSize: '.78rem' }}>
+              {care.bloomed ? t('bamboo.bloomed') : t('bamboo.received', { count: care.received, need: BLOOM_DROPS })}
+            </div>
+            <div className="hv-text" style={{ fontSize: '.68rem' }}>
+              {care.drops > 0 ? t('bamboo.drops', { count: care.drops }) : t('bamboo.noDrops', { mins: care.nextDropIn })}
+              {' · '}{t('bamboo.helpedBy')}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ── The auto-harvest: bought once (in the shop), then the red panda cuts a full bamboo ── */}
       <div className="hv-row hv-row-wrap" style={{ gap: 10 }}>

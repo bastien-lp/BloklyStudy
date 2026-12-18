@@ -12,7 +12,9 @@
  *
  * The rules are in lib/groveGame, storage and payments in lib/groupGrove: each
  * member writes their own Realtime node and their own reserve document, never
- * someone else's. If the node cannot be read (rules not published yet,
+ * someone else's. Each bamboo is its owner's PERSONAL one (lib/bamboo): the
+ * same height, drops, bloom and leaf game in every grove, and the drops can
+ * go to anyone (the profile card offers them too). If the node cannot be read (rules not published yet,
  * offline) the panel says so and nothing else in the group is affected.
  *
  * Props: { user, group ({ id, name, memberIds, members }), onClose, onStartSession? }
@@ -34,9 +36,10 @@ import GroveScene from './grove/GroveScene';
 import LeafCatch from './grove/LeafCatch';
 import SharedJar from './grove/SharedJar';
 import {
-  bonusKey, claimGoalPrize, claimGroveBonus, claimJar, claimKey, groveState, jarKey, jarState, keepWonWeek,
-  saveLeafRound, subscribeGrove, waterBamboo, GOAL_PER_MEMBER, JAR_SHARE, MIN_SHARE,
+  bambooKey, bonusKey, claimBambooBonus, claimGoalPrize, claimGroveBonus, claimJar, claimKey, groveState, jarKey,
+  jarState, keepWonWeek, subscribeGrove, GOAL_PER_MEMBER, JAR_SHARE, MIN_SHARE,
 } from '../lib/groupGrove';
+import { giveDrop, saveLeafRound, useBamboos } from '../lib/bamboo';
 import {
   BLOOM_COINS, BLOOM_DROPS, CHESTS, LEAF_GOALS, LEAF_SECONDS, MISSION_COINS, groveGame, leafDrops,
 } from '../lib/groveGame';
@@ -84,9 +87,10 @@ export default function GroupGrove({ user, group, onClose, onStartSession }) {
     return [...ids].sort().map(uid => ({ uid, pseudo: group.members?.[uid]?.pseudo || '' }));
   }, [group]);
 
+  // Each member's own bamboo (lib/bamboo): the same one in every grove.
+  const personal = useBamboos(members.map(m => m.uid));
   const state = groveState(entries || {}, members.map(m => m.uid), user.uid);
-  const game = groveGame(entries, members, user.uid, state, dayKey(), group.id);
-  const myPseudo = group.members?.[user.uid]?.pseudo || user.displayName || '';
+  const game = groveGame(entries, members, user.uid, state, dayKey(), group.id, personal);
   const jar = jarState(entries, members.map(m => m.uid), user.uid);
   const nameOf = row => (row.uid === user.uid ? t('grove.me') : row.pseudo || t('grove.someone'));
   const dur = mins => formatDuration(mins / 60, lang);
@@ -100,6 +104,7 @@ export default function GroupGrove({ user, group, onClose, onStartSession }) {
 
   const keyOf = prize => (prize === GOAL ? claimKey(group.id, week)
     : prize === JAR ? jarKey(group.id, jar.last.week)
+    : prize === BLOOM ? bambooKey(BLOOM, week)
     : bonusKey(group.id, prize, week));
   const taken = prize => !!claims[keyOf(prize)];
   const jarReady = jar.last.earned && !taken(JAR);
@@ -115,6 +120,7 @@ export default function GroupGrove({ user, group, onClose, onStartSession }) {
     try {
       const got = prize === GOAL ? await claimGoalPrize(user.uid, group.id, coins)
         : prize === JAR ? await claimJar(user.uid, group.id, coins)
+        : prize === BLOOM ? await claimBambooBonus(user.uid, BLOOM, coins)
         : await claimGroveBonus(user.uid, group.id, prize, coins);
       setClaims(c => ({ ...c, [keyOf(prize)]: true }));
       if (got > 0) {
@@ -129,7 +135,7 @@ export default function GroupGrove({ user, group, onClose, onStartSession }) {
     if (game.drops < 1 || busy) return;
     setBusy('water');
     setSplash(s => ({ uid, id: (s?.id || 0) + 1 }));
-    try { await waterBamboo(group.id, user.uid, uid, game.drops, myPseudo); }
+    try { await giveDrop(user.uid, uid); }
     catch (e) { reportSaveError(e, 'Grove — water'); }
     setBusy('');
   }
@@ -142,7 +148,7 @@ export default function GroupGrove({ user, group, onClose, onStartSession }) {
   }
 
   function endRound(score) {
-    saveLeafRound(group.id, user.uid, score, leafDrops, myPseudo).catch(e => reportSaveError(e, 'Grove — leaf game'));
+    saveLeafRound(user.uid, score, leafDrops).catch(e => reportSaveError(e, 'Grove — leaf game'));
   }
 
   const target = game.rows.find(r => r.uid === selected);

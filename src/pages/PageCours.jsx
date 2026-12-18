@@ -96,6 +96,7 @@ export default function PageCours({ user, onTuto, onNavigate, onManageSubjects }
   const can = {
     docs: isDocsAvailable() && isOpen('syntheses') && isOpen('documents'),
     flashcards: isOpen('flashcards'),
+    mcq: isOpen('flashcards') && isOpen('mcq'),
     reviews: isOpen('repetition'),
   };
   const sections = SECTIONS.filter(s => !s.hidden && (!s.feature || isOpen(s.feature)));
@@ -118,6 +119,10 @@ export default function PageCours({ user, onTuto, onNavigate, onManageSubjects }
     setView(v => ({ subjectId: String(subjectId), initial: { section: subjectSection, ...extra }, seq: (v?.seq || 0) + 1 }));
     setSection('subjects');
     window.scrollTo({ top: 0 });
+  }
+  /** Switch to another subject directly from the shelf view without remounting SubjectView. */
+  function switchSubject(nextSubjectId) {
+    setView(v => (v?.subjectId != null ? { ...v, subjectId: String(nextSubjectId), initial: null } : v));
   }
   function openAll(which) {
     setView({ all: which });
@@ -143,8 +148,8 @@ export default function PageCours({ user, onTuto, onNavigate, onManageSubjects }
     if (!main) return <p className={styles.loading}>{t('common.loading')}</p>;
     if (view?.subjectId != null) {
       return (
-        <SubjectView key={`${view.subjectId}:${view.seq}`} user={user} main={main} subjectId={view.subjectId}
-          initial={view.initial} can={can} onBack={backToOverview}
+        <SubjectView key={view.seq} user={user} main={main} subjectId={view.subjectId}
+          initial={view.initial} can={can} onBack={backToOverview} onSelectSubject={switchSubject}
           onManageSubjects={onManageSubjects} onNavigate={onNavigate} />
       );
     }

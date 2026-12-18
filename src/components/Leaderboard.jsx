@@ -1,207 +1,290 @@
 /**
- * Leaderboard — XP rankings (all time / this week / today), with a podium,
- * the list, and the player's own row pinned when outside the top 20.
+ * Leaderboard — XP rankings (all time / this week / today): a podium, the
+ * list of the top 20, and the player's own row, pinned under the list when
+ * they are further down.
  * --------------------------------------------------------------------------
- * Moved from the former Stats page; it now lives in the Social tab
- * (PageGroups). Reads the `leaderboard` collection (top rows per tab,
- * server-side) and `leaderboard/{uid}` for the pinned row. Nothing is written.
+ * Lives in the Social tab (PageGroups). Reads the `leaderboard` collection;
+ * nothing is written here (lib/leaderboard keeps it in step).
  *
- * The day and the week pay coins to their first three (lib/podium): the steps
- * carry the prizes, an "i" beside the tabs says what it takes. They are
- * collected the day after, through PodiumReward.
+ * WHAT EACH TAB RANKS (one source per tab, the same one the prizes use):
+ *   - all time  → `xp`
+ *   - the week  → `board.wYYYYWww`, this ISO week's focus XP
+ *   - the day   → `board.dYYYYMMDD`, today's focus XP
+ * The day and week totals are read from `board` under the key of the current
+ * day or week, never from `xpToday` / `xpThisWeek`: those keep yesterday's
+ * figure until the player's next session, so ordering by them put stale
+ * players on top and left the real ones out of the 60 rows read.
  *
- * Default export <RankingPanel> loads the player's own pseudo and photo from
- * `users/{uid}/data/main`, then draws <Leaderboard>.
+ * THE PLAYER'S OWN RANK is exact on every tab, wherever they are: one
+ * server-side count ("how many have more") minus the hidden accounts above.
+ * Accounts hidden from the ranking (profile setting) are skipped everywhere,
+ * so the numbers shown match the order the prizes are paid in (lib/podium).
  *
- * Props: { user, onOpenConv }
+ * Faces are drawn with UserAvatar (lib/avatars), the same as everywhere else.
+ * Every row but mine can help that player's bamboo with one of my drops
+ * (grove/HelpBambooButton, lib/bamboo); the podium does it from the profile.
+ * The day and the week pay coins to their first three (lib/podium); the
+ * steps show them, locked while the player is under the minimum of focus.
+ *
+ * Default export <RankingPanel>. Props: { user, onOpenConv }
  */
 
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { doc, getDoc, collection, getDocs, getCountFromServer, query, orderBy, limit, where } from '../firebase/firestore';
 import { db } from '../firebase/config';
 import UserProfileModal from './UserProfileModal';
+import UserAvatar from './UserAvatar';
+import HelpBambooButton from './grove/HelpBambooButton';
 import { useTranslation } from '../i18n';
-import { Zap, Crown } from 'lucide-react';
-import { dayKey, weekKey } from '../lib/dayKeys';
+import { Zap, Crown, Hourglass, Lock, Sprout } from 'lucide-react';
+import { boardKeys } from '../lib/leaderboard';
 import { reportSaveError } from '../lib/notify';
-import { resolveOwnPhoto } from '../lib/profilePhoto';
 import { MIN_XP, PRIZES } from '../lib/podium';
 import { formatDuration } from '../lib/duration';
 import { CoinIcon } from './GardenScene';
 import InfoTip from './InfoTip';
+import styles from './Leaderboard.module.css';
 
-// Podium metals. Small tinted accents rather than full backgrounds, so they
-// stay readable whatever theme the player picked.
-const PODIUM = [
-  { metal: '#E3B341', height: 118 },  // 1st
-  { metal: '#AEB7C2', height: 92 },   // 2nd
-  { metal: '#C98A5B', height: 74 },   // 3rd
-];
+/** Rows shown in the list. */
+const SHOWN = 20;
+/** Rows read: a few more than shown, so hidden accounts never shorten the list. */
+const READ = 32;
+/** XP of one minute of focus (lib/focusBank). */
+const XP_PER_MIN = 10;
 
-/** Deterministic avatar colour — same formula as before, so nobody's colour moves. */
-const avatarHue = uid => (uid?.charCodeAt(0) * 47 || 0) % 360;
+// Podium metals: small tinted accents, readable whatever theme is picked.
+const METALS = ['#E3B341', '#AEB7C2', '#C98A5B'];
+const STEP_HEIGHT = [104, 80, 64];
 
 /**
- * A player's round avatar, with an accent ring when it's the current user.
- * `photoURL` comes from the `leaderboard/{uid}` document, which carries a
- * photo when it is a plain link (a Google account picture). An uploaded photo
- * is deliberately not published there (see lib/leaderboard.js), so those
- * players keep their initials here and their photo everywhere else.
+ * What a tab ranks: the Firestore field path, and how to read it on a row.
+ * Computed when a tab loads, so a page left open past midnight reads the new day.
  */
-function PlayerAvatar({ uid, pseudo, size, isMe, ring, photoURL }) {
-  const hue = avatarHue(uid);
-  const shadow = isMe
-    ? '0 0 0 2px var(--accent), 0 0 12px var(--accent-glow)'
-    : ring ? `0 0 0 2px ${ring}` : 'none';
-  if (photoURL) {
-    return (
-      <img src={photoURL} alt="" style={{ width: size, height: size, borderRadius: '50%', flexShrink: 0,
-        objectFit: 'cover', display: 'block', boxShadow: shadow }} />
-    );
+function rankField(tab) {
+  if (tab === 'alltime') return { path: 'xp', read: r => Number(r?.xp) || 0 };
+  const keys = boardKeys();
+  const key = tab === 'today' ? keys.today : keys.thisWeek;
+  return { path: `board.${key}`, read: r => Number(r?.board?.[key]) || 0 };
+}
+
+/** The accounts hidden from the ranking, read once per session (a short list). */
+let hiddenJob = null;
+function hiddenAccounts() {
+  if (!hiddenJob) {
+    hiddenJob = getDocs(query(collection(db, 'leaderboard'), where('hidden', '==', true), limit(300)))
+      .then(snap => snap.docs.map(d => ({ uid: d.id, ...d.data() })))
+      .catch(() => { hiddenJob = null; return []; });
   }
-  return (
-    <div style={{ width: size, height: size, borderRadius: '50%', flexShrink: 0,
-      display: 'flex', alignItems: 'center', justifyContent: 'center',
-      fontSize: size * 0.42, fontWeight: 700, color: '#fff',
-      background: `linear-gradient(150deg, hsl(${hue},62%,58%), hsl(${hue},58%,42%))`,
-      boxShadow: shadow }}>
-      {(pseudo || '?')[0].toUpperCase()}
-    </div>
-  );
+  return hiddenJob;
 }
 
-/** The small "You" pill next to the current user's name. */
-function YouPill({ label }) {
-  return (
-    <span style={{ flexShrink: 0, padding: '1px 7px', borderRadius: 99, fontSize: '.58rem', fontWeight: 800,
-      letterSpacing: '.02em', background: 'var(--accent)', color: 'var(--bg-base)' }}>
-      {label}
-    </span>
-  );
+/** The top rows of a tab, hidden accounts and empty totals left out. */
+async function loadBoard(field) {
+  const snap = await getDocs(query(collection(db, 'leaderboard'), orderBy(field.path, 'desc'), limit(READ)));
+  const rows = [];
+  snap.forEach(d => {
+    const r = d.data();
+    const value = field.read(r);
+    if (!r.hidden && value > 0) rows.push({ uid: d.id, pseudo: r.pseudo || '', photoURL: r.photoURL || null, value });
+  });
+  return rows.slice(0, SHOWN);
 }
 
-/**
- * The current user's row: the one line of the ranking that must be found at a
- * glance. Used in place inside the list, and pinned below it when the user is
- * outside the top 20.
- */
-function MyRankRow({ rank, uid, pseudo, photoURL, xp, format, youLabel, caption }) {
-  return (
-    <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: .3, ease: 'easeOut' }}
-      style={{ position: 'relative', display: 'flex', alignItems: 'center', gap: 10, margin: '6px 0',
-        padding: '11px 14px 11px 12px', borderRadius: 14,
-        background: 'linear-gradient(90deg, var(--accent-subtle), var(--bg-card-hover) 90%)',
-        boxShadow: 'inset 0 0 0 1.5px var(--accent), 0 10px 24px -14px var(--accent-glow)' }}>
-      <span style={{ minWidth: 30, height: 30, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center',
-        fontSize: '.74rem', fontWeight: 800, fontVariantNumeric: 'tabular-nums', padding: '0 4px', boxSizing: 'border-box',
-        background: 'var(--accent)', color: 'var(--bg-base)' }}>{rank}</span>
-      <PlayerAvatar uid={uid} pseudo={pseudo} size={36} isMe photoURL={photoURL} />
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
-          <span style={{ fontSize: '.86rem', fontWeight: 800, color: 'var(--text-primary)',
-            overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{pseudo}</span>
-          <YouPill label={youLabel} />
-        </div>
-        {caption && <div style={{ fontSize: '.64rem', color: 'var(--text-muted)' }}>{caption}</div>}
-      </div>
-      <XpValue value={xp} size=".82rem" format={format} />
-    </motion.div>
-  );
+/** My own total and exact rank on a tab (rank null when unranked or unknown). */
+async function loadMine(uid, field) {
+  const snap = await getDoc(doc(db, 'leaderboard', uid));
+  const d = snap.exists() ? snap.data() : {};
+  const value = field.read(d);
+  const base = { value, hidden: !!d.hidden, pseudo: d.pseudo || '', rank: null };
+  if (d.hidden || value <= 0) return base;
+  try {
+    const [above, hidden] = await Promise.all([
+      getCountFromServer(query(collection(db, 'leaderboard'), where(field.path, '>', value))).then(c => c.data().count),
+      hiddenAccounts(),
+    ]);
+    const hiddenAbove = hidden.filter(h => h.uid !== uid && field.read(h) > value).length;
+    return { ...base, rank: Math.max(1, above - hiddenAbove + 1) };
+  } catch {
+    return base;
+  }
 }
 
-/** The lightning bolt that stands in for XP everywhere in the ranking. */
-function XpValue({ value, size = '.75rem', format }) {
+/** Milliseconds until the day or the ISO week (Monday 00:00, local) turns over. */
+function msUntilReset(tab, now = new Date()) {
+  const end = new Date(now);
+  end.setHours(24, 0, 0, 0);
+  if (tab === 'week') end.setDate(end.getDate() + ((8 - end.getDay()) % 7));
+  return end - now;
+}
+
+/** The lightning bolt that stands for XP everywhere in the ranking. */
+function XpValue({ value, format, big = false }) {
   return (
-    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3,
-      fontSize: size, fontWeight: 700, color: 'var(--xp-color)' }}>
-      <Zap size={12} strokeWidth={2.6} fill="currentColor" style={{ flexShrink: 0 }} />
+    <span className={styles.xp} data-big={big || undefined}>
+      <Zap size={big ? 13 : 12} strokeWidth={2.6} fill="currentColor" aria-hidden="true" />
       {format(value || 0)}
     </span>
   );
 }
 
+/** One seat of the podium (or an empty one, keeping the podium's shape). */
+function Seat({ row, place, isMe, prize, locked, lockedLabel, format, youLabel, anon, freeLabel, onOpen }) {
+  const metal = METALS[place];
+  const first = place === 0;
+  return (
+    <motion.button type="button" className={styles.seat} style={{ '--metal': metal }}
+      data-place={place + 1} data-me={isMe || undefined} data-empty={row ? undefined : ''}
+      disabled={!row || isMe} onClick={() => row && onOpen(row)}
+      initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }}
+      transition={{ delay: [.1, 0, .18][place], duration: .42, ease: [.22, 1, .36, 1] }}>
+      <span className={styles.crown} aria-hidden="true">
+        {first && row && <Crown size={18} strokeWidth={2.2} fill="currentColor" />}
+      </span>
+      <span className={styles.faceWrap}>
+        {row
+          ? <UserAvatar uid={row.uid} pseudo={row.pseudo || anon} size={first ? 58 : 46} hint={row.photoURL}
+              ring={isMe ? 'var(--accent)' : metal} />
+          : <span className={styles.emptyFace} style={{ width: first ? 58 : 46, height: first ? 58 : 46 }} />}
+      </span>
+      <span className={styles.seatName}>{row ? row.pseudo || anon : freeLabel}</span>
+      {row ? (
+        <span className={styles.seatMeta}>
+          {isMe && <span className={styles.you}>{youLabel}</span>}
+          <XpValue value={row.value} format={format} />
+        </span>
+      ) : <span className={styles.seatMeta} aria-hidden="true">&nbsp;</span>}
+      <motion.span className={styles.step} initial={{ height: 0 }} animate={{ height: STEP_HEIGHT[place] }}
+        transition={{ delay: .08 + place * .06, duration: .55, ease: [.22, 1, .36, 1] }}>
+        <span className={styles.stepRank}>{place + 1}</span>
+        {prize != null && (
+          <span className={styles.prize} data-locked={locked || undefined} title={locked ? lockedLabel : undefined}>
+            {locked && <Lock size={10} strokeWidth={2.6} aria-hidden="true" />}
+            +{format(prize)} <CoinIcon size={12} />
+          </span>
+        )}
+      </motion.span>
+    </motion.button>
+  );
+}
+
+/** A row of the list; the player's own is highlighted and not clickable. */
+function Row({ rank, row, isMe, best, caption, format, youLabel, anon, onOpen, index = 0, user = null }) {
+  const share = best > 0 ? Math.max(.04, Math.min(1, row.value / best)) : 0;
+  return (
+    <motion.li className={styles.rowWrap} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }}
+      transition={{ delay: Math.min(index, 10) * .025, duration: .3, ease: 'easeOut' }}>
+      <button type="button" className={styles.row} data-me={isMe || undefined} disabled={isMe}
+        onClick={() => onOpen(row)}>
+        <span className={styles.rank}>{rank}</span>
+        <UserAvatar uid={row.uid} pseudo={row.pseudo || anon} size={34} hint={row.photoURL} />
+        <span className={styles.who}>
+          <span className={styles.rowName}>
+            <span className={styles.ellipsis}>{row.pseudo || anon}</span>
+            {isMe && <span className={styles.you}>{youLabel}</span>}
+          </span>
+          {caption
+            ? <span className={styles.caption}>{caption}</span>
+            : <span className={styles.bar} aria-hidden="true"><span style={{ width: `${share * 100}%` }} /></span>}
+        </span>
+        <XpValue value={row.value} format={format} />
+      </button>
+      {/* "Aider son bambou": one of my drops for theirs (lib/bamboo); my own row keeps the room */}
+      <span className={styles.help}>
+        {!isMe && user && <HelpBambooButton user={user} targetUid={row.uid} name={row.pseudo || anon} variant="icon" />}
+      </span>
+    </motion.li>
+  );
+}
+
+/** Loading placeholder: the shape of the podium and a few rows. */
+function Skeleton() {
+  return (
+    <div aria-hidden="true">
+      <div className={styles.podium}>
+        {[1, 0, 2].map(p => (
+          <div key={p} className={styles.seat} data-skel="">
+            <span className={`${styles.skel} ${styles.skelFace}`} style={{ width: p ? 46 : 58, height: p ? 46 : 58 }} />
+            <span className={styles.skel} style={{ width: '70%', height: 10 }} />
+            <span className={`${styles.skel} ${styles.step}`} style={{ height: STEP_HEIGHT[p] }} />
+          </div>
+        ))}
+      </div>
+      <div className={styles.list} style={{ marginTop: 14 }}>
+        {[0, 1, 2, 3].map(i => <div key={i} className={styles.skel} style={{ height: 44, borderRadius: 14, opacity: 1 - i * .18 }} />)}
+      </div>
+    </div>
+  );
+}
+
 // ── Leaderboard ──────────────────────────────────────────────────────────────
-export function Leaderboard({ user, myPhoto, myPseudo, onOpenConv }) {
+export function Leaderboard({ user, onOpenConv }) {
   const { t, lang, formatNumber } = useTranslation();
-  const [tab, setTab]         = useState('alltime');
-  const [allRows, setAllRows] = useState(null); // null = not loaded yet
-  const [viewUid, setViewUid] = useState(null); // { uid, pseudo }
-  const [mine, setMine]       = useState(null); // my own leaderboard doc + all-time rank, for the pinned row
+  const [tab, setTab] = useState('alltime');
+  const [boards, setBoards] = useState({}); // tab → rows (kept, so going back to a tab is instant)
+  const [mine, setMine] = useState({});     // tab → { value, rank, hidden, pseudo }
+  const [viewUid, setViewUid] = useState(null);
+  const [reload, setReload] = useState(0);  // bumped when the page comes back to the front
+  const [, setClock] = useState(0);         // re-renders the countdown every minute
 
-  // Field ranked per tab.
-  const KEY_BY_TAB = { today: 'xpToday', week: 'xpThisWeek', alltime: 'xp' };
+  const uid = user?.uid;
+  const canRank = !!uid && !user?.isGuest;
 
-  // Fetch only the top rows for the active tab, server-side. `orderBy(field)`
-  // + `limit()` on a single field uses Firestore's automatic index (no manual
-  // composite index needed), so this reads a page of docs instead of the whole
-  // collection. Re-fetches when the tab changes.
-  //
-  // The windowed tabs over-fetch more than the others: a player whose last
-  // session was yesterday still carries yesterday's `xpToday`, so they sort
-  // high and are then dropped below. Reading 60 leaves enough survivors.
   useEffect(() => {
     let alive = true;
-    const key = KEY_BY_TAB[tab] || 'xp';
-    const size = tab === 'alltime' ? 25 : 60;
-    getDocs(query(collection(db, 'leaderboard'), orderBy(key, 'desc'), limit(size)))
-      .then(snap => { if (alive) { const all = []; snap.forEach(d => all.push(d.data())); setAllRows(all); } })
-      .catch(e => { reportSaveError(e, 'Leaderboard — load'); if (alive) setAllRows([]); });
-    return () => { alive = false; };
-  }, [tab]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const rows = useMemo(() => {
-    if (!allRows) return [];
-    const key = KEY_BY_TAB[tab] || 'xp';
-    let all = allRows.filter(r => !r.hidden);
-
-    // A stored `xpToday` only counts if it was stamped with the current day —
-    // otherwise it is last session's figure, whenever that was. Same for the
-    // week. Comparing the stamp is what makes these tabs actually refresh.
-    if (tab === 'today') {
-      const today = dayKey();
-      all = all.filter(r => r.todayKey === today && (r.xpToday || 0) > 0);
-    } else if (tab === 'week') {
-      const week = weekKey();
-      all = all.filter(r => r.weekKey === week && (r.xpThisWeek || 0) > 0);
+    const field = rankField(tab);
+    loadBoard(field)
+      .then(rows => { if (alive) setBoards(b => ({ ...b, [tab]: rows })); })
+      .catch(e => { reportSaveError(e, 'Leaderboard — load'); if (alive) setBoards(b => ({ ...b, [tab]: b[tab] || [] })); });
+    if (canRank) {
+      loadMine(uid, field)
+        .then(m => { if (alive) setMine(x => ({ ...x, [tab]: m })); })
+        .catch(() => {});
     }
-
-    all.sort((a, b) => (b[key] || 0) - (a[key] || 0));
-    return all.slice(0, 20);
-  }, [allRows, tab]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // My own standing, for when I'm outside the top 20. The all-time rank is one
-  // server-side count ("how many have more XP than me"); the windowed tabs
-  // hold stale values from past days, so there the pinned row just says 20+.
-  useEffect(() => {
-    if (!user?.uid) return undefined;
-    let alive = true;
-    getDoc(doc(db, 'leaderboard', user.uid))
-      .then(async snap => {
-        const d = snap.exists() ? snap.data() : {};
-        const above = await getCountFromServer(query(collection(db, 'leaderboard'), where('xp', '>', d.xp || 0)))
-          .then(c => c.data().count).catch(() => null);
-        if (alive) setMine({ ...d, rank: above === null ? null : above + 1 });
-      })
-      .catch(() => { if (alive) setMine({}); });
     return () => { alive = false; };
-  }, [user?.uid]);
+  }, [tab, uid, canRank, reload]);
 
-  const loading = allRows === null;
-  const top3 = rows.slice(0, 3);
-  const rest = rows.slice(3);
-  const meInList = rows.some(r => r.uid === user?.uid);
-  const myWindowXp = !mine ? 0
-    : tab === 'today' ? (mine.todayKey === dayKey() ? mine.xpToday || 0 : 0)
-    : tab === 'week' ? (mine.weekKey === weekKey() ? mine.xpThisWeek || 0 : 0)
-    : mine.xp || 0;
-  const myPinnedRank = tab === 'alltime' && mine?.rank ? mine.rank : `${rows.length}+`;
-  const xpOf = r => (tab === 'today' ? r?.xpToday : tab === 'week' ? r?.xpThisWeek : r?.xp) || 0;
-  // The coins of the first three, for the day and the week only.
+  // Back from a session in another tab or app: the standings may have moved.
+  useEffect(() => {
+    const onShow = () => { if (document.visibilityState === 'visible') setReload(n => n + 1); };
+    document.addEventListener('visibilitychange', onShow);
+    const id = setInterval(() => setClock(n => n + 1), 60000);
+    return () => { document.removeEventListener('visibilitychange', onShow); clearInterval(id); };
+  }, []);
+
+  const rows = boards[tab];
+  const me = mine[tab];
+  const loading = rows === undefined;
+  const anon = t('stats.anon');
+  const youLabel = t('stats.youBadge');
   const period = tab === 'today' ? 'day' : tab === 'week' ? 'week' : null;
-  const prizes = period && PRIZES[period];
-  const minTime = p => formatDuration(MIN_XP[p] / 600, lang); // 10 XP a minute
-  const openProfile = r => setViewUid({ uid: r.uid, pseudo: r.pseudo || t('stats.anon') });
+  const prizes = period ? PRIZES[period] : null;
+  const minTime = p => formatDuration(MIN_XP[p] / XP_PER_MIN / 60, lang);
+  const openProfile = r => setViewUid({ uid: r.uid, pseudo: r.pseudo || anon });
+
+  const myIndex = rows ? rows.findIndex(r => r.uid === uid) : -1;
+  const best = rows?.[0]?.value || 0;
+
+  /** Under my own row: how far the next place is (or my lead). */
+  function myCaption(index) {
+    if (!rows) return null;
+    if (index === 0) {
+      const second = rows[1];
+      return second ? t('ranking.leading', { xp: formatNumber(rows[0].value - second.value) }) : null;
+    }
+    const above = rows[index - 1];
+    const gap = above.value - rows[index].value;
+    return gap > 0
+      ? t('ranking.behind', { xp: formatNumber(gap), name: above.pseudo || anon })
+      : t('ranking.tied', { name: above.pseudo || anon });
+  }
+
+  // The time left before the day or the week starts over.
+  const left = period ? msUntilReset(tab) : 0;
+  const leftHours = left / 3600000;
+  const leftLabel = leftHours >= 24
+    ? t('ranking.daysLeft', { d: Math.floor(leftHours / 24), h: Math.floor(leftHours % 24) })
+    : formatDuration(Math.max(1 / 60, leftHours), lang);
 
   const tabs = [
     { v: 'alltime', l: t('stats.tabAllTime') },
@@ -209,167 +292,103 @@ export function Leaderboard({ user, myPhoto, myPseudo, onOpenConv }) {
     { v: 'today',   l: t('stats.tabToday') },
   ];
 
+  const pinned = canRank && me && !me.hidden && rows && myIndex < 0;
+  const lastShown = rows?.[rows.length - 1];
+
   return (
-    <div>
-      {/* Période classée */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginBottom: 14 }}>
-      <div style={{ display: 'inline-flex', gap: 2, padding: 3, borderRadius: 20, background: 'var(--bg-card-hover)' }}>
-        {tabs.map(tt => {
-          const active = tab === tt.v;
-          return (
-            <button key={tt.v} onClick={() => setTab(tt.v)}
-              style={{ position: 'relative', padding: '6px 14px', borderRadius: 16, border: 'none',
-                background: 'transparent', cursor: 'pointer', fontSize: '.72rem',
-                fontWeight: active ? 700 : 500, transition: 'color .2s',
-                color: active ? 'var(--bg-base)' : 'var(--text-muted)' }}>
-              {active && (
-                <motion.span layoutId="lbTabPill" transition={{ type: 'spring', stiffness: 420, damping: 34 }}
-                  style={{ position: 'absolute', inset: 0, borderRadius: 16, background: 'var(--accent)' }} />
-              )}
-              <span style={{ position: 'relative' }}>{tt.l}</span>
-            </button>
-          );
-        })}
+    <div className={styles.board}>
+      <div className={styles.head}>
+        <div className={styles.tabs} role="tablist" aria-label={t('groups.tabRanking')}>
+          {tabs.map(tt => {
+            const active = tab === tt.v;
+            return (
+              <button key={tt.v} type="button" role="tab" aria-selected={active} className={styles.tab}
+                onClick={() => setTab(tt.v)}>
+                {active && (
+                  <motion.span layoutId="lbTabPill" className={styles.tabPill}
+                    transition={{ type: 'spring', stiffness: 420, damping: 34 }} />
+                )}
+                <span className={styles.tabLabel}>{tt.l}</span>
+              </button>
+            );
+          })}
+        </div>
+        <InfoTip label={t('podium.howTo')}>
+          {['day', 'week'].map(p => (
+            <p key={p}>
+              <strong>{t(p === 'day' ? 'podium.prizeDay' : 'podium.prizeWeek')}</strong>{' '}
+              {t('podium.rule', { prizes: PRIZES[p].map(n => formatNumber(n)).join(' · '), time: minTime(p) })}
+            </p>
+          ))}
+          <p>{t('podium.when')}</p>
+        </InfoTip>
+        {period && (
+          <span className={styles.ends}>
+            <Hourglass size={13} strokeWidth={2.2} aria-hidden="true" />
+            {t('ranking.endsIn', { time: leftLabel })}
+          </span>
+        )}
       </div>
-      <InfoTip label={t('podium.howTo')}>
-        {['day', 'week'].map(p => (
-          <p key={p}>
-            <strong>{t(p === 'day' ? 'podium.prizeDay' : 'podium.prizeWeek')}</strong>{' '}
-            {t('podium.rule', { prizes: PRIZES[p].map(n => formatNumber(n)).join(' · '), time: minTime(p) })}
-          </p>
-        ))}
-        <p>{t('podium.when')}</p>
-      </InfoTip>
-      </div>
 
-      {loading ? (
-        <div style={{ textAlign: 'center', padding: '1rem', color: 'var(--text-muted)', fontSize: '.82rem' }}>{t('common.loading')}</div>
-      ) : rows.length === 0 ? (
-        <div style={{ textAlign: 'center', padding: '1.5rem', color: 'var(--text-muted)', fontSize: '.82rem' }}>{t('stats.noPlayers')}</div>
-      ) : (
-        <>
-          {/* Podium — 2e, 1er, 3e, les marches poussent depuis le sol */}
-          <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'center', gap: 6,
-            padding: '8px 0 20px' }}>
-            {[top3[1], top3[0], top3[2]].map((r, i) => {
-              const rank = i === 1 ? 0 : i === 0 ? 1 : 2;
-              const { metal, height } = PODIUM[rank];
-              const isMe = r?.uid === user?.uid;
-              const isWinner = rank === 0;
-              if (!r) return null;
-              return (
-                <motion.div key={r.uid}
-                  initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: rank * .08, duration: .4, ease: 'easeOut' }}
-                  onClick={() => !isMe && openProfile(r)}
-                  style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 7,
-                    width: 92, cursor: isMe ? 'default' : 'pointer' }}>
-
-                  {/* Couronne du vainqueur */}
-                  <div style={{ height: 18, display: 'flex', alignItems: 'flex-end' }}>
-                    {isWinner && (
-                      <motion.span
-                        animate={{ y: [0, -2.5, 0] }}
-                        transition={{ duration: 2.6, repeat: Infinity, ease: 'easeInOut' }}
-                        style={{ color: metal, display: 'flex' }}>
-                        <Crown size={18} strokeWidth={2.2} fill="currentColor" />
-                      </motion.span>
-                    )}
-                  </div>
-
-                  <div style={{ position: 'relative' }}>
-                    {/* halo doré derrière le premier */}
-                    {isWinner && (
-                      <span aria-hidden="true" style={{ position: 'absolute', inset: -12, borderRadius: '50%',
-                        background: `radial-gradient(circle, ${metal}40 0%, transparent 70%)` }} />
-                    )}
-                    <div style={{ position: 'relative' }}>
-                      <PlayerAvatar uid={r.uid} pseudo={r.pseudo} size={isWinner ? 48 : 40}
-                        isMe={isMe} ring={isMe ? null : metal} photoURL={isMe ? myPhoto : r.photoURL || null} />
-                    </div>
-                  </div>
-
-                  <span style={{ fontSize: '.68rem', maxWidth: 88, textAlign: 'center',
-                    fontWeight: isMe ? 800 : 600, color: isMe ? 'var(--accent)' : 'var(--text-secondary)',
-                    overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {r.pseudo || t('stats.anon')}
-                  </span>
-                  {isMe && <YouPill label={t('stats.youBadge')} />}
-                  <XpValue value={xpOf(r)} size=".7rem" format={formatNumber} />
-
-                  {/* La marche : chiffre gravé, teinte du métal */}
-                  <motion.div
-                    initial={{ height: 0 }} animate={{ height }}
-                    transition={{ delay: .12 + rank * .08, duration: .5, ease: [.22, 1, .36, 1] }}
-                    style={{ width: '100%', borderRadius: '10px 10px 0 0', overflow: 'hidden',
-                      display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, paddingTop: 10,
-                      background: `linear-gradient(180deg, ${metal}33 0%, ${metal}0d 100%)`,
-                      boxShadow: `inset 0 3px 0 ${metal}` }}>
-                    <span style={{ fontSize: '1.5rem', fontWeight: 900, lineHeight: 1, color: metal, opacity: .85 }}>
-                      {rank + 1}
-                    </span>
-                    {prizes && (
-                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: '.74rem', fontWeight: 800,
-                        color: 'var(--text-primary)', fontVariantNumeric: 'tabular-nums' }}>
-                        +{formatNumber(prizes[rank])} <CoinIcon size={13} />
-                      </span>
-                    )}
-                  </motion.div>
-                </motion.div>
-              );
-            })}
-          </div>
-
-          {/* Le reste du classement — lignes alternées, sans cadre par ligne */}
-          <div style={{ borderRadius: 12, overflow: 'hidden' }}>
-            {rest.map((r, i) => {
-              const isMe = r.uid === user?.uid;
-              if (isMe) {
-                return (
-                  <MyRankRow key={r.uid} rank={i + 4} uid={r.uid} pseudo={r.pseudo || t('stats.anon')} photoURL={myPhoto}
-                    xp={xpOf(r)} format={formatNumber} youLabel={t('stats.youBadge')} />
-                );
-              }
-              return (
-                <motion.div key={r.uid}
-                  initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: Math.min(i, 8) * .03 }}
-                  onClick={() => !isMe && openProfile(r)}
-                  style={{ position: 'relative', display: 'flex', alignItems: 'center', gap: 10,
-                    padding: '9px 12px', cursor: isMe ? 'default' : 'pointer',
-                    background: isMe ? 'var(--accent-subtle)'
-                      : i % 2 ? 'transparent' : 'var(--bg-card-hover)' }}>
-                  {/* liseré d'accent sur sa propre ligne, plutôt qu'un cadre complet */}
-                  {isMe && (
-                    <span aria-hidden="true" style={{ position: 'absolute', left: 0, top: 6, bottom: 6,
-                      width: 3, borderRadius: 3, background: 'var(--accent)' }} />
-                  )}
-                  <span style={{ minWidth: 26, textAlign: 'center', fontSize: '.72rem', fontWeight: 700,
-                    fontVariantNumeric: 'tabular-nums',
-                    color: isMe ? 'var(--accent)' : 'var(--text-muted)' }}>{i + 4}</span>
-                  <PlayerAvatar uid={r.uid} pseudo={r.pseudo} size={28} isMe={false} photoURL={r.photoURL || null} />
-                  <span style={{ flex: 1, minWidth: 0, fontSize: '.8rem',
-                    fontWeight: isMe ? 700 : 500,
-                    color: isMe ? 'var(--accent)' : 'var(--text-secondary)',
-                    overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {r.pseudo || t('stats.anon')} {isMe ? t('stats.me') : ''}
-                  </span>
-                  <XpValue value={xpOf(r)} format={formatNumber} />
-                </motion.div>
-              );
-            })}
-          </div>
-
-          {/* Outside the top 20: my own row stays visible, pinned under the list. */}
-          {!meInList && mine && !mine.hidden && (
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.div key={tab} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+          transition={{ duration: .16 }}>
+          {loading ? <Skeleton /> : rows.length === 0 ? (
+            <div className={styles.empty}>
+              <span className={styles.emptyIcon}><Sprout size={26} strokeWidth={2} aria-hidden="true" /></span>
+              <span className={styles.emptyTitle}>
+                {tab === 'today' ? t('ranking.emptyToday') : tab === 'week' ? t('ranking.emptyWeek') : t('stats.noPlayers')}
+              </span>
+              {period && <span>{t('ranking.emptyCta')}</span>}
+            </div>
+          ) : (
             <>
-              <div aria-hidden="true" style={{ textAlign: 'center', color: 'var(--text-muted)', fontSize: '.8rem',
-                letterSpacing: '.3em', padding: '4px 0 0' }}>···</div>
-              <MyRankRow rank={myPinnedRank} uid={user?.uid} pseudo={mine.pseudo || myPseudo || t('stats.anon')} photoURL={myPhoto}
-                xp={myWindowXp} format={formatNumber} youLabel={t('stats.youBadge')} caption={t('stats.yourPosition')} />
+              <div className={styles.podium}>
+                {[1, 0, 2].map(place => {
+                  const row = rows[place] || null;
+                  return (
+                    <Seat key={row?.uid || `free${place}`} row={row} place={place} isMe={!!row && row.uid === uid}
+                      prize={prizes ? prizes[place] : null}
+                      locked={!!prizes && (!row || row.value < MIN_XP[period])}
+                      lockedLabel={period ? t('ranking.prizeFrom', { time: minTime(period) }) : ''}
+                      format={formatNumber} youLabel={youLabel} anon={anon} freeLabel={t('ranking.freeSeat')}
+                      onOpen={openProfile} />
+                  );
+                })}
+              </div>
+              {myIndex >= 0 && myIndex < 3 && myCaption(myIndex) && (
+                <p className={styles.podiumNote}>{myCaption(myIndex)}</p>
+              )}
+
+              {rows.length > 3 && (
+                <ol className={styles.list} start={4} aria-label={t('groups.tabRanking')}>
+                  {rows.slice(3).map((r, i) => (
+                    <Row key={r.uid} index={i} rank={i + 4} row={r} isMe={r.uid === uid} best={best} user={canRank ? user : null}
+                      caption={r.uid === uid ? myCaption(i + 3) : null}
+                      format={formatNumber} youLabel={youLabel} anon={anon} onOpen={openProfile} />
+                  ))}
+                </ol>
+              )}
+
+              {/* Further down: my own row stays in sight, with my real rank. */}
+              {pinned && (
+                <div className={styles.pinned}>
+                  <ol className={styles.list}>
+                    <Row rank={me.rank ?? (me.value > 0 ? `${rows.length}+` : '–')}
+                      row={{ uid, pseudo: me.pseudo || user?.displayName || '', photoURL: null, value: me.value }}
+                      isMe best={best} format={formatNumber} youLabel={youLabel} anon={anon} onOpen={() => {}}
+                      caption={me.value <= 0 && period
+                        ? (period === 'day' ? t('ranking.notRankedDay') : t('ranking.notRankedWeek'))
+                        : rows.length >= SHOWN && lastShown
+                          ? t('ranking.toTop', { xp: formatNumber(Math.max(1, lastShown.value - me.value)), n: SHOWN })
+                          : t('stats.yourPosition')} />
+                  </ol>
+                </div>
+              )}
             </>
           )}
-        </>
-      )}
+        </motion.div>
+      </AnimatePresence>
 
       <AnimatePresence>
         {viewUid && (
@@ -381,21 +400,7 @@ export function Leaderboard({ user, myPhoto, myPseudo, onOpenConv }) {
   );
 }
 
-/** The leaderboard, with the player's own pseudo and photo read once. */
+/** The ranking panel of the Social tab. */
 export default function RankingPanel({ user, onOpenConv }) {
-  const [me, setMe] = useState(null);
-
-  useEffect(() => {
-    if (!user?.uid) return undefined;
-    let alive = true;
-    getDoc(doc(db, 'users', user.uid, 'data', 'main'))
-      .then(snap => {
-        const data = snap.exists() ? snap.data() : {};
-        if (alive) setMe({ photo: resolveOwnPhoto(data, user), pseudo: data.profile?.pseudo || user.displayName });
-      })
-      .catch(() => { if (alive) setMe({ photo: null, pseudo: user.displayName }); });
-    return () => { alive = false; };
-  }, [user]);
-
-  return <Leaderboard user={user} onOpenConv={onOpenConv} myPhoto={me?.photo || null} myPseudo={me?.pseudo} />;
+  return <Leaderboard user={user} onOpenConv={onOpenConv} />;
 }

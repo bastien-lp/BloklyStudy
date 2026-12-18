@@ -15,6 +15,13 @@
  *
  * Each member still writes their own node only (see lib/groupGrove for its
  * shape), so every figure here is a sum over the members' nodes.
+ *
+ * ONE BAMBOO PER STUDENT (lib/bamboo): the drops, the bloom, the leaf game and
+ * the height of each member's bamboo are their PERSONAL ones, the same in
+ * every grove; groveGame() takes them as `personal` (uid → bambooState). The
+ * group's own nodes still count its minutes, days and won weeks. Without a
+ * member's personal bamboo (not loaded, rules not published) their old
+ * per-group figures are used, so the grove never goes blank.
  */
 
 import { GOAL_PER_MEMBER, MIN_SHARE } from './groupGrove';
@@ -97,8 +104,10 @@ function missionOf(week, roomId) {
  * @param uid       the reader
  * @param base      groveState() for the same entries: week, pct, reached…
  * @param today     today's key "YYYY-MM-DD"
+ * @param roomId
+ * @param personal  { uid: bambooState (lib/bamboo) }, the members' own bamboos
  */
-export function groveGame(entries, members, uid, base, today, roomId = '') {
+export function groveGame(entries, members, uid, base, today, roomId = '', personal = {}) {
   const nodes = entries || {};
   const thisWeek = id => (nodes[id]?.week === base.week ? nodes[id] : null);
 
@@ -125,10 +134,18 @@ export function groveGame(entries, members, uid, base, today, roomId = '') {
   for (const r of rows) {
     r.bloomed = r.received >= BLOOM_DROPS;
     r.growth = Math.min(1, r.mins / GOAL_PER_MEMBER);
+    // The member's own bamboo, the same everywhere, when it is known.
+    const own = personal?.[r.uid];
+    if (own) {
+      Object.assign(r, {
+        given: own.given, leaves: own.leaves, leafDrops: own.leafDrops, received: own.received,
+        bloomed: own.bloomed, growth: own.growth, earned: own.earned, nextDropIn: own.nextDropIn,
+      });
+    }
   }
 
   const me = byUid[uid] || { mins: 0, given: 0, leafDrops: 0, leaves: 0, received: 0, bloomed: false };
-  const earned = Math.floor(me.mins / DROP_EVERY) + me.leafDrops;
+  const earned = me.earned ?? Math.floor(me.mins / DROP_EVERY) + me.leafDrops;
   const mission = missionOf(base.week, roomId);
   const { done, total } = mission.progress(rows, rows.length);
 
@@ -140,7 +157,7 @@ export function groveGame(entries, members, uid, base, today, roomId = '') {
     rows,
     me,
     drops: Math.max(0, earned - me.given),
-    nextDropIn: DROP_EVERY - (me.mins % DROP_EVERY),
+    nextDropIn: me.nextDropIn ?? DROP_EVERY - (me.mins % DROP_EVERY),
     canCollect: me.mins >= MIN_SHARE,
     mission: { id: mission.id, done: Math.min(done, total), total, complete: done >= total },
     wonCount: won.size,

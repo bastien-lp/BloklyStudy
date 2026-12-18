@@ -40,6 +40,7 @@
  *   house, coins, purchasedCounts
  *   bamboo           { pool, by, autoCut } (the garden, version 3)
  *   bambooView       { pct, segments, ripe } what the stalk shows now
+ *   bambooCare       my one bamboo's drops this week (lib/bamboo bambooState), or null
  *   rules, subjects, species, harvester, tints
  *   cutFx, cutting   the cut being animated (page state)
  *   harvest          { id } the red panda's harvest being played, or null
@@ -55,6 +56,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import { ChevronLeft, Hammer, Paintbrush, Sofa, Scissors, X, Sprout, Fullscreen, Minimize, Coins } from 'lucide-react';
+import BambooDropsTag from './BambooDropsTag';
 import { useTranslation } from '../../i18n';
 import { SHOP_CATALOG, itemById, defaultSpot, countDrawn } from '../../lib/houseCatalog';
 import {
@@ -122,6 +124,7 @@ export default function HomeView({
   cutFx, cutting, harvest = null, note, refund = null, lookRefund = 0,
   onSaveHouse, onCut, onGoShop, onDismissNote, onDismissRefund, onDismissLookRefund, onHarvestStrike, onHarvestDone,
   gift = null, // what waits in front of the house (HouseGift), seen from outside only
+  bambooCare = null, // my bamboo's drops this week (lib/bamboo), on its pill and in its panel
 }) {
   const { t, formatNumber } = useTranslation();
   const [view, setView] = useState({ type: 'home' });
@@ -368,6 +371,8 @@ export default function HomeView({
               onClick={openBamboo}
               style={ripe ? undefined : { background: 'rgba(251,244,231,.9)', fontWeight: 700 }}>
               {label}
+              {/* the drops my one bamboo got this week (lib/bamboo), and mine to give */}
+              <BambooDropsTag care={bambooCare} own />
             </button>
           </div>
         );
@@ -513,7 +518,7 @@ export default function HomeView({
     );
   } else if (current.type === 'bamboo') {
     dock = <GardenTab garden={bamboo} rules={rules} subjects={subjects} harvester={harvester}
-      cutting={cutting} onCut={onCut} onGoShop={onGoShop} />;
+      cutting={cutting} onCut={onCut} onGoShop={onGoShop} care={bambooCare} />;
   }
 
   // Rooms carry no name (removed 2026-12-11): only the garden and the bamboo have a title.

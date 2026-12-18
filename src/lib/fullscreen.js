@@ -12,13 +12,16 @@
 
 export const isFullscreen = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
 
-export function enterFullscreen() {
+export function enterFullscreen({ landscape = true } = {}) {
   const el = document.documentElement;
   const request = el.requestFullscreen || el.webkitRequestFullscreen;
   if (!request) return;
   try {
     Promise.resolve(request.call(el, { navigationUI: 'hide' }))
-      .then(() => screen.orientation?.lock?.('landscape'))
+      .then(() => {
+        if (landscape) return screen.orientation?.lock?.('landscape');
+        return undefined;
+      })
       .catch(() => { /* refused or unsupported: the view still covers the page */ });
   } catch { /* same */ }
 }

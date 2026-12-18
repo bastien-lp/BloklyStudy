@@ -16,7 +16,8 @@
  * focus session gathering or running, and the friends online — drawn from
  * what the page already listens to, hidden when nothing is happening; then
  * the open sessions (components/social/OpenSessions): focus sessions any
- * student can start or join, no group needed.
+ * student can start or join, no group needed; then my one bamboo
+ * (components/social/MyBambooCard): its drops, its bloom, the leaf game.
  *
  * SECTIONS: a top switch separates "Messagerie" (everything above) from
  * "Partages" (components/SharesHub: the public synthesis library and the
@@ -51,6 +52,7 @@ import {
   Ban, Flag,
 } from 'lucide-react';
 import UserProfileModal from '../components/UserProfileModal';
+import UserAvatar from '../components/UserAvatar';
 import GroupEmblem from '../components/GroupEmblem';
 import RankingPanel from '../components/Leaderboard';
 import SharesHub from '../components/SharesHub';
@@ -58,6 +60,8 @@ import SocialNow from '../components/social/SocialNow';
 import CreateGroupModal from '../components/social/CreateGroupModal';
 import ChatToolSheet from '../components/social/ChatToolSheet';
 import OpenSessions from '../components/social/OpenSessions';
+import MyBambooCard from '../components/social/MyBambooCard';
+import HelpBambooButton from '../components/grove/HelpBambooButton';
 import { PollCard, FocusCard, FlashcardCard, DeckCard, DocCard, QuizCard, LinkCard } from '../components/social/ChatCards';
 import { ErasedMessage, HiddenMessage } from '../components/social/QuietMessage';
 import BlockedChat from '../components/social/BlockedChat';
@@ -136,25 +140,13 @@ function conversationPartners(friends, adminContacts) {
   return [...friends, ...adminContacts.filter(a => !known.has(a.uid))];
 }
 
-function Avatar({ name, size = 32, color, online = false, photoURL = null }) {
-  const bg = color || '#4A90D9';
-  return (
-    <div style={{ position: 'relative', flexShrink: 0 }}>
-      {photoURL ? (
-        <img src={photoURL} alt={name}
-          style={{ width: size, height: size, borderRadius: '50%', objectFit: 'cover', border: `1px solid ${bg}40` }} />
-      ) : (
-        <div style={{ width: size, height: size, borderRadius: '50%', background: bg,
-          display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: size * .38 + 'px', fontWeight: 700, color: '#fff' }}>
-          {(name || '?')[0].toUpperCase()}
-        </div>
-      )}
-      {online && (
-        <div style={{ position: 'absolute', bottom: 0, right: 0, width: size * .28, height: size * .28,
-          borderRadius: '50%', background: 'var(--success)', border: `${size * .06}px solid var(--bg-base)` }} />
-      )}
-    </div>
-  );
+/**
+ * A member's or a friend's face: the shared UserAvatar, so the photo is the
+ * account's own everywhere (lib/avatars); `photoURL` is the copy at hand,
+ * shown until the account answers.
+ */
+function Avatar({ uid, name, size = 32, online = false, photoURL = null }) {
+  return <UserAvatar uid={uid} pseudo={name} size={size} hint={photoURL} online={online} />;
 }
 
 // Relative time for conversation previews. `t`/`formatDate` come from the caller.
@@ -285,7 +277,6 @@ function MessageBubble({ msg, isMe, showAvatar, showTime, onReact, onDelete, onV
   const [showReactions, setShowReactions] = useState(false);
   const longPressRef = useRef(null);
   const closeRef = useRef(null);
-  const memberColor = `hsl(${((msg.uid || '').charCodeAt(0) * 47 || 0) % 360},60%,50%)`;
   const viewUser = onViewUser ? () => onViewUser({ uid: msg.uid, pseudo: msg.pseudo }) : undefined;
   const isCard = CARD_TYPES.has(msg.type);
 
@@ -347,7 +338,7 @@ function MessageBubble({ msg, isMe, showAvatar, showTime, onReact, onDelete, onV
       <div className={chat.line}>
         {!isMe && (showAvatar ? (
           <button type="button" className={chat.avatarBtn} onClick={viewUser} disabled={!viewUser} aria-label={msg.pseudo}>
-            <Avatar name={msg.pseudo} size={30} color={memberColor} />
+            <Avatar uid={msg.uid} name={msg.pseudo} size={30} photoURL={msg.photoURL || null} />
           </button>
         ) : <span className={chat.spacer} aria-hidden="true" />)}
 
@@ -720,7 +711,7 @@ function MembersPanel({ group, user, members, onlineMembers, onClose, onLeave, o
               <div key={uid}
                 onClick={() => !isMe && onViewUser && onViewUser({ uid, pseudo: m.pseudo })}
                 style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '6px 8px', borderRadius: 10, background: 'var(--bg-card)', cursor: isMe ? 'default' : 'pointer' }}>
-                <Avatar name={m.pseudo} size={32} color={`hsl(${(uid.charCodeAt(0) * 47) % 360},60%,50%)`}
+                <Avatar uid={uid} name={m.pseudo} size={32}
                   online={!!onlineMembers[uid]} photoURL={m.photoURL || null} />
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontSize: '.8rem', fontWeight: 600, color: 'var(--text-primary)' }}>
@@ -731,6 +722,8 @@ function MembersPanel({ group, user, members, onlineMembers, onClose, onLeave, o
                   </div>
                 </div>
                 {uid === group.createdBy && <span style={{ fontSize: '.62rem', color: '#F1C40F' }}>{t('groups.creator')}</span>}
+                {/* One of my drops for their bamboo (lib/bamboo) */}
+                {!isMe && <HelpBambooButton user={user} targetUid={uid} name={m.pseudo} variant="icon" />}
               </div>
             );
           })}
@@ -1364,7 +1357,7 @@ function GroupChat({ group, user, prefs, onClose, onLeave, onDelete, onOpenConv,
           <button type="button" className={chat.faces} onClick={() => setShowMembers(true)}
             aria-label={t('groups.membersCount', { count: members.length })}>
             {members.slice(0, 4).map(([uid, m]) => (
-              <Avatar key={uid} name={m.pseudo} size={26} color={`hsl(${(uid.charCodeAt(0) * 47) % 360},60%,50%)`}
+              <Avatar key={uid} uid={uid} name={m.pseudo} size={26}
                 online={!!onlineMembers[uid]} photoURL={m.photoURL || null} />
             ))}
             {members.length > 4 && <span className={chat.more}>+{members.length - 4}</span>}
@@ -1531,7 +1524,7 @@ function GroupChat({ group, user, prefs, onClose, onLeave, onDelete, onOpenConv,
             <motion.div className={chat.mentions} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 6 }}>
               {mentionMatches.map(([uid, m]) => (
                 <button key={uid} type="button" className={chat.mentionRow} onClick={() => pickMention(m)}>
-                  <Avatar name={m.pseudo} size={24} color={`hsl(${(uid.charCodeAt(0) * 47) % 360},60%,50%)`} photoURL={m.photoURL || null} />
+                  <Avatar uid={uid} name={m.pseudo} size={24} photoURL={m.photoURL || null} />
                   {m.pseudo}
                 </button>
               ))}
@@ -1710,7 +1703,6 @@ function openOnKey(e, open) {
 function FriendRow({ friend, user, online, preview, unread = 0, onOpen }) {
   const { t, formatDate } = useTranslation();
   const mutes = useMutes();
-  const fColor = `hsl(${(friend.uid?.charCodeAt(0) * 47 || 0) % 360},60%,50%)`;
   let text = t('groups.startConv');
   if (preview) {
     const who = preview.uid === user.uid ? t('groups.you') : friend.pseudo;
@@ -1722,7 +1714,7 @@ function FriendRow({ friend, user, online, preview, unread = 0, onOpen }) {
       onClick={onOpen} role="button" tabIndex={0} onKeyDown={e => openOnKey(e, onOpen)}
       style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '11px 12px', borderRadius: 12, cursor: 'pointer', background: 'transparent', transition: 'background .12s' }}>
       <div style={{ position: 'relative', flexShrink: 0 }}>
-        <Avatar name={friend.pseudo} size={48} color={fColor} online={online} photoURL={friend.photoURL || null} />
+        <Avatar uid={friend.uid} name={friend.pseudo} size={48} online={online} photoURL={friend.photoURL || null} />
         {unread > 0 && (
           <span style={{ position: 'absolute', top: -3, right: -3, width: 14, height: 14, borderRadius: '50%', background: 'var(--accent)', border: '2px solid var(--bg-base)' }} />
         )}
@@ -1745,6 +1737,8 @@ function FriendRow({ friend, user, online, preview, unread = 0, onOpen }) {
           {text}
         </div>
       </div>
+      {/* Help their bamboo with one of my drops (lib/bamboo), without opening the conversation */}
+      <HelpBambooButton user={user} targetUid={friend.uid} name={friend.pseudo} variant="icon" />
     </motion.div>
   );
 }
@@ -1810,7 +1804,6 @@ function PrivateChat({ friend, user, prefs, onClose, onRead }) {
   useEffect(() => subscribeGrove(roomId, entries =>
     setGrovePct(entries ? groveState(entries, [user.uid, friend.uid], user.uid).pct : 0)), [roomId, user.uid, friend.uid]);
 
-  const fColor = `hsl(${(friend.uid?.charCodeAt(0) * 47 || 0) % 360},60%,50%)`;
 
   // Listen to conversation messages.
   useEffect(() => {
@@ -1958,7 +1951,7 @@ function PrivateChat({ friend, user, prefs, onClose, onRead }) {
           <ArrowLeft size={19} aria-hidden="true" />
         </button>
         <button type="button" className={chat.identity} onClick={() => setViewProfile(true)}>
-          <Avatar name={friend.pseudo} size={40} color={fColor} online={friendOnline} photoURL={friend.photoURL || null} />
+          <Avatar uid={friend.uid} name={friend.pseudo} size={40} online={friendOnline} photoURL={friend.photoURL || null} />
           <span className={chat.headText}>
             <span className={chat.headName}>{friend.pseudo}</span>
             <span className={chat.headSub}>
@@ -2513,6 +2506,9 @@ export default function PageGroups({ user, prefs, unreadByGroup = {}, onMarkRead
 
       {/* Focus sessions open to every student, no group needed */}
       <OpenSessions user={user} prefs={prefs} />
+
+      {/* My one bamboo: its drops for anyone, its bloom, the leaf game */}
+      <MyBambooCard user={user} />
 
       {/* Narrow screens: messages or the leaderboard, one at a time */}
       {!wide && (

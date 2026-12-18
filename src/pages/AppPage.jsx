@@ -71,6 +71,9 @@ import { ChronoStack } from '../components/ChronoStack';
 import { reportSaveError } from '../lib/notify';
 import { groupReadAt, markRead, settleGroupMarkers } from '../lib/readMarkers';
 import { resolveOwnPhoto, adoptAccountPhoto } from '../lib/profilePhoto';
+import { publishCard } from '../lib/avatars';
+import { sharedMinutes, syncMyBamboo } from '../lib/bamboo';
+import { readGarden } from '../lib/bambooGarden';
 import { adoptPublicName } from '../lib/publicName';
 import { visibleTabs, featureOfTab, isEnabled } from '../lib/features';
 import { startPresence, clearPresence } from '../lib/presence';
@@ -911,6 +914,15 @@ export default function AppPage({ user, prefs, setPrefs, setUserXp, devUnlocked,
       && last.sentAt > (mainDoc.lastReadPrivate?.[cid] || ''))
     .map(([, last]) => last.uid)), [privateInbox, mainDoc, user, blocks]);
 
+  // My bamboo's height, as others see it in the groves (lib/bamboo): read once
+  // when the app opens; every session and every cut publish it afterwards.
+  useEffect(() => {
+    if (!user || user.isGuest) return;
+    getDoc(doc(db, 'users', user.uid, 'data', 'reserve'))
+      .then(snap => syncMyBamboo(user.uid, { pool: readGarden(snap.exists() ? snap.data() : {}).pool }))
+      .catch(() => {});
+  }, [user]);
+
   // XP / level / subjects / pseudo.
   useEffect(() => {
     if (!user) return;
@@ -927,6 +939,10 @@ export default function AppPage({ user, prefs, setPrefs, setUserXp, devUnlocked,
         setSubjects(d.subjects || []);
         if (d.profile?.pseudo) setPseudo(d.profile.pseudo);
         setMyPhoto(resolveOwnPhoto(d, user));
+        // My public card (lib/avatars): the face and name every other screen shows.
+        if (!user.isGuest) publishCard(user.uid, resolveOwnPhoto(d, user), d.profile?.pseudo || user.displayName || '');
+        // My bamboo as others see it (lib/bamboo): the week's shared minutes earn its drops.
+        if (!user.isGuest) syncMyBamboo(user.uid, { shared: sharedMinutes(d.sessions), pseudo: d.profile?.pseudo || '' });
         // First sign-in with a Google account: store its picture once, so the
         // groups, the friends list and the profile card show it as well.
         adoptAccountPhoto(user.uid, d, user).catch(() => {});

@@ -11,7 +11,11 @@
  *   - <SessionFullscreen>: full screen, the classic view (dial, participants,
  *                          host controls); the two switch into each other
  * Once joined, the bar and the classic view also offer my ambient sound
- * (GroupAmbienceControl), personal and played by GroupSessionEngine.
+ * (GroupAmbienceControl), personal and played by GroupSessionEngine, and the
+ * subject I work on (SessionSubjectPicker), banked with my minutes. During a
+ * break, every view invites to the leaf game (grove/BreakLeafInvite); the bar
+ * ("Aider un bambou") and the classic view's names give the others' bamboos
+ * one of my drops (grove/HelpBambooButton).
  * The same pieces serve OPEN sessions (no group, see lib/groupSession): the
  * creation modal then says the session is visible to every student.
  * Colours are theme tokens (the work phase is the accent, a break is
@@ -24,9 +28,14 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
-import { Play, Pause, SkipForward, Square, Maximize2, Minimize2, LogOut, Users, X, Focus, PictureInPicture2, Timer, Globe, Crown } from 'lucide-react';
+import { Play, Pause, SkipForward, Square, Maximize2, Minimize2, LogOut, Users, X, Focus, PictureInPicture2, Timer, Globe, Crown, Droplet } from 'lucide-react';
 import { Ring } from './Ring';
 import { Button } from './ui';
+import UserAvatar from './UserAvatar';
+import SessionSubjectPicker from './SessionSubjectPicker';
+import BreakLeafInvite from './grove/BreakLeafInvite';
+import HelpBambooButton from './grove/HelpBambooButton';
+import { auth } from '../firebase/config';
 import FocusFullscreen from './FocusFullscreen';
 import { AmbienceToggle, AmbiencePanel } from './GroupAmbienceControl';
 import { isFullscreen } from '../lib/fullscreen';
@@ -204,8 +213,6 @@ function phaseColor(phase, paused) {
 /** `color` (a token or any CSS colour) at `pct` % over transparent. */
 const tint = (color, pct) => `color-mix(in srgb, ${color} ${pct}%, transparent)`;
 
-/** Stable hue per participant, as in the conversation. */
-const hueOf = uid => (String(uid || '').charCodeAt(0) * 47 || 0) % 360;
 
 function phaseLabel(phase, t) {
   if (phase === 'lobby') return t('groups.sessionWaiting');
@@ -223,14 +230,8 @@ function ParticipantRow({ participants, max = 6 }) {
     <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
       <div style={{ display: 'flex' }}>
         {list.slice(0, max).map(([uid, p], i) => (
-          <span key={uid} title={p.pseudo}
-            style={{ width: 22, height: 22, borderRadius: '50%', flexShrink: 0,
-              marginLeft: i === 0 ? 0 : -7, border: '2px solid var(--bg-modal)',
-              background: `hsl(${hueOf(uid)} 45% 42%)`, color: 'var(--bg-base)',
-              display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-              fontSize: '.6rem', fontWeight: 800 }}>
-            {(p.pseudo || '?').slice(0, 1).toUpperCase()}
-          </span>
+          <UserAvatar key={uid} uid={uid} pseudo={p.pseudo} size={22} title={p.pseudo} ring="var(--bg-modal)"
+            style={{ marginLeft: i === 0 ? 0 : -6 }} />
         ))}
       </div>
       <span style={{ fontSize: '.66rem', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
@@ -256,22 +257,48 @@ function ParticipantList({ participants, hostUid }) {
       {list.map(([uid, p]) => (
         <li key={uid} style={{ display: 'inline-flex', alignItems: 'center', gap: 7, padding: '5px 12px 5px 5px',
           borderRadius: 99, background: 'var(--bg-card)', boxShadow: 'inset 0 0 0 1px var(--border)' }}>
-          <span aria-hidden="true" style={{ width: 24, height: 24, borderRadius: '50%', display: 'grid', placeItems: 'center',
-            background: `hsl(${hueOf(uid)} 45% 42%)`, color: 'var(--bg-base)', fontSize: '.64rem', fontWeight: 800 }}>
-            {(p.pseudo || '?').slice(0, 1).toUpperCase()}
-          </span>
+          <UserAvatar uid={uid} pseudo={p.pseudo} size={24} />
           <span style={{ fontSize: '.76rem', fontWeight: 700, color: 'var(--text-primary)' }}>{p.pseudo}</span>
           {uid === hostUid && <Crown size={12} color="var(--warning)" aria-label={t('groups.sessionHost')} />}
           <span style={{ fontSize: '.66rem', color: 'var(--text-muted)', fontVariantNumeric: 'tabular-nums' }}>
             {t('groups.sessionFocusMin', { count: Math.floor((p.focusMs || 0) / 60000) })}
           </span>
+          {/* One of my drops for their bamboo (hidden on my own chip) */}
+          <HelpBambooButton targetUid={uid} name={p.pseudo} variant="icon" style={{ width: 26, height: 26, marginRight: -6 }} />
         </li>
       ))}
     </ul>
   );
 }
 
-/** Pause / skip / end — only rendered for the host. */
+/**
+ * "Aider un bambou": the other participants, each with one of my drops to give
+ * their bamboo (grove/HelpBambooButton). Unfolded under the bar on demand.
+ */
+function HelpParticipants({ participants }) {
+  const { t } = useTranslation();
+  const me = auth.currentUser?.uid;
+  const others = Object.entries(participants || {}).filter(([uid]) => uid !== me);
+  if (!others.length) return null;
+  return (
+    <ul aria-label={t('bamboo.helpOne')}
+      style={{ flexBasis: '100%', listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+      {others.map(([uid, p]) => (
+        <li key={uid} style={{ display: 'inline-flex', alignItems: 'center', gap: 7, padding: '4px 4px 4px 5px',
+          borderRadius: 99, background: 'var(--bg-card)', boxShadow: 'inset 0 0 0 1px var(--border)' }}>
+          <UserAvatar uid={uid} pseudo={p.pseudo} size={24} />
+          <span style={{ fontSize: '.74rem', fontWeight: 700, color: 'var(--text-primary)' }}>{p.pseudo}</span>
+          <HelpBambooButton targetUid={uid} name={p.pseudo} variant="chip" />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/**
+ * Pause / skip / end — only rendered for the host. Without `onEnd` (an open
+ * session, which ends when its last participant leaves) there is no "end".
+ */
 function HostControls({ paused, onPause, onResume, onSkip, onEnd, size = 'sm' }) {
   const { t } = useTranslation();
   return (
@@ -280,7 +307,7 @@ function HostControls({ paused, onPause, onResume, onSkip, onEnd, size = 'sm' })
         {paused ? t('groups.sessionResume') : t('groups.sessionPause')}
       </Button>
       <Button size={size} icon={SkipForward} onClick={onSkip}>{t('groups.sessionSkip')}</Button>
-      <Button size={size} icon={Square} danger onClick={onEnd}>{t('groups.sessionEnd')}</Button>
+      {onEnd && <Button size={size} icon={Square} danger onClick={onEnd}>{t('groups.sessionEnd')}</Button>}
     </>
   );
 }
@@ -294,6 +321,7 @@ function HostControls({ paused, onPause, onResume, onSkip, onEnd, size = 'sm' })
 export function GroupSessionBar({
   session, participants, phase, round, leftMs, remainingPct, paused, joined, isHost,
   ringStyle, onJoin, onLeave, onStart, onPause, onResume, onSkip, onEnd, onClose, onFullscreen,
+  openRoom = false,
 }) {
   const { t } = useTranslation();
   const color = phaseColor(phase, paused);
@@ -302,6 +330,16 @@ export function GroupSessionBar({
   // My ambient sound's picker, unfolded under the bar (joined, session not over).
   const [ambienceOpen, setAmbienceOpen] = useState(false);
   const ambienceShown = joined && !over;
+  // The other participants, to help their bamboo with my drops (unfolded under the bar).
+  const [helpOpen, setHelpOpen] = useState(false);
+  const helpShown = joined && !over && Object.keys(participants || {}).some(uid => uid !== auth.currentUser?.uid);
+  const helpToggle = helpShown && (
+    <Button size="sm" icon={Droplet} onClick={() => setHelpOpen(o => !o)} aria-pressed={helpOpen}
+      style={helpOpen ? { background: 'var(--accent-subtle)', color: 'var(--accent)' } : undefined}>
+      {t('bamboo.helpOne')}
+    </Button>
+  );
+  const soundState = waiting ? 'waiting' : paused ? 'paused' : 'playing';
 
   // The countdown, floating above other windows and apps (picture in picture).
   // Only the host can pause it, as in the full-screen views. Offered (and, on
@@ -365,6 +403,8 @@ export function GroupSessionBar({
         <div style={{ marginTop: 5 }}>
           <ParticipantRow participants={participants} />
         </div>
+        {/* My own subject, for my per-subject statistics (only I see it). */}
+        {joined && !over && <SessionSubjectPicker compact style={{ marginTop: 8 }} />}
       </div>
 
       {/* Actions */}
@@ -376,24 +416,29 @@ export function GroupSessionBar({
           <>
             {!joined && <Button size="sm" variant="primary" icon={Users} onClick={onJoin}>{t('groups.sessionJoin')}</Button>}
             {isHost && <Button size="sm" variant="primary" icon={Play} onClick={onStart}>{t('groups.sessionLaunch')}</Button>}
-            {isHost && <Button size="sm" icon={Square} danger onClick={onClose}>{t('groups.sessionCancel')}</Button>}
+            {/* An open session is not cancelled for everyone: its host just leaves it (the role passes on). */}
+            {isHost && !openRoom && <Button size="sm" icon={Square} danger onClick={onClose}>{t('groups.sessionCancel')}</Button>}
             {/* The sound can be picked while waiting; it starts with the session. */}
-            {ambienceShown && <AmbienceToggle open={ambienceOpen} onToggle={() => setAmbienceOpen(o => !o)} />}
-            {joined && !isHost && (
+            {ambienceShown && <AmbienceToggle live={soundState} open={ambienceOpen} onToggle={() => setAmbienceOpen(o => !o)} />}
+            {helpToggle}
+            {joined && (!isHost || openRoom) && (
               <Button size="sm" icon={LogOut} variant="ghost" onClick={onLeave}>{t('groups.sessionLeave')}</Button>
             )}
           </>
         ) : joined ? (
           <>
             <Button size="sm" icon={Maximize2} onClick={onFullscreen}>{t('groups.sessionFullscreen')}</Button>
-            <AmbienceToggle open={ambienceOpen} onToggle={() => setAmbienceOpen(o => !o)} />
+            <AmbienceToggle live={soundState} open={ambienceOpen} onToggle={() => setAmbienceOpen(o => !o)} />
             {pip.kind && (
               <Button size="sm" icon={PictureInPicture2} onClick={pip.toggle} aria-pressed={pip.open}
                 aria-label={pip.open ? t('groups.sessionPipClose') : t('groups.sessionPip')}
                 title={pip.open ? t('groups.sessionPipClose') : t('groups.sessionPip')}
                 style={pip.open ? { background: 'var(--accent-subtle)', color: 'var(--accent)' } : undefined} />
             )}
-            {isHost && <HostControls paused={paused} onPause={onPause} onResume={onResume} onSkip={onSkip} onEnd={onEnd} />}
+            {/* The break: a round of the leaf game, for my own bamboo. */}
+            {phase === 'break' && !paused && <BreakLeafInvite compact />}
+            {helpToggle}
+            {isHost && <HostControls paused={paused} onPause={onPause} onResume={onResume} onSkip={onSkip} onEnd={openRoom ? null : onEnd} />}
             <Button size="sm" icon={LogOut} variant="ghost" onClick={onLeave}>{t('groups.sessionLeave')}</Button>
           </>
         ) : (
@@ -402,7 +447,10 @@ export function GroupSessionBar({
       </div>
 
       {/* My ambient sound: a line of its own under the bar, when unfolded. */}
-      {ambienceShown && ambienceOpen && <AmbiencePanel style={{ flexBasis: '100%' }} />}
+      {ambienceShown && ambienceOpen && (
+        <AmbiencePanel live={soundState} onClose={() => setAmbienceOpen(false)} style={{ flexBasis: '100%', maxWidth: 'none' }} />
+      )}
+      {helpShown && helpOpen && <HelpParticipants participants={participants} />}
     </motion.div>
   );
 }
@@ -497,7 +545,8 @@ export function SessionFocusView({
       detail={`${status} · ${t('groups.sessionInFocus', { count: Object.keys(participants || {}).length })}`}
       onToggle={toggle} toggleLabel={waiting ? t('groups.sessionLaunch') : undefined}
       onExit={onExit} onSwitchView={onSwitchView} switchLabel={t('groups.sessionViewClassic')}
-      label={t('groups.sessionFullscreen')} zIndex={4000} />
+      label={t('groups.sessionFullscreen')} zIndex={4000}
+      extra={phase === 'break' && !paused ? <BreakLeafInvite variant="floating" /> : null} />
   );
 }
 
@@ -534,6 +583,7 @@ export function SessionFullscreen({
   const color = phaseColor(phase, paused);
   const over = phase === 'done';
   const waiting = phase === 'lobby';
+  const soundState = waiting ? 'waiting' : paused ? 'paused' : 'playing';
 
   return (
     <motion.div
@@ -565,8 +615,10 @@ export function SessionFullscreen({
 
       <ParticipantList participants={participants} hostUid={session.hostUid} />
 
-      <div style={{ fontSize: '.7rem', color: 'var(--text-muted)' }}>
-        {t('groups.sessionMyTime', { duration: fmtLeft(myFocusMs) })}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', justifyContent: 'center',
+        fontSize: '.7rem', color: 'var(--text-muted)' }}>
+        <span>{t('groups.sessionMyTime', { duration: fmtLeft(myFocusMs) })}</span>
+        {!over && <SessionSubjectPicker />}
       </div>
 
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
@@ -576,15 +628,23 @@ export function SessionFullscreen({
         {isHost && !over && !waiting && (
           <HostControls paused={paused} onPause={onPause} onResume={onResume} onSkip={onSkip} onEnd={onEnd} size="md" />
         )}
-        {!over && <AmbienceToggle size="md" open={ambienceOpen} onToggle={() => setAmbienceOpen(o => !o)} />}
+        {!over && <AmbienceToggle size="md" live={soundState} open={ambienceOpen} onToggle={() => setAmbienceOpen(o => !o)} />}
         {onSwitchView && <Button size="md" icon={Focus} onClick={onSwitchView}>{t('groups.sessionViewFocus')}</Button>}
         <Button size="md" icon={Minimize2} onClick={onExit}>{t('groups.sessionExitFullscreen')}</Button>
       </div>
 
+      {/* The break: the leaf game, laid over the top like the sound panel. */}
+      {phase === 'break' && !paused && !ambienceOpen && (
+        <div style={{ position: 'absolute', top: 16, left: 16, right: 16, display: 'flex', justifyContent: 'center', zIndex: 1 }}>
+          <BreakLeafInvite variant="floating" />
+        </div>
+      )}
+
       {/* Laid over the top of the view, so the centred dial never moves. */}
       {!over && ambienceOpen && (
-        <AmbiencePanel style={{ position: 'absolute', top: 16, left: 16, right: 16, marginInline: 'auto', maxWidth: 380,
-          padding: 14, borderRadius: 18, background: 'var(--bg-modal)', boxShadow: '0 16px 40px -14px rgba(0,0,0,.6)' }} />
+        <AmbiencePanel live={soundState} onClose={() => setAmbienceOpen(false)}
+          style={{ position: 'absolute', top: 16, left: 16, right: 16, marginInline: 'auto', width: 'auto', maxWidth: 420,
+            boxShadow: 'inset 0 0 0 1px var(--border), 0 24px 60px -18px rgba(0,0,0,.6)' }} />
       )}
     </motion.div>
   );

@@ -115,11 +115,10 @@ export async function addGroveMinutes(groupId, uid, mins, pseudo = '', now = new
   try {
     await updateMyNode(groupId, uid, node => addTo({ ...node, days: { ...node.days, [day]: true } }), now);
   } catch {
-    // Rules written before the game may refuse its fields: the minutes first.
-    await rtdbTransaction(myGroveRef(groupId, uid), current => {
-      const { week, mins, pseudo: name, at } = addTo(nodeOfWeek(current, groveWeek(now)));
-      return { week, mins, pseudo: name, at };
-    });
+    // Rules written before the days were counted may refuse the new day: the
+    // minutes alone, then — everything else in the node is KEPT (this fallback
+    // used to rewrite it with four fields, wiping the drops given and won).
+    await rtdbTransaction(myGroveRef(groupId, uid), current => addTo(nodeOfWeek(current, groveWeek(now))));
   }
 }
 
@@ -290,6 +289,15 @@ export async function claimJar(uid, roomId, coins, now = new Date()) {
 export async function claimGroveBonus(uid, groupId, prize, coins, now = new Date()) {
   if (!uid || !groupId || !(coins > 0)) return 0;
   return payOnce(uid, bonusKey(groupId, prize, groveWeek(now)), coins, now);
+}
+
+/** The key a prize of my own bamboo (lib/bamboo) is remembered under: once a week, wherever it was won. */
+export const bambooKey = (prize, week) => `bamboo:${prize}:${week}`;
+
+/** A prize of my own bamboo (its bloom), paid once a week whatever grove it is collected in. */
+export async function claimBambooBonus(uid, prize, coins, now = new Date()) {
+  if (!uid || !prize || !(coins > 0)) return 0;
+  return payOnce(uid, bambooKey(prize, groveWeek(now)), coins, now);
 }
 
 /** Credits `coins` under `key` in my reserve, unless that key was already paid. */

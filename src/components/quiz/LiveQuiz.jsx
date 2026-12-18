@@ -34,6 +34,7 @@ import {
   startQuiz, endQuiz, clearQuiz, REVEAL_SEC,
 } from '../../lib/groupQuiz';
 import { Button } from '../ui';
+import UserAvatar from '../UserAvatar';
 
 const CHOICES = [
   { color: '#B5462F', icon: Triangle },
@@ -50,19 +51,7 @@ const MUSIC_KEY = 'blokly-quiz-music';
 
 /** One player's face, or their initial on a deterministic colour. */
 function Face({ uid, pseudo, photo, size = 26, ring }) {
-  const hue = (uid?.charCodeAt(0) * 47 || 0) % 360;
-  const common = {
-    width: size, height: size, borderRadius: '50%', flexShrink: 0, display: 'block',
-    boxShadow: ring ? `0 0 0 2px ${ring}` : 'none',
-  };
-  if (photo) return <img src={photo} alt="" style={{ ...common, objectFit: 'cover' }} />;
-  return (
-    <span style={{ ...common, display: 'flex', alignItems: 'center', justifyContent: 'center',
-      fontSize: size * 0.44, fontWeight: 800, color: '#fff',
-      background: `linear-gradient(150deg, hsl(${hue},62%,58%), hsl(${hue},58%,42%))` }}>
-      {(pseudo || '?')[0].toUpperCase()}
-    </span>
-  );
+  return <UserAvatar uid={uid} pseudo={pseudo} size={size} hint={photo} ring={ring} style={{ display: 'block' }} />;
 }
 
 export default function LiveQuiz({ user, groupId, pseudo, onClose }) {

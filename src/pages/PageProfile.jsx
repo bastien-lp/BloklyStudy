@@ -46,6 +46,8 @@ import { sendFriendRequest, acceptFriendRequest, declineFriendRequest, reportReq
 import { useTranslation } from '../i18n';
 import { reportSaveError, reportError } from '../lib/notify';
 import { fileToAvatarDataURL, saveProfilePhoto, resolveOwnPhoto } from '../lib/profilePhoto';
+import UserAvatar from '../components/UserAvatar';
+import HelpBambooButton from '../components/grove/HelpBambooButton';
 import ProfileSettings from '../components/ProfileSettings';
 import BadgesShelf from '../components/BadgesShelf';
 import { knownBadges } from '../data/badges';
@@ -86,11 +88,17 @@ const DEFAULT_PRIVACY = {
   house: DEFAULT_HOUSE_VISIBILITY,
 };
 
-function Avatar({ name, size = 48, color = '#4A90D9', level, online = false, photoURL = null }) {
+/**
+ * A face. Another student's (`uid` given) goes through the shared UserAvatar,
+ * so their photo is the same as everywhere else (lib/avatars).
+ */
+function Avatar({ uid, name, size = 48, color = '#4A90D9', level, online = false, photoURL = null }) {
   const { t } = useTranslation();
   return (
     <div style={{ position: 'relative', flexShrink: 0 }}>
-      {photoURL ? (
+      {uid ? (
+        <UserAvatar uid={uid} pseudo={name} size={size} hint={photoURL} />
+      ) : photoURL ? (
         <img src={photoURL} alt={name || ''}
           style={{ width: size, height: size, borderRadius: '50%', objectFit: 'cover', display: 'block',
             boxShadow: `0 0 16px ${color}40` }} />
@@ -481,7 +489,7 @@ export default function PageProfile({ user, onOpenConv, actions = null }) {
                   <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}
                     style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 12px',
                       background: 'var(--accent-subtle)', border: '1px solid var(--accent)', borderRadius: 10 }}>
-                    <Avatar name={searchResult.pseudo} size={36} color={`hsl(${(searchResult.uid?.charCodeAt(0) * 47 || 0) % 360},60%,50%)`} />
+                    <Avatar uid={searchResult.uid} name={searchResult.pseudo} size={36} />
                     <div style={{ flex: 1 }}>
                       <div style={{ fontSize: '.85rem', fontWeight: 700, color: 'var(--text-primary)' }}>{searchResult.pseudo}</div>
                       <div style={{ ...WITH_ICON, gap: 3, fontSize: '.65rem', color: 'var(--text-muted)' }}>
@@ -516,13 +524,12 @@ export default function PageProfile({ user, onOpenConv, actions = null }) {
                 <EmptyState icon={Users} description={t('profile.noFriends')} style={{ padding: '1.5rem 1rem' }} />
               ) : friends.map(f => {
                 const online = !!friendsOnline[f.uid];
-                const fColor = `hsl(${(f.uid?.charCodeAt(0) * 47 || 0) % 360},60%,50%)`;
                 return (
                   <motion.div key={f.uid} initial={{ opacity: 0, x: -8 }} animate={{ opacity: 1, x: 0 }}
                     style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px',
                       background: 'var(--bg-card-hover)', border: `1px solid ${online ? 'rgba(39,174,96,.3)' : 'var(--border)'}`,
                       borderRadius: 10, transition: 'border-color .3s' }}>
-                    <Avatar name={f.pseudo} size={38} color={fColor} online={online} photoURL={f.photoURL || null} />
+                    <Avatar uid={f.uid} name={f.pseudo} size={38} online={online} photoURL={f.photoURL || null} />
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div style={{ fontSize: '.84rem', fontWeight: 600, color: 'var(--text-primary)' }}>{f.pseudo}</div>
                       <div style={{ ...WITH_ICON, gap: 5, fontSize: '.62rem', color: online ? '#27AE60' : 'var(--text-muted)' }}>
@@ -531,6 +538,8 @@ export default function PageProfile({ user, onOpenConv, actions = null }) {
                         {online ? t('profile.online') : t('profile.offline')}
                       </div>
                     </div>
+                    {/* One of my drops for their bamboo (lib/bamboo) */}
+                    <HelpBambooButton user={user} targetUid={f.uid} name={f.pseudo} shrink />
                     {onOpenConv && (
                       <motion.button whileHover={{ scale: 1.05 }} whileTap={{ scale: .95 }}
                         onClick={() => onOpenConv({ uid: f.uid, pseudo: f.pseudo, photoURL: f.photoURL || null })}
@@ -578,12 +587,11 @@ export default function PageProfile({ user, onOpenConv, actions = null }) {
               {requests.length === 0 ? (
                 <EmptyState icon={Bell} description={t('profile.noRequests')} style={{ padding: '1.5rem 1rem' }} />
               ) : requests.map(req => {
-                const rColor = `hsl(${(req.from?.charCodeAt(0) * 47 || 0) % 360},60%,50%)`;
                 return (
                   <motion.div key={req.id} initial={{ opacity: 0, x: -8 }} animate={{ opacity: 1, x: 0 }}
                     style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px',
                       background: 'var(--accent-subtle)', border: '1px solid var(--accent)', borderRadius: 10 }}>
-                    <Avatar name={req.fromPseudo} size={38} color={rColor} />
+                    <Avatar uid={req.from} name={req.fromPseudo} size={38} />
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div style={{ fontSize: '.84rem', fontWeight: 600, color: 'var(--text-primary)' }}>{req.fromPseudo}</div>
                       <div style={{ fontSize: '.62rem', color: 'var(--text-muted)' }}>
