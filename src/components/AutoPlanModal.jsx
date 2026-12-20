@@ -1,515 +1,649 @@
 /**
  * AutoPlanModal — settings and live preview of the automatic revision plan.
  * --------------------------------------------------------------------------
- * The student sets the period, the days and hours available, the daily study
- * time, the session length and the subjects; the plan (lib/autoPlan.js) is
- * recomputed live and previewed day by day. Nothing is written until "Add to
- * my planner".
+ * Two halves. On the left, the settings, as six short steps written the way
+ * a student would answer them:
+ *   1. the period — from a day to a day (shortcuts: 1 or 2 weeks, a month,
+ *      until the last exam);
+ *   2. their time — the days, the study time of a day and the session length
+ *      (any value, in 5-minute steps), the time windows (any minute), the
+ *      break between sessions, how many sessions of one subject a day, and,
+ *      when the week is not the same every day, a time and windows per day;
+ *   3. their unavailabilities — a day, a few days or a time slot where
+ *      nothing goes (25 December…), and exam days kept free;
+ *   4. their agenda — whether to work around the imported calendars (and
+ *      which ones, all-day events included) and around the blocks already in
+ *      the planner, or to ignore them; whether to replace the current plan;
+ *   5. what to revise — subjects and chapters;
+ *   6. how many passes — their own targets (revision tracker), the same
+ *      number for every chapter, or as many as the time allows; weak
+ *      chapters, spacing, general review.
+ * On the right, the plan, recomputed live (lib/autoPlan): how many sessions,
+ * whether everything fits, and a calendar of the period (PlanPreview).
+ * Nothing is written until "Add to my planner".
  *
- * The plan used to be a black box: a list of blocks appeared and nothing said
- * where they came from. Three things now make it readable:
- *   - the RULES, in four short lines, at the top;
- *   - what it COUNTED for these settings (chapters, weak chapters, exams) and
- *     what it worked around (existing blocks, calendar events);
- *   - the time AVAILABLE against the time NEEDED, as one bar, with the three
- *     settings to change when it does not fit.
+ * The settings are remembered on this device (localStorage, SETTINGS_KEY) for
+ * the next plan; dates in the past and subjects that no longer exist fall away.
  *
- * An existing automatic plan (future, unfinished blocks marked `auto`) can be
- * replaced by the new one, or removed on its own.
- *
- * Props: { subjects, blocks, events, onApply(blocks, replace), onRemove(), onClose }
+ * Props: { subjects, blocks, events, calendars, revCounts, visibleHours: { from, to } (hours),
+ *          onApply(blocks, replace), onRemove(), onClose }
  */
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import {
-  Wand2, X, AlertTriangle, Trash2, CalendarPlus, BookOpen, HeartCrack, GraduationCap,
-  CalendarX, Info, Plus, Minus, ChevronDown, ChevronRight, RotateCcw,
+  Wand2, X, AlertTriangle, Trash2, CalendarPlus, BookOpen, HeartCrack, GraduationCap, CalendarX,
+  Info, Plus, Minus, ChevronDown, ChevronRight, RotateCcw, Target, Repeat, Hourglass, CheckCircle2, SlidersHorizontal,
 } from 'lucide-react';
 import { useTranslation } from '../i18n';
-import { generateRevisionPlan, pendingAutoBlocks } from '../lib/autoPlan';
-import { formatDuration } from '../lib/duration';
+import {
+  generateRevisionPlan, pendingAutoBlocks, planDefaults, chapterList, basePasses, hasPassGoals, localDayKey, parseDay,
+} from '../lib/autoPlan';
 import { Button } from './ui';
+import { MinutesField, TimeRange, Choice, Toggle, Counter } from './autoplan/PlanFields';
+import { minutesLabel } from './autoplan/planFormat';
+import PlanPreview from './autoplan/PlanPreview';
+import styles from './autoplan/AutoPlan.module.css';
 
-const WEEK_OPTIONS = [1, 2, 3, 4, 6, 8];
-/** A new window is added here when there is room after the last one. */
-const NEW_WINDOW = { from: 14, to: 18 };
-const SESSION_OPTIONS = [0.75, 1, 1.5, 2];
-const HOURS = Array.from({ length: 19 }, (_, i) => i + 6); // 6h … 24h
+/** Where the settings are kept between two plans (this device only). */
+const SETTINGS_KEY = 'blokly-autoplan-v1';
+const NEW_WINDOW = { from: 14 * 60, to: 18 * 60 };
+const DAILY_PRESETS = [60, 120, 180, 240, 360];
+const SESSION_PRESETS = [25, 45, 60, 90, 120];
+const BREAK_PRESETS = [0, 5, 10, 15, 30];
 
-/** Local YYYY-MM-DD, what a date input reads and writes. */
-function dayValue(d) {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+
+/** Subjects the plan can work on: those with chapters. */
+const plannable = s => (s.chapters || []).length > 0 || Number(s.chaps) > 0;
+/** Subjects ticked by default: those with a chapter still to learn. */
+const hasPending = s => chapterList(s).some(c => !c.done);
+
+function readSaved() {
+  try { return JSON.parse(localStorage.getItem(SETTINGS_KEY) || 'null'); } catch { return null; }
 }
 
-function clock(h, lang) {
-  const hh = Math.floor(h);
-  const mm = String(Math.round((h % 1) * 60)).padStart(2, '0');
-  return lang === 'fr' ? `${hh}h${mm === '00' ? '' : mm}` : `${String(hh).padStart(2, '0')}:${mm}`;
+/** The settings to start from: the saved ones, brought up to date, over the defaults. */
+function initialOptions(subjects, revCounts, now) {
+  const base = planDefaults(now);
+  const today = localDayKey(now);
+  const candidates = subjects.filter(plannable);
+  // Until the last exam ahead (at most 16 weeks), or two weeks.
+  const lastExam = candidates.map(s => parseDay(s.date)).filter(d => d && d >= parseDay(today))
+    .sort((a, b) => b - a)[0];
+  const endDefault = lastExam && lastExam <= addDays(now, 16 * 7) ? localDayKey(lastExam) : base.endDate;
+  const saved = readSaved() || {};
+  const off = new Set((saved.offSubjects || []).map(String));
+  const opts = {
+    ...base,
+    ...saved,
+    startDate: saved.startDate && saved.startDate > today ? saved.startDate : today,
+    endDate: saved.endDate && saved.endDate >= today ? saved.endDate : endDefault,
+    exclusions: (saved.exclusions || []).filter(x => (x.to || x.from) >= today),
+    subjectIds: candidates.filter(s => hasPending(s) && !off.has(String(s.id))).map(s => String(s.id)),
+    chapters: saved.chapters || {},
+    passMode: saved.passMode || (candidates.some(s => hasPassGoals(revCounts, s.id)) ? 'goals' : 'fixed'),
+  };
+  delete opts.offSubjects;
+  if (opts.endDate < opts.startDate) opts.endDate = opts.startDate;
+  return opts;
 }
 
-/** One "here is what I found" figure. Never a control: it only reports. */
-function Fact({ icon: Icon, value, label, tone }) {
+/** One numbered step of the settings. */
+function Step({ n, title, hint, children }) {
   return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 10px', borderRadius: 12, background: 'var(--bg-card-hover)' }}>
-      <Icon size={15} aria-hidden="true" style={{ flexShrink: 0, color: tone || 'var(--accent)' }} />
-      <div style={{ minWidth: 0 }}>
-        <div style={{ fontSize: '.82rem', fontWeight: 800, color: 'var(--text-primary)', lineHeight: 1.1 }}>{value}</div>
-        <div style={{ fontSize: '.62rem', color: 'var(--text-muted)', lineHeight: 1.25 }}>{label}</div>
-      </div>
+    <section className={styles.step}>
+      <header className={styles.stepHead}>
+        <span className={styles.stepNum} aria-hidden="true">{n}</span>
+        <div>
+          <h3 className={styles.stepTitle}>{title}</h3>
+          {hint && <p className={styles.stepHint}>{hint}</p>}
+        </div>
+      </header>
+      <div className={styles.stepBody}>{children}</div>
+    </section>
+  );
+}
+
+/** A labelled setting inside a step. */
+function Field({ label, htmlFor, hint, children, inline = false }) {
+  return (
+    <div className={inline ? styles.fieldInline : styles.field}>
+      {htmlFor ? <label htmlFor={htmlFor} className={styles.fieldLabel}>{label}</label> : <span className={styles.fieldLabel}>{label}</span>}
+      {children}
+      {hint && <span className={styles.fieldHint}>{hint}</span>}
     </div>
   );
 }
 
-/** One rule of the plan, written the way a student would say it. */
-function Rule({ children }) {
+/** Time windows: any minute, added and removed freely. */
+function WindowsEditor({ windows, onChange, t }) {
   return (
-    <li style={{ display: 'flex', gap: 7, alignItems: 'flex-start', fontSize: '.73rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-      <span aria-hidden="true" style={{ width: 5, height: 5, borderRadius: '50%', background: 'var(--accent)', flexShrink: 0, marginTop: 7 }} />
-      <span>{children}</span>
-    </li>
+    <div className={styles.windows}>
+      {windows.map((w, i) => (
+        <div key={i} className={styles.windowRow}>
+          <TimeRange value={w} labelFrom={t('autoPlan.startHour')} labelTo={t('autoPlan.endHour')}
+            onChange={v => onChange(windows.map((x, j) => (j === i ? v : x)))} />
+          <button type="button" className={styles.iconBtn} disabled={windows.length < 2}
+            aria-label={t('autoPlan.removeWindow')} title={t('autoPlan.removeWindow')}
+            onClick={() => onChange(windows.filter((_, j) => j !== i))}><Minus size={14} /></button>
+        </div>
+      ))}
+      <button type="button" className={styles.addBtn}
+        onClick={() => {
+          const last = windows[windows.length - 1];
+          const from = last ? Math.min(23 * 60, last.to + 60) : NEW_WINDOW.from;
+          onChange([...windows, last ? { from, to: Math.min(1439, from + 3 * 60) } : NEW_WINDOW]);
+        }}>
+        <Plus size={13} /> {t('autoPlan.addWindow')}
+      </button>
+    </div>
   );
 }
 
-export default function AutoPlanModal({ subjects, blocks, events, onApply, onRemove, onClose }) {
+/** One unavailability: a day (or several), whole or a time slot. */
+function ExclusionRow({ value, onChange, onRemove, min, t }) {
+  const whole = value.start == null;
+  return (
+    <div className={styles.offRow}>
+      <input type="date" className={styles.date} value={value.from} min={min} aria-label={t('autoPlan.offDate')}
+        onChange={e => e.target.value && onChange({ ...value, from: e.target.value, to: value.to && value.to < e.target.value ? '' : value.to })} />
+      <span className={styles.offUntil}>{t('autoPlan.until')}</span>
+      <input type="date" className={styles.date} value={value.to || ''} min={value.from} aria-label={t('autoPlan.offUntil')}
+        onChange={e => onChange({ ...value, to: e.target.value })} />
+      <div className={styles.segment} role="group">
+        <button type="button" aria-pressed={whole} onClick={() => onChange({ ...value, start: undefined, end: undefined })}>
+          {t('autoPlan.wholeDay')}
+        </button>
+        <button type="button" aria-pressed={!whole} onClick={() => !whole || onChange({ ...value, start: 14 * 60, end: 18 * 60 })}>
+          {t('autoPlan.timeSlot')}
+        </button>
+      </div>
+      {!whole && (
+        <TimeRange value={{ from: value.start, to: value.end }} labelFrom={t('autoPlan.startHour')} labelTo={t('autoPlan.endHour')}
+          onChange={v => onChange({ ...value, start: v.from, end: v.to })} />
+      )}
+      <button type="button" className={styles.iconBtn} aria-label={t('autoPlan.removeOff')} title={t('autoPlan.removeOff')}
+        onClick={onRemove}><X size={14} /></button>
+    </div>
+  );
+}
+
+export default function AutoPlanModal({
+  subjects, blocks, events = [], calendars = [], revCounts = {}, visibleHours = { from: 0, to: 24 },
+  onApply, onRemove, onClose,
+}) {
   const { t, lang, formatDate } = useTranslation();
   const [now] = useState(() => new Date());
+  const today = localDayKey(now);
   const pending = useMemo(() => pendingAutoBlocks(blocks, now), [blocks, now]);
-  const candidates = subjects.filter(s => (s.chapters || []).some(c => c?.status !== 'done') || (!s.chapters?.length && s.chaps));
+  const candidates = subjects.filter(plannable);
 
-  const [opts, setOpts] = useState({
-    weeks: 2,
-    days: [true, true, true, true, true, false, false],
-    dailyHours: 2,
-    windows: [{ from: 9, to: 12 }, { from: 14, to: 19 }],
-    sessionHours: 1.5,
-    finalReview: true,
-    weakExtra: true,
-    includeDone: false,
-    startDate: dayValue(now),
-    subjectIds: candidates.map(s => String(s.id)),
-    // null for a subject = every chapter of it; an array = the chosen ones.
-    chapters: {},
-  });
-  // Which subject has its chapter list open.
+  const [opts, setOpts] = useState(() => initialOptions(subjects, revCounts, now));
   const [openSubject, setOpenSubject] = useState(null);
+  const [perDayOpen, setPerDayOpen] = useState(() => opts.dayMinutes.some(v => v != null) || opts.dayWindows.some(Boolean));
   const [replace, setReplace] = useState(true);
-  const [showRules, setShowRules] = useState(true);
+  const [showRules, setShowRules] = useState(false);
+  const [selectedDay, setSelectedDay] = useState(null);
+  const sideRef = useRef(null); // the plan, reached from the footer on a phone (it comes after the settings)
   const set = (k, v) => setOpts(o => ({ ...o, [k]: v }));
+  const setAt = (k, i, v) => setOpts(o => ({ ...o, [k]: o[k].map((x, j) => (j === i ? v : x)) }));
 
-  /** The chapters of a subject, in the shape the picker needs. */
-  function chaptersOf(subject) {
-    const list = Array.isArray(subject.chapters) && subject.chapters.length
-      ? subject.chapters
-      : Array.from({ length: Number(subject.chaps) || 0 }, (_, i) => ({ name: '', status: i < (Number(subject.chapsDone) || 0) ? 'done' : 'todo' }));
-    return list.map((c, i) => ({ index: i, name: c?.name || '', done: c?.status === 'done', conf: Number(subject.conf?.[i]) || 0 }));
-  }
+  // Remember the settings for the next plan (subjects as the ones left out,
+  // so a new subject is in by default).
+  useEffect(() => {
+    const offSubjects = candidates.filter(s => !opts.subjectIds.includes(String(s.id))).map(s => String(s.id));
+    const keep = { ...opts, offSubjects };
+    delete keep.subjectIds;
+    try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(keep)); } catch { /* private mode: nothing kept */ }
+  }, [opts]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  /** Chapters of a subject currently in the plan (null = all of them). */
+  const anyGoals = candidates.some(s => hasPassGoals(revCounts, s.id));
   const pickedOf = id => opts.chapters[String(id)] ?? null;
 
   function toggleChapter(subject, index) {
-    const all = chaptersOf(subject).map(c => c.index);
+    const all = chapterList(subject).map(c => c.index);
     const current = pickedOf(subject.id) ?? all;
     const next = current.includes(index) ? current.filter(i => i !== index) : [...current, index].sort((a, b) => a - b);
-    setOpts(o => ({
-      ...o,
-      chapters: { ...o.chapters, [String(subject.id)]: next.length === all.length ? null : next },
-    }));
+    setOpts(o => ({ ...o, chapters: { ...o.chapters, [String(subject.id)]: next.length === all.length ? null : next } }));
   }
+  const setAllChapters = (subject, on) => setOpts(o => ({ ...o, chapters: { ...o.chapters, [String(subject.id)]: on ? null : [] } }));
 
-  function setAllChapters(subject, on) {
-    setOpts(o => ({ ...o, chapters: { ...o.chapters, [String(subject.id)]: on ? null : [] } }));
-  }
-
-  function setWindow(i, key, value) {
-    setOpts(o => ({
-      ...o,
-      windows: o.windows.map((w, j) => {
-        if (j !== i) return w;
-        const next = { ...w, [key]: value };
-        // Keep the pair valid without arguing with the student about it.
-        if (key === 'from') next.to = Math.max(next.to, value + 1);
-        else next.from = Math.min(next.from, value - 1);
-        return next;
-      }),
-    }));
-  }
-
+  // ── The plan ──
   const plan = useMemo(() => {
     const pendingSet = new Set(pending);
     const base = replace ? blocks.filter(b => !pendingSet.has(b)) : blocks;
     return generateRevisionPlan({
-      subjects, blocks: base, events, now, options: opts,
+      subjects, blocks: base, events, revCounts, now, options: opts,
       labels: {
         finalReview: t('autoPlan.finalReview'),
-        secondPass: t('autoPlan.secondPass'),
         refresher: t('autoPlan.refresher'),
         chapter: t('autoPlan.chapterShort', { n: '{n}' }),
+        pass: t('autoPlan.pass', { n: '{n}' }),
+        passOf: t('autoPlan.passOf', { n: '{n}', total: '{total}' }),
       },
     });
-  }, [subjects, blocks, events, now, opts, replace, pending, t]);
-
-  // Preview grouped by day.
-  const byDay = useMemo(() => {
-    const map = new Map();
-    for (const b of plan.blocks) {
-      const list = map.get(b.dateStr) || [];
-      list.push(b);
-      map.set(b.dateStr, list);
-    }
-    return [...map.entries()];
-  }, [plan]);
-
-  // What the plan reports about itself, and how full the period would be.
+  }, [subjects, blocks, events, revCounts, now, opts, replace, pending, t]);
   const x = plan.explain;
-  const fillPct = x.capacityHours > 0 ? Math.min(100, Math.round((x.neededHours / x.capacityHours) * 100)) : 100;
+  const fillPct = x.capacityMinutes > 0 ? Math.min(100, Math.round((x.neededMinutes / x.capacityMinutes) * 100)) : 100;
+  const outside = plan.blocks.some(b => b.hour < visibleHours.from || b.hour + b.dur > visibleHours.to + 1e-9);
+
+  // ── Period shortcuts ──
+  const start = parseDay(opts.startDate) || now;
+  const lastExam = candidates.filter(s => opts.subjectIds.includes(String(s.id)))
+    .map(s => parseDay(s.date)).filter(d => d && d >= start).sort((a, b) => b - a)[0] || null;
+  const periodDays = Math.round((parseDay(opts.endDate) - start) / 86_400_000) + 1;
+  const quick = [
+    { key: '1w', label: t('autoPlan.quick1w'), end: addDays(start, 6) },
+    { key: '2w', label: t('autoPlan.quick2w'), end: addDays(start, 13) },
+    { key: '1m', label: t('autoPlan.quick1m'), end: addDays(new Date(start.getFullYear(), start.getMonth() + 1, start.getDate()), -1) },
+    ...(lastExam ? [{ key: 'exam', label: t('autoPlan.quickExams'), end: lastExam }] : []),
+  ];
+
+  // Imported events that fall in the period (the question only makes sense with some).
+  const end = addDays(parseDay(opts.endDate) || start, 1);
+  const eventsInPeriod = events.filter(e => e.start < end && e.end > start).length;
+  const keptCalendars = opts.calendarIds ? new Set(opts.calendarIds) : null;
 
   const dayNames = Array.from({ length: 7 }, (_, i) => formatDate(new Date(2024, 0, 1 + i), { weekday: 'short' }).replace(/\.$/, ''));
-  const subjectOf = id => subjects.find(s => String(s.id) === String(id));
-  // dateStr is toISOString() of the local midnight: the real day is found from weekOffset + day.
-  const realDay = b => {
-    const mon = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7));
-    return new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + b.weekOffset * 7 + b.day);
-  };
+  const dayNamesLong = Array.from({ length: 7 }, (_, i) => formatDate(new Date(2024, 0, 1 + i), { weekday: 'long' }));
 
-  const field = {
-    padding: '7px 9px', borderRadius: 10, border: '1px solid var(--border)', background: 'var(--bg-input)',
-    color: 'var(--text-primary)', fontSize: '.78rem', fontFamily: 'var(--font-family)', width: '100%', boxSizing: 'border-box',
-  };
-  const label = { display: 'block', fontSize: '.68rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: 4 };
-  const chip = active => ({
-    padding: '5px 10px', borderRadius: 99, border: 'none', cursor: 'pointer', fontSize: '.72rem', fontWeight: active ? 700 : 500,
-    background: active ? 'var(--accent-subtle)' : 'var(--bg-card)', color: active ? 'var(--text-primary)' : 'var(--text-muted)',
-    display: 'inline-flex', alignItems: 'center', gap: 6,
-  });
+  const passesHint = opts.passMode === 'goals' && !anyGoals ? t('autoPlan.passGoalsNone') : null;
 
   return (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
       role="dialog" aria-modal="true" aria-label={t('autoPlan.title')}
-      onClick={e => e.target === e.currentTarget && onClose()}
-      style={{ position: 'fixed', inset: 0, zIndex: 1100, background: 'rgba(0,0,0,.6)', backdropFilter: 'blur(10px)',
-        display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
-      <motion.div initial={{ y: 16, scale: .97 }} animate={{ y: 0, scale: 1 }} transition={{ duration: .22, ease: 'easeOut' }}
-        style={{ width: 640, maxWidth: '100%', maxHeight: '92vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 16,
-          background: 'var(--bg-modal)', borderRadius: 22, padding: '1.3rem', boxShadow: 'var(--card-shadow)' }}>
+      onClick={e => e.target === e.currentTarget && onClose()} className={styles.backdrop}>
+      <motion.div initial={{ y: 16, scale: .98 }} animate={{ y: 0, scale: 1 }} transition={{ duration: .24, ease: 'easeOut' }}
+        className={styles.panel}>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          <span style={{ width: 38, height: 38, borderRadius: 12, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center',
-            background: 'var(--accent-subtle)', color: 'var(--accent)' }}>
-            <Wand2 size={18} aria-hidden="true" />
-          </span>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontSize: '.98rem', fontWeight: 800, color: 'var(--text-primary)' }}>{t('autoPlan.title')}</div>
-            <div style={{ fontSize: '.7rem', color: 'var(--text-muted)', lineHeight: 1.45 }}>{t('autoPlan.hint')}</div>
+        <header className={styles.head}>
+          <span className={styles.headIcon} aria-hidden="true"><Wand2 size={20} /></span>
+          <div className={styles.headText}>
+            <h2>{t('autoPlan.title')}</h2>
+            <p>{t('autoPlan.hint')}</p>
           </div>
-          <button type="button" onClick={onClose} aria-label={t('docs.close')}
-            style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', display: 'flex', alignSelf: 'flex-start' }}>
-            <X size={18} />
-          </button>
-        </div>
+          <button type="button" onClick={onClose} aria-label={t('docs.close')} className={styles.close}><X size={18} /></button>
+        </header>
 
         {candidates.length === 0 ? (
-          <div style={{ fontSize: '.8rem', color: 'var(--text-muted)', lineHeight: 1.5 }}>{t('autoPlan.nothingToPlan')}</div>
+          <p className={styles.nothing}>{t('autoPlan.nothingToPlan')}</p>
         ) : (
-          <>
-            {/* Settings */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: 10 }}>
-              <div>
-                <label style={label} htmlFor="ap-weeks">{t('autoPlan.period')}</label>
-                <select id="ap-weeks" style={field} value={opts.weeks} onChange={e => set('weeks', Number(e.target.value))}>
-                  {WEEK_OPTIONS.map(w => <option key={w} value={w}>{t('autoPlan.weeks', { count: w })}</option>)}
-                </select>
-              </div>
-              <div>
-                <label style={label} htmlFor="ap-daily">{t('autoPlan.dailyTime')}</label>
-                <select id="ap-daily" style={field} value={opts.dailyHours} onChange={e => set('dailyHours', Number(e.target.value))}>
-                  {[1, 1.5, 2, 2.5, 3, 4, 5, 6, 8].map(h => <option key={h} value={h}>{formatDuration(h, lang)}</option>)}
-                </select>
-              </div>
-              <div>
-                <label style={label} htmlFor="ap-session">{t('autoPlan.session')}</label>
-                <select id="ap-session" style={field} value={opts.sessionHours} onChange={e => set('sessionHours', Number(e.target.value))}>
-                  {SESSION_OPTIONS.map(h => <option key={h} value={h}>{formatDuration(h, lang)}</option>)}
-                </select>
-              </div>
-              <div>
-                <label style={label} htmlFor="ap-start">{t('autoPlan.startDate')}</label>
-                <input id="ap-start" type="date" style={field} value={opts.startDate}
-                  min={dayValue(now)}
-                  onChange={e => set('startDate', e.target.value || dayValue(now))} />
-              </div>
-            </div>
+          <div className={styles.body}>
+            {/* ── Settings ── */}
+            <div className={styles.settings}>
+              <Step n={1} title={t('autoPlan.stepPeriod')}>
+                <div className={styles.dates}>
+                  <Field label={t('autoPlan.from')} htmlFor="ap-start">
+                    <input id="ap-start" type="date" className={styles.date} value={opts.startDate} min={today}
+                      onChange={e => {
+                        const v = e.target.value || today;
+                        setOpts(o => ({ ...o, startDate: v < today ? today : v, endDate: o.endDate < v ? v : o.endDate }));
+                      }} />
+                  </Field>
+                  <Field label={t('autoPlan.to')} htmlFor="ap-end">
+                    <input id="ap-end" type="date" className={styles.date} value={opts.endDate} min={opts.startDate}
+                      onChange={e => set('endDate', e.target.value && e.target.value >= opts.startDate ? e.target.value : opts.startDate)} />
+                  </Field>
+                  <span className={styles.periodLen}>{t('autoPlan.periodDays', { count: periodDays })}</span>
+                </div>
+                <div className={styles.chips}>
+                  {quick.map(q => {
+                    const v = localDayKey(q.end);
+                    return (
+                      <button key={q.key} type="button" className={styles.chip} aria-pressed={opts.endDate === v}
+                        onClick={() => set('endDate', v)}>{q.label}</button>
+                    );
+                  })}
+                </div>
+              </Step>
 
-            {/* Time windows */}
-            <div>
-              <div style={label}>{t('autoPlan.windows')}</div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                {opts.windows.map((w, i) => (
-                  <div key={i} style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                    <select aria-label={t('autoPlan.startHour')} style={{ ...field, width: 'auto', flex: 1 }} value={w.from}
-                      onChange={e => setWindow(i, 'from', Number(e.target.value))}>
-                      {HOURS.slice(0, -1).map(h => <option key={h} value={h}>{clock(h, lang)}</option>)}
-                    </select>
-                    <span aria-hidden="true" style={{ color: 'var(--text-muted)', fontSize: '.8rem' }}>–</span>
-                    <select aria-label={t('autoPlan.endHour')} style={{ ...field, width: 'auto', flex: 1 }} value={w.to}
-                      onChange={e => setWindow(i, 'to', Number(e.target.value))}>
-                      {HOURS.slice(1).map(h => <option key={h} value={h}>{clock(h, lang)}</option>)}
-                    </select>
-                    <button type="button" aria-label={t('autoPlan.removeWindow')} title={t('autoPlan.removeWindow')}
-                      disabled={opts.windows.length < 2}
-                      onClick={() => set('windows', opts.windows.filter((_, j) => j !== i))}
-                      style={{ display: 'flex', padding: 7, borderRadius: 9, border: '1px solid var(--border)', background: 'var(--bg-card)',
-                        color: 'var(--text-muted)', cursor: opts.windows.length < 2 ? 'not-allowed' : 'pointer', opacity: opts.windows.length < 2 ? .4 : 1 }}>
-                      <Minus size={13} />
-                    </button>
+              <Step n={2} title={t('autoPlan.stepTime')} hint={t('autoPlan.stepTimeHint')}>
+                <Field label={t('autoPlan.days')}>
+                  <div className={styles.daysRow}>
+                    {dayNames.map((d, i) => (
+                      <button key={i} type="button" className={styles.dayChip} aria-pressed={opts.days[i]}
+                        aria-label={dayNamesLong[i]} onClick={() => setAt('days', i, !opts.days[i])}>{d}</button>
+                    ))}
                   </div>
-                ))}
-                <button type="button" onClick={() => set('windows', [...opts.windows, NEW_WINDOW])}
-                  style={{ alignSelf: 'flex-start', display: 'inline-flex', alignItems: 'center', gap: 6, padding: '6px 12px', borderRadius: 99,
-                    border: '1px dashed var(--border-strong)', background: 'transparent', color: 'var(--text-secondary)',
-                    fontSize: '.72rem', fontWeight: 600, cursor: 'pointer' }}>
-                  <Plus size={13} /> {t('autoPlan.addWindow')}
+                </Field>
+                <div className={styles.twoCols}>
+                  <Field label={t('autoPlan.dailyTime')} hint={t('autoPlan.dailyHint')}>
+                    <MinutesField id="ap-daily" value={opts.dailyMinutes} onChange={v => set('dailyMinutes', v)}
+                      min={15} max={16 * 60} step={15} unit="hours" presets={DAILY_PRESETS} label={t('autoPlan.dailyTime')} />
+                  </Field>
+                  <Field label={t('autoPlan.session')} hint={t('autoPlan.sessionHint')}>
+                    <MinutesField id="ap-session" value={opts.sessionMinutes} onChange={v => set('sessionMinutes', v)}
+                      min={10} max={6 * 60} step={5} unit="minutes" presets={SESSION_PRESETS} label={t('autoPlan.session')} />
+                  </Field>
+                </div>
+                <Field label={t('autoPlan.windows')} hint={t('autoPlan.windowsHint')}>
+                  <WindowsEditor windows={opts.windows} onChange={v => set('windows', v)} t={t} />
+                </Field>
+                <div className={styles.twoCols}>
+                  <Field label={t('autoPlan.breakTime')}>
+                    <div className={styles.chips}>
+                      {BREAK_PRESETS.map(m => (
+                        <button key={m} type="button" className={styles.chip} aria-pressed={opts.breakMinutes === m}
+                          onClick={() => set('breakMinutes', m)}>{m === 0 ? t('autoPlan.noBreak') : minutesLabel(m, lang)}</button>
+                      ))}
+                    </div>
+                  </Field>
+                  <Field label={t('autoPlan.perSubjectCap')}>
+                    <div className={styles.chips}>
+                      {[0, 1, 2, 3].map(n => (
+                        <button key={n} type="button" className={styles.chip} aria-pressed={opts.maxPerSubjectPerDay === n}
+                          onClick={() => set('maxPerSubjectPerDay', n)}>{n === 0 ? t('autoPlan.noLimit') : n}</button>
+                      ))}
+                    </div>
+                  </Field>
+                </div>
+
+                <button type="button" className={styles.disclose} aria-expanded={perDayOpen} onClick={() => setPerDayOpen(o => !o)}>
+                  <SlidersHorizontal size={14} aria-hidden="true" />
+                  <span>{t('autoPlan.perDay')}</span>
+                  {perDayOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
                 </button>
-              </div>
-              <div style={{ fontSize: '.66rem', color: 'var(--text-muted)', marginTop: 5 }}>{t('autoPlan.windowsHint')}</div>
-            </div>
-
-            <div>
-              <div style={label}>{t('autoPlan.days')}</div>
-              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                {dayNames.map((d, i) => (
-                  <button key={i} type="button" aria-pressed={opts.days[i]} style={chip(opts.days[i])}
-                    onClick={() => set('days', opts.days.map((v, j) => (j === i ? !v : v)))}>{d}</button>
-                ))}
-              </div>
-            </div>
-
-            <div>
-              <div style={label}>{t('autoPlan.subjects')}</div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                {candidates.map(s => {
-                  const on = opts.subjectIds.includes(String(s.id));
-                  const open = openSubject === String(s.id);
-                  const chapters = chaptersOf(s);
-                  const picked = pickedOf(s.id);
-                  const inPlan = chapters.filter(c => (!picked || picked.includes(c.index)) && (!c.done || opts.includeDone)).length;
-                  return (
-                    <div key={s.id} style={{ borderRadius: 12, background: on ? 'var(--bg-card)' : 'transparent',
-                      border: `1px solid ${on ? 'var(--border)' : 'transparent'}` }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '7px 9px' }}>
-                        <button type="button" aria-pressed={on} style={{ ...chip(on), flex: 1, justifyContent: 'flex-start', minWidth: 0 }}
-                          onClick={() => set('subjectIds', on ? opts.subjectIds.filter(x => x !== String(s.id)) : [...opts.subjectIds, String(s.id)])}>
-                          <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: '50%', flexShrink: 0, background: s.color || 'var(--accent)' }} />
-                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.name}</span>
-                          {s.date && <span style={{ opacity: .7, fontSize: '.64rem', flexShrink: 0 }}>{formatDate(new Date(`${s.date}T12:00:00`), { day: 'numeric', month: 'short' })}</span>}
-                        </button>
-                        {on && chapters.length > 0 && (
-                          <button type="button" onClick={() => setOpenSubject(open ? null : String(s.id))}
-                            aria-expanded={open}
-                            style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '5px 9px', borderRadius: 99,
-                              border: 'none', background: 'transparent', color: 'var(--text-muted)', fontSize: '.68rem', fontWeight: 600, cursor: 'pointer' }}>
-                            {t('autoPlan.chaptersCount', { count: inPlan, total: chapters.length })}
-                            {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-                          </button>
-                        )}
-                      </div>
-
-                      {on && open && (
-                        <div style={{ padding: '0 10px 10px', display: 'flex', flexDirection: 'column', gap: 6 }}>
-                          <div style={{ display: 'flex', gap: 6 }}>
-                            <button type="button" onClick={() => setAllChapters(s, true)}
-                              style={{ ...chip(false), fontSize: '.66rem' }}>{t('autoPlan.selectAll')}</button>
-                            <button type="button" onClick={() => setAllChapters(s, false)}
-                              style={{ ...chip(false), fontSize: '.66rem' }}>{t('autoPlan.selectNone')}</button>
-                          </div>
-                          <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
-                            {chapters.map(c => {
-                              const active = !picked || picked.includes(c.index);
-                              const ignored = c.done && !opts.includeDone;
-                              return (
-                                <button key={c.index} type="button" aria-pressed={active}
-                                  onClick={() => toggleChapter(s, c.index)}
-                                  title={c.name || undefined}
-                                  style={{ ...chip(active), opacity: ignored ? .45 : 1, maxWidth: 190 }}>
-                                  {c.done && <RotateCcw size={11} aria-hidden="true" style={{ flexShrink: 0 }} />}
-                                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                    {t('autoPlan.chapterShort', { n: c.index + 1 })}{c.name ? ` · ${c.name}` : ''}
-                                  </span>
-                                  {c.conf > 0 && c.conf <= 2 && !c.done && (
-                                    <HeartCrack size={11} aria-hidden="true" style={{ flexShrink: 0, color: 'var(--warning)' }} />
-                                  )}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', fontSize: '.76rem', color: 'var(--text-secondary)', cursor: 'pointer' }}>
-                <input type="checkbox" checked={opts.weakExtra} onChange={e => set('weakExtra', e.target.checked)}
-                  style={{ accentColor: 'var(--accent)', marginTop: 2 }} />
-                <span>
-                  {t('autoPlan.weakExtraOption')}
-                  <span style={{ display: 'block', fontSize: '.66rem', color: 'var(--text-muted)' }}>{t('autoPlan.weakExtraHint')}</span>
-                </span>
-              </label>
-              <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', fontSize: '.76rem', color: 'var(--text-secondary)', cursor: 'pointer' }}>
-                <input type="checkbox" checked={opts.includeDone} onChange={e => set('includeDone', e.target.checked)}
-                  style={{ accentColor: 'var(--accent)', marginTop: 2 }} />
-                <span>
-                  {t('autoPlan.includeDoneOption')}
-                  <span style={{ display: 'block', fontSize: '.66rem', color: 'var(--text-muted)' }}>{t('autoPlan.includeDoneHint')}</span>
-                </span>
-              </label>
-              <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: '.76rem', color: 'var(--text-secondary)', cursor: 'pointer' }}>
-                <input type="checkbox" checked={opts.finalReview} onChange={e => set('finalReview', e.target.checked)} style={{ accentColor: 'var(--accent)' }} />
-                {t('autoPlan.finalReviewOption')}
-              </label>
-            </div>
-
-            {pending.length > 0 && (
-              <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: '.76rem', color: 'var(--text-secondary)', cursor: 'pointer' }}>
-                <input type="checkbox" checked={replace} onChange={e => setReplace(e.target.checked)} style={{ accentColor: 'var(--accent)' }} />
-                {t('autoPlan.replaceExisting', { count: pending.length })}
-              </label>
-            )}
-
-            {/* What the plan counted, and whether it fits */}
-            <div style={{ borderRadius: 16, background: 'var(--bg-card)', padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 11 }}>
-              <button type="button" onClick={() => setShowRules(r => !r)} aria-expanded={showRules}
-                style={{ display: 'flex', alignItems: 'center', gap: 7, padding: 0, border: 'none', background: 'transparent',
-                  cursor: 'pointer', fontSize: '.78rem', fontWeight: 800, color: 'var(--text-primary)', textAlign: 'left' }}>
-                <Info size={15} aria-hidden="true" style={{ color: 'var(--accent)' }} />
-                {t('autoPlan.howTitle')}
-                <span style={{ marginLeft: 'auto', fontSize: '.66rem', fontWeight: 600, color: 'var(--text-muted)' }}>
-                  {showRules ? t('autoPlan.hide') : t('autoPlan.show')}
-                </span>
-              </button>
-              {showRules && (
-                <ul style={{ display: 'flex', flexDirection: 'column', gap: 5, margin: 0, padding: 0, listStyle: 'none' }}>
-                  <Rule>{t('autoPlan.rule1')}</Rule>
-                  <Rule>{t('autoPlan.rule2')}</Rule>
-                  <Rule>{t('autoPlan.rule3')}</Rule>
-                  <Rule>{t('autoPlan.rule4')}</Rule>
-                </ul>
-              )}
-
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(128px, 1fr))', gap: 7 }}>
-                <Fact icon={BookOpen} value={x.chapters} label={t('autoPlan.factChapters', { count: x.chapters })} />
-                {x.revisited > 0 && (
-                  <Fact icon={RotateCcw} value={x.revisited} label={t('autoPlan.factRevisited', { count: x.revisited })} tone="var(--success, #27AE60)" />
-                )}
-                <Fact icon={HeartCrack} value={x.weakChapters} label={t('autoPlan.factWeak', { count: x.weakChapters })} tone="var(--warning)" />
-                <Fact icon={GraduationCap} value={x.exams.length} label={t('autoPlan.factExams', { count: x.exams.length })} />
-                <Fact icon={CalendarX} value={x.busyBlocks + x.busyEvents} label={t('autoPlan.factBusy', { count: x.busyBlocks + x.busyEvents })} tone="var(--text-muted)" />
-              </div>
-
-              {/* Time available against time needed */}
-              <div>
-                <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 10, marginBottom: 5 }}>
-                  <span style={{ fontSize: '.72rem', fontWeight: 700, color: 'var(--text-muted)' }}>{t('autoPlan.timeTitle')}</span>
-                  <span style={{ fontSize: '.72rem', color: 'var(--text-secondary)' }}>
-                    {t('autoPlan.timeValue', { needed: formatDuration(x.neededHours, lang), available: formatDuration(x.capacityHours, lang) })}
-                  </span>
-                </div>
-                <div style={{ position: 'relative', height: 9, borderRadius: 9, overflow: 'hidden', background: 'var(--bg-card-hover)' }}>
-                  <div style={{ height: '100%', borderRadius: 9, width: `${fillPct}%`,
-                    background: x.enoughTime ? 'var(--success, #27AE60)' : 'var(--warning)' }} />
-                </div>
-                <div style={{ fontSize: '.66rem', color: 'var(--text-muted)', marginTop: 5, lineHeight: 1.5 }}>
-                  {t('autoPlan.timeHint', { days: x.daysAvailable, daily: formatDuration(opts.dailyHours, lang) })}
-                </div>
-              </div>
-            </div>
-
-            {/* Preview */}
-            <div style={{ borderRadius: 16, background: 'var(--bg-card)', padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <div style={{ fontSize: '.8rem', fontWeight: 800, color: 'var(--text-primary)' }}>
-                {t('autoPlan.summary', { count: plan.blocks.length, hours: formatDuration(plan.hours, lang) })}
-              </div>
-              {plan.unscheduled.length > 0 && (
-                <div role="status" style={{ display: 'flex', gap: 8, alignItems: 'flex-start', fontSize: '.74rem', color: 'var(--warning)', lineHeight: 1.45 }}>
-                  <AlertTriangle size={15} aria-hidden="true" style={{ flexShrink: 0, marginTop: 2 }} />
-                  <span>
-                    {t('autoPlan.notEnoughTime', {
-                      list: plan.unscheduled.map(u => t('autoPlan.missingItem', { count: u.count, name: u.name })).join(', '),
-                    })}
-                    <br />
-                    {t('autoPlan.howToFix')}
-                  </span>
-                </div>
-              )}
-              <div style={{ maxHeight: 260, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 8 }}>
-                {byDay.map(([ds, list]) => (
-                  <div key={ds}>
-                    <div style={{ fontSize: '.68rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: 4 }}>
-                      {formatDate(realDay(list[0]), { weekday: 'long', day: 'numeric', month: 'long' })}
-                    </div>
-                    {list.map((b, i) => {
-                      const s = subjectOf(b.subj);
+                {perDayOpen && (
+                  <div className={styles.perDay}>
+                    <p className={styles.fieldHint}>{t('autoPlan.perDayHint')}</p>
+                    {dayNamesLong.map((name, i) => {
+                      const on = opts.days[i];
+                      const own = Array.isArray(opts.dayWindows[i]);
                       return (
-                        <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '.74rem', padding: '3px 0', color: 'var(--text-secondary)' }}>
-                          <span style={{ width: 88, flexShrink: 0, fontVariantNumeric: 'tabular-nums', color: 'var(--text-muted)' }}>
-                            {clock(b.hour, lang)}–{clock(b.hour + b.dur, lang)}
-                          </span>
-                          <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: '50%', flexShrink: 0, background: s?.color || 'var(--accent)' }} />
-                          <strong style={{ color: 'var(--text-primary)', flexShrink: 0 }}>{s?.name}</strong>
-                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{b.task}</span>
+                        <div key={i} className={styles.perDayRow} data-off={!on || undefined}>
+                          <span className={styles.perDayName}>{name}</span>
+                          {!on ? (
+                            <span className={styles.fieldHint}>{t('autoPlan.dayOff')}</span>
+                          ) : (
+                            <>
+                              <MinutesField value={opts.dayMinutes[i] ?? opts.dailyMinutes} min={0} max={16 * 60} step={15} unit="hours"
+                                label={t('autoPlan.dailyTimeOf', { day: name })} onChange={v => setAt('dayMinutes', i, v === opts.dailyMinutes ? null : v)} />
+                              <div className={styles.segment} role="group" aria-label={t('autoPlan.windows')}>
+                                <button type="button" aria-pressed={!own} onClick={() => setAt('dayWindows', i, null)}>{t('autoPlan.sameWindows')}</button>
+                                <button type="button" aria-pressed={own} onClick={() => own || setAt('dayWindows', i, opts.windows.map(w => ({ ...w })))}>
+                                  {t('autoPlan.ownWindows')}
+                                </button>
+                              </div>
+                              {own && (
+                                <div className={styles.perDayWindows}>
+                                  <WindowsEditor windows={opts.dayWindows[i]} onChange={v => setAt('dayWindows', i, v)} t={t} />
+                                </div>
+                              )}
+                            </>
+                          )}
                         </div>
                       );
                     })}
                   </div>
-                ))}
-                {plan.blocks.length === 0 && (
-                  <div style={{ fontSize: '.74rem', color: 'var(--text-muted)' }}>{t('autoPlan.empty')}</div>
+                )}
+              </Step>
+
+              <Step n={3} title={t('autoPlan.stepOff')} hint={t('autoPlan.offHint')}>
+                {opts.exclusions.length > 0 && (
+                  <div className={styles.offList}>
+                    {opts.exclusions.map((ex, i) => (
+                      <ExclusionRow key={i} value={ex} min={today} t={t}
+                        onChange={v => set('exclusions', opts.exclusions.map((y, j) => (j === i ? v : y)))}
+                        onRemove={() => set('exclusions', opts.exclusions.filter((_, j) => j !== i))} />
+                    ))}
+                  </div>
+                )}
+                <button type="button" className={styles.addBtn}
+                  onClick={() => set('exclusions', [...opts.exclusions, { from: opts.startDate, to: '' }])}>
+                  <Plus size={13} /> {t('autoPlan.addOff')}
+                </button>
+                <Toggle checked={opts.freeExamDays} onChange={v => set('freeExamDays', v)}
+                  label={t('autoPlan.freeExamDays')} hint={t('autoPlan.freeExamDaysHint')} />
+              </Step>
+
+              <Step n={4} title={t('autoPlan.stepAgenda')}>
+                <Field label={t('autoPlan.agendaQuestion')}
+                  hint={calendars.length === 0 ? t('autoPlan.agendaNone') : t('autoPlan.agendaEvents', { count: eventsInPeriod })}>
+                  <div className={styles.segment} role="group" aria-label={t('autoPlan.agendaQuestion')}>
+                    <button type="button" aria-pressed={opts.avoidEvents} disabled={!calendars.length}
+                      onClick={() => set('avoidEvents', true)}>{t('autoPlan.agendaYes')}</button>
+                    <button type="button" aria-pressed={!opts.avoidEvents} disabled={!calendars.length}
+                      onClick={() => set('avoidEvents', false)}>{t('autoPlan.agendaNo')}</button>
+                  </div>
+                </Field>
+                {calendars.length > 0 && opts.avoidEvents && (
+                  <>
+                    {calendars.length > 1 && (
+                      <Field label={t('autoPlan.calendarsKept')}>
+                        <div className={styles.chips}>
+                          {calendars.map(c => {
+                            const on = !keptCalendars || keptCalendars.has(c.id);
+                            return (
+                              <button key={c.id} type="button" className={styles.chip} aria-pressed={on}
+                                onClick={() => {
+                                  const all = calendars.map(k => k.id);
+                                  const cur = opts.calendarIds || all;
+                                  const next = on ? cur.filter(id => id !== c.id) : [...cur, c.id];
+                                  set('calendarIds', next.length === all.length ? null : next);
+                                }}>
+                                <span className={styles.dot} style={{ background: c.color || 'var(--accent)' }} aria-hidden="true" />
+                                {c.name || t('autoPlan.calendar')}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </Field>
+                    )}
+                    <Toggle checked={opts.skipAllDayEvents} onChange={v => set('skipAllDayEvents', v)}
+                      label={t('autoPlan.skipAllDay')} hint={t('autoPlan.skipAllDayHint')} />
+                  </>
+                )}
+                <Field label={t('autoPlan.blocksQuestion')}>
+                  <div className={styles.segment} role="group" aria-label={t('autoPlan.blocksQuestion')}>
+                    <button type="button" aria-pressed={opts.avoidBlocks} onClick={() => set('avoidBlocks', true)}>{t('autoPlan.blocksYes')}</button>
+                    <button type="button" aria-pressed={!opts.avoidBlocks} onClick={() => set('avoidBlocks', false)}>{t('autoPlan.blocksNo')}</button>
+                  </div>
+                </Field>
+                {pending.length > 0 && (
+                  <Toggle checked={replace} onChange={setReplace}
+                    label={t('autoPlan.replaceExisting', { count: pending.length })} hint={t('autoPlan.replaceHint')} />
+                )}
+              </Step>
+
+              <Step n={5} title={t('autoPlan.stepWhat')}>
+                <div className={styles.subjects}>
+                  {candidates.map(s => {
+                    const on = opts.subjectIds.includes(String(s.id));
+                    const open = openSubject === String(s.id);
+                    const chapters = chapterList(s);
+                    const picked = pickedOf(s.id);
+                    const inPlan = chapters.filter(c => (!picked || picked.includes(c.index)) && (!c.done || opts.includeDone)).length;
+                    return (
+                      <div key={s.id} className={styles.subject} data-on={on || undefined} style={{ '--c': s.color || 'var(--accent)' }}>
+                        <div className={styles.subjectHead}>
+                          <button type="button" aria-pressed={on} className={styles.subjectToggle}
+                            onClick={() => set('subjectIds', on ? opts.subjectIds.filter(v => v !== String(s.id)) : [...opts.subjectIds, String(s.id)])}>
+                            <span className={styles.subjectCheck} aria-hidden="true">{on && <CheckCircle2 size={16} />}</span>
+                            <span className={styles.subjectName}>{s.name}</span>
+                            {s.date && (
+                              <span className={styles.subjectExam}>
+                                <GraduationCap size={12} aria-hidden="true" />
+                                {formatDate(new Date(`${s.date}T12:00:00`), { day: 'numeric', month: 'short' })}
+                              </span>
+                            )}
+                          </button>
+                          {on && (
+                            <button type="button" className={styles.subjectMore} aria-expanded={open}
+                              onClick={() => setOpenSubject(open ? null : String(s.id))}>
+                              {t('autoPlan.chaptersCount', { count: inPlan, total: chapters.length })}
+                              {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                            </button>
+                          )}
+                        </div>
+                        {on && open && (
+                          <div className={styles.chapters}>
+                            <div className={styles.chips}>
+                              <button type="button" className={styles.chipSmall} onClick={() => setAllChapters(s, true)}>{t('autoPlan.selectAll')}</button>
+                              <button type="button" className={styles.chipSmall} onClick={() => setAllChapters(s, false)}>{t('autoPlan.selectNone')}</button>
+                            </div>
+                            <div className={styles.chips}>
+                              {chapters.map(c => {
+                                const active = !picked || picked.includes(c.index);
+                                const ignored = c.done && !opts.includeDone;
+                                const times = opts.passMode === 'fill' ? 0 : basePasses(opts, revCounts, s.id, c.index)
+                                  + (opts.weakExtra && c.conf > 0 && c.conf <= 2 && !c.done ? 1 : 0);
+                                return (
+                                  <button key={c.index} type="button" aria-pressed={active} className={styles.chapter}
+                                    data-ignored={ignored || undefined} title={c.name || undefined}
+                                    onClick={() => toggleChapter(s, c.index)}>
+                                    {c.done && <RotateCcw size={11} aria-hidden="true" />}
+                                    <span>{t('autoPlan.chapterShort', { n: c.index + 1 })}{c.name ? ` · ${c.name}` : ''}</span>
+                                    {c.conf > 0 && c.conf <= 2 && !c.done && <HeartCrack size={11} aria-hidden="true" className={styles.weak} />}
+                                    {active && !ignored && times !== 1 && (
+                                      <em className={styles.times} title={t('autoPlan.timesTitle', { count: times })}>×{times}</em>
+                                    )}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+                <Toggle checked={opts.includeDone} onChange={v => set('includeDone', v)}
+                  label={t('autoPlan.includeDoneOption')} hint={t('autoPlan.includeDoneHint')} />
+              </Step>
+
+              <Step n={6} title={t('autoPlan.stepPasses')}>
+                <Choice name="ap-passes" value={opts.passMode} onChange={v => set('passMode', v)} options={[
+                  { value: 'goals', icon: Target, label: t('autoPlan.passGoals'), hint: t('autoPlan.passGoalsHint') },
+                  {
+                    value: 'fixed', icon: Repeat, label: t('autoPlan.passFixed'), hint: t('autoPlan.passFixedHint'),
+                    children: (
+                      <Counter value={opts.passes} min={1} max={10} label={t('autoPlan.passFixed')}
+                        suffix={t('autoPlan.timesWord', { count: opts.passes })} onChange={v => set('passes', v)} />
+                    ),
+                  },
+                  { value: 'fill', icon: Hourglass, label: t('autoPlan.passFill'), hint: t('autoPlan.passFillHint') },
+                ]} />
+                {passesHint && <p className={styles.note}><Info size={14} aria-hidden="true" /> {passesHint}</p>}
+                {opts.passMode !== 'fill' && (
+                  <Toggle checked={opts.weakExtra} onChange={v => set('weakExtra', v)}
+                    label={t('autoPlan.weakExtraOption')} hint={t('autoPlan.weakExtraHint')} />
+                )}
+                <Field label={t('autoPlan.spacing')} hint={t('autoPlan.spacingHint')} inline>
+                  <Counter value={opts.spacingDays} min={1} max={14} label={t('autoPlan.spacing')}
+                    suffix={t('autoPlan.daysWord', { count: opts.spacingDays })} onChange={v => set('spacingDays', v)} />
+                </Field>
+                <Toggle checked={opts.finalReview} onChange={v => set('finalReview', v)}
+                  label={t('autoPlan.finalReviewOption')} hint={t('autoPlan.finalReviewHint')} />
+              </Step>
+
+              <button type="button" className={styles.resetBtn}
+                onClick={() => {
+                  try { localStorage.removeItem(SETTINGS_KEY); } catch { /* nothing kept */ }
+                  setOpts(initialOptions(subjects, revCounts, now));
+                  setPerDayOpen(false);
+                }}>
+                <RotateCcw size={13} aria-hidden="true" /> {t('autoPlan.reset')}
+              </button>
+            </div>
+
+            {/* ── The plan ── */}
+            <aside ref={sideRef} className={styles.side} aria-label={t('autoPlan.previewTitle')}>
+              <div className={styles.summary}>
+                <div className={styles.bigNumber}>
+                  <strong>{plan.blocks.length}</strong>
+                  <span>{t('autoPlan.sessionsWord', { count: plan.blocks.length })} · {minutesLabel(plan.minutes, lang)}</span>
+                </div>
+                {x.bonusPlaced > 0 && <p className={styles.summaryNote}>{t('autoPlan.bonusPlaced', { count: x.bonusPlaced })}</p>}
+                <div className={styles.fit}>
+                  <div className={styles.fitHead}>
+                    <span>{t('autoPlan.timeTitle')}</span>
+                    <span>{t('autoPlan.timeValue', { needed: minutesLabel(x.neededMinutes, lang), available: minutesLabel(x.capacityMinutes, lang) })}</span>
+                  </div>
+                  <div className={styles.fitBar} data-tight={!x.enoughTime || undefined}>
+                    <span style={{ width: `${fillPct}%` }} />
+                  </div>
+                  <p className={styles.fitHint}>{t('autoPlan.timeHint', { days: x.daysOpen })}</p>
+                </div>
+                {plan.unscheduled.length > 0 ? (
+                  <div role="status" className={styles.warn}>
+                    <AlertTriangle size={15} aria-hidden="true" />
+                    <span>
+                      {t('autoPlan.notEnoughTime', {
+                        list: plan.unscheduled.map(u => t('autoPlan.missingItem', { count: u.count, name: u.name })).join(', '),
+                      })}
+                      <br />{t('autoPlan.howToFix')}
+                    </span>
+                  </div>
+                ) : plan.blocks.length > 0 && (
+                  <p className={styles.ok}><CheckCircle2 size={15} aria-hidden="true" /> {t('autoPlan.fitsAll')}</p>
+                )}
+                {outside && (
+                  <p className={styles.note}><Info size={14} aria-hidden="true" />
+                    {t('autoPlan.outsideHours', { from: `${visibleHours.from}h`, to: `${visibleHours.to}h` })}</p>
                 )}
               </div>
 
-              {/* Subject by subject: how much was planned out of what is needed */}
+              <PlanPreview days={plan.days} subjects={subjects} lang={lang} formatDate={formatDate} t={t}
+                selected={selectedDay} onSelect={setSelectedDay} todayKey={today} />
+
               {x.perSubject.length > 0 && (
-                <div style={{ borderTop: '1px solid var(--border)', paddingTop: 9, display: 'flex', flexDirection: 'column', gap: 5 }}>
+                <ul className={styles.rows}>
                   {x.perSubject.map(row => (
-                    <div key={row.id} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '.72rem', color: 'var(--text-secondary)' }}>
-                      <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: '50%', flexShrink: 0, background: row.color || 'var(--accent)' }} />
-                      <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--text-primary)', fontWeight: 600 }}>
-                        {row.name}
+                    <li key={row.id}>
+                      <span className={styles.dot} style={{ background: row.color || 'var(--accent)' }} aria-hidden="true" />
+                      <span className={styles.rowName}>{row.name}</span>
+                      {row.exam && <span className={styles.rowExam}>{t('autoPlan.examOn', { date: formatDate(row.exam, { day: 'numeric', month: 'short' }) })}</span>}
+                      <span className={styles.rowCount} data-short={row.placed < row.sessions || undefined}>
+                        {opts.passMode === 'fill' ? t('autoPlan.rowPlaced', { count: row.placed }) : t('autoPlan.rowSessions', { placed: row.placed, total: row.sessions })}
                       </span>
-                      {row.exam && (
-                        <span style={{ flexShrink: 0, fontSize: '.64rem', color: 'var(--warning)' }}>
-                          {t('autoPlan.examOn', { date: formatDate(row.exam, { day: 'numeric', month: 'short' }) })}
-                        </span>
-                      )}
-                      <span style={{ flexShrink: 0, fontVariantNumeric: 'tabular-nums', color: row.placed < row.sessions ? 'var(--warning)' : 'var(--text-muted)' }}>
-                        {t('autoPlan.rowSessions', { placed: row.placed, total: row.sessions })}
-                      </span>
-                    </div>
+                    </li>
                   ))}
-                </div>
+                </ul>
               )}
-            </div>
-          </>
+
+              <div className={styles.facts}>
+                <span><BookOpen size={13} aria-hidden="true" /> {x.chapters} {t('autoPlan.factChapters', { count: x.chapters })}</span>
+                {x.weakChapters > 0 && <span><HeartCrack size={13} aria-hidden="true" /> {x.weakChapters} {t('autoPlan.factWeak', { count: x.weakChapters })}</span>}
+                {x.revisited > 0 && <span><RotateCcw size={13} aria-hidden="true" /> {x.revisited} {t('autoPlan.factRevisited', { count: x.revisited })}</span>}
+                <span><GraduationCap size={13} aria-hidden="true" /> {x.exams.length} {t('autoPlan.factExams', { count: x.exams.length })}</span>
+                <span><CalendarX size={13} aria-hidden="true" /> {x.busyBlocks + x.busyEvents} {t('autoPlan.factBusy', { count: x.busyBlocks + x.busyEvents })}</span>
+              </div>
+
+              <button type="button" className={styles.disclose} aria-expanded={showRules} onClick={() => setShowRules(r => !r)}>
+                <Info size={14} aria-hidden="true" />
+                <span>{t('autoPlan.howTitle')}</span>
+                {showRules ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+              </button>
+              {showRules && (
+                <ul className={styles.rules}>
+                  {['rule1', 'rule2', 'rule3', 'rule4', 'rule5'].map(k => <li key={k}>{t(`autoPlan.${k}`)}</li>)}
+                </ul>
+              )}
+            </aside>
+          </div>
         )}
 
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+        <footer className={styles.foot}>
           {pending.length > 0 && (
             <Button type="button" variant="ghost" danger icon={Trash2} style={{ marginRight: 'auto' }}
               onClick={() => { onRemove(); onClose(); }}>
               {t('autoPlan.remove', { count: pending.length })}
             </Button>
           )}
-          <Button type="button" variant="secondary" onClick={onClose}>{t('common.cancel')}</Button>
+          <span className={styles.saved}>{t('autoPlan.savedHint')}</span>
+          {candidates.length > 0 && (
+            <button type="button" className={styles.jump} onClick={() => sideRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>
+              {t('autoPlan.seePreview')}
+            </button>
+          )}
+          {/* On a phone the header's close button is enough (the footer keeps to one line). */}
+          <Button type="button" variant="secondary" className={styles.cancel} onClick={onClose}>{t('common.cancel')}</Button>
           <Button type="button" variant="primary" icon={CalendarPlus} disabled={!plan.blocks.length}
             onClick={() => { onApply(plan.blocks, replace && pending.length > 0); onClose(); }}>
-            {t('autoPlan.apply')}
+            {t('autoPlan.applyCount', { count: plan.blocks.length })}
           </Button>
-        </div>
+        </footer>
       </motion.div>
     </motion.div>
   );

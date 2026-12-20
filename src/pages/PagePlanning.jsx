@@ -238,7 +238,10 @@ function BlockModal({ block, weekStart, subjects, onSave, onClose, mode = 'add' 
     const d = new Date(weekStart); d.setDate(weekStart.getDate() + day); return d;
   }, [weekStart, day]);
 
-  const hours = Array.from({ length: 24 / SLOT_H }, (_, i) => i * SLOT_H);
+  // Quarter hours, plus the block's own start when it is off that grid (the
+  // automatic plan places sessions to the 5 minutes), so it shows as it is.
+  const hours = [...new Set([...Array.from({ length: 24 / SLOT_H }, (_, i) => i * SLOT_H), hour])].sort((a, b) => a - b);
+  const durations = [...new Set([0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6, dur])].sort((a, b) => a - b);
 
   const inp = { width: '100%', padding: '8px 10px', borderRadius: 8, border: '1px solid var(--border-strong)',
     background: 'var(--bg-input)', color: 'var(--text-primary)', fontSize: '.83rem', fontFamily: 'var(--font-family)', boxSizing: 'border-box', outline: 'none' };
@@ -331,13 +334,13 @@ function BlockModal({ block, weekStart, subjects, onSave, onClose, mode = 'add' 
         <div>
           <label style={{ fontSize: '.7rem', color: 'var(--text-muted)', display: 'block', marginBottom: 4 }}>{t('planning.duration')}</label>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-            {[0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6].map(d => (
+            {durations.map(d => (
               <button key={d} onClick={() => setDur(d)}
                 style={{ padding: '6px 10px', borderRadius: 8,
                   border: `1px solid ${dur === d ? 'var(--accent)' : 'var(--border)'}`,
                   background: dur === d ? 'var(--accent-subtle)' : 'transparent',
                   color: dur === d ? 'var(--accent)' : 'var(--text-muted)', fontSize: '.75rem', cursor: 'pointer' }}>
-                {d < 1 ? t('planning.durationMinutes', { count: d * 60 }) : formatDuration(d, lang)}
+                {d < 1 ? t('planning.durationMinutes', { count: Math.round(d * 60) }) : formatDuration(d, lang)}
               </button>
             ))}
           </div>
@@ -838,6 +841,7 @@ export default function PagePlanning({ user, onNavigate, onManageSubjects }) {
   const [subjects, setSubjects] = useState([]);
   const [blocks, setBlocks]     = useState([]);
   const [srData, setSrData]     = useState({}); // spaced reviews, read for the day markers only
+  const [revCounts, setRevCounts] = useState({}); // revision counters and pass targets, read by the automatic plan
   const [openTodos, setOpenTodos] = useState(0); // open to-do tasks, shown on the cord
   const [loading, setLoading]   = useState(true);
   const [wkOff, setWkOff]       = useState(0);
@@ -920,6 +924,7 @@ export default function PagePlanning({ user, onNavigate, onManageSubjects }) {
         setSubjects(d.subjects || []);
         setBlocks(d.blocks || []);
         setSrData(d.srData || {});
+        setRevCounts(d.revCounts || {});
         setOpenTodos((d.todos || []).filter(x => !x.done).length);
         if (d.nid) nidRef.current = d.nid;
         if (typeof d.planningStartH === 'number') setStartH(d.planningStartH);
@@ -1760,6 +1765,7 @@ export default function PagePlanning({ user, onNavigate, onManageSubjects }) {
         )}
         {showAutoPlan && (
           <AutoPlanModal subjects={subjects} blocks={blocks} events={visibleExternalEvents}
+            calendars={calendars} revCounts={revCounts} visibleHours={{ from: startH, to: endH }}
             onApply={applyAutoPlan} onRemove={removeAutoPlan} onClose={() => setShowAutoPlan(false)} />
         )}
         {showCalendars && (

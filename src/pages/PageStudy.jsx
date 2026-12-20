@@ -30,7 +30,8 @@
  *   users/{uid}/data/main     : xp, todayMins, todaySess, totalFocusHours, leaves
  *   users/{uid}/data/reserve  : studyTime[subjId], streak, energy, lastStudyDay
  *
- * XP rule: 10 XP per full minute focused.
+ * XP rule: 10 XP per full minute focused. A Pomodoro break is rest: its time
+ * is never banked (no subject minutes, no XP), as in a shared session.
  *
  * Starting is choosing the subject: while stopped, the timer card shows one
  * start button per subject (SubjectStartPicker), the suggested one first —
@@ -441,6 +442,14 @@ export default function PageStudy({ user, prefs }) {
    * @returns {boolean} whether XP was credited
    */
   function bankElapsed(sessSubj = subjId) {
+    // A Pomodoro break is rest, not focus: its seconds are dropped, never
+    // credited to the subject nor paid in XP (as in a shared session, which
+    // only counts its work phases).
+    if (isPomodoro(mode) && pomoPhase === 'break') {
+      elapsedRef.current = 0;
+      setElapsed(0);
+      return false;
+    }
     const secs = elapsedRef.current;
     const xp = computeXP(secs);
     if (xp <= 0) return false;
@@ -596,7 +605,9 @@ export default function PageStudy({ user, prefs }) {
       // The period ran out while the tab was away. Credit the PERIOD, not the
       // wall-clock gap: liveElapsed keeps growing while PageStudy is unmounted,
       // so an hour spent on another tab must never pay for an hour of focus.
-      const secs = Math.min(resumed.elapsed || 0, resumed.totalTime || 0);
+      // A break that ran out while away is rest: nothing to credit.
+      const wasBreak = isPomodoro(resumed.mode) && resumed.pomoPhase === 'break';
+      const secs = wasBreak ? 0 : Math.min(resumed.elapsed || 0, resumed.totalTime || 0);
       const xp = computeXP(secs);
       if (xp > 0) saveSession(secs, xp, resumed.subjId);
       setDraft(null);
@@ -609,7 +620,9 @@ export default function PageStudy({ user, prefs }) {
   const subj = subjects.find(s => String(s.id) === subjId);
   const sessionBlocks = blocks.filter(b => sessionBlockIds.includes(b.id));
   const pct = totalTime > 0 ? timeLeft / totalTime : 1;
-  const xpPotential = computeXP(totalTime);
+  // A Pomodoro break earns nothing: it is rest, not focus.
+  const onBreak = isPomodoro(mode) && pomoPhase === 'break';
+  const xpPotential = onBreak ? 0 : computeXP(totalTime);
   const ringSize = isNarrow ? 210 : 260;
   // Stopped with subjects to choose from: starting goes through the subject
   // buttons. A Pomodoro break needs no subject, so it keeps the plain button.
@@ -816,9 +829,9 @@ export default function PageStudy({ user, prefs }) {
 
           {/* The numbers of this session. */}
           <div style={{ display: 'flex', gap: SPACE.xl, flexWrap: 'wrap' }}>
-            <Stat label={t('study.xpPotential')}>+<Ticker value={xpPotential} /> XP</Stat>
-            {elapsed > 0 && <Stat label={t('study.xpAccumulated')}>+<Ticker value={computeXP(elapsed)} /> XP</Stat>}
-            {elapsed > 0 && <Stat label={t('study.focusedTime')}>{formatClock(elapsed)}</Stat>}
+            {!onBreak && <Stat label={t('study.xpPotential')}>+<Ticker value={xpPotential} /> XP</Stat>}
+            {!onBreak && elapsed > 0 && <Stat label={t('study.xpAccumulated')}>+<Ticker value={computeXP(elapsed)} /> XP</Stat>}
+            {!onBreak && elapsed > 0 && <Stat label={t('study.focusedTime')}>{formatClock(elapsed)}</Stat>}
           </div>
         </div>
       </Card>
