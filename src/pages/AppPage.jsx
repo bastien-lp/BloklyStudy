@@ -96,6 +96,7 @@ import SafetyDialogs from '../components/SafetyDialogs';
 import { subscribeFriendRequests } from '../lib/friends';
 import NotificationPrompt from '../components/NotificationPrompt';
 import FriendRequestAlert from '../components/FriendRequestAlert';
+import DropAlert from '../components/DropAlert';
 import { GuestLocked } from '../components/GuestBanner';
 import { BloklyMark } from '../components/BloklyLogo';
 import { endGuestSession } from '../firebase/guest';
@@ -1371,6 +1372,8 @@ export default function AppPage({ user, prefs, setPrefs, setUserXp, devUnlocked,
       {!user.isGuest && <InstallPrompt />}
       {!user.isGuest && <NotificationPrompt user={user} />}
       {user && <FriendRequestAlert user={user} requests={friendRequests} onOpen={() => setActiveTab('groups')} />}
+      {/* "Lina added a drop to your bamboo" (a guest has no bamboo) */}
+      {user && !user.isGuest && <DropAlert user={user} onOpen={() => setActiveTab('reserve')} />}
 
       <style>{`
         ::-webkit-scrollbar { display:none; }

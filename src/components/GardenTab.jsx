@@ -20,7 +20,8 @@
  *   onCut()   cut the bamboo
  *   onGoShop() open the shop, where the auto-harvest is sold
  *   care      the bamboo's drops this week (lib/bamboo bambooState), or null:
- *             the drops it received (anyone can help it), its bloom, mine to give
+ *             the drops it received (anyone can help it), its bloom, mine to give,
+ *             and who gave them (BambooGivers, faces and names from lib/avatars)
  */
 
 import { motion } from 'motion/react';
@@ -34,6 +35,7 @@ import {
 import { SCENE } from '../lib/gardenPalette';
 import { asset } from '../lib/assets';
 import { CoinIcon } from './GardenScene';
+import BambooGivers from './grove/BambooGivers';
 
 export default function GardenTab({
   garden, rules = STANDARD_RULES, subjects = [], harvester = false, cutting = false,
@@ -108,6 +110,12 @@ export default function GardenTab({
               {' · '}{t('bamboo.helpedBy')}
             </div>
           </div>
+          {/* who watered it this week, quietly, under the count */}
+          {care.gifts?.length > 0 && (
+            <div style={{ flexBasis: '100%', paddingLeft: 40 }}>
+              <BambooGivers gifts={care.gifts} />
+            </div>
+          )}
         </div>
       )}
 

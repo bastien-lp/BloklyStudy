@@ -121,12 +121,13 @@ export function bambooState(node, received, now = new Date()) {
   const leafDrops = Math.max(0, num(mine?.leaf?.drops));
   const earned = Math.floor(shared / DROP_EVERY) + leafDrops;
   let got = 0;
-  const givers = [];
+  const gifts = [];
   for (const [from, entry] of Object.entries(received || {})) {
     if (entry?.week !== week || !(num(entry.n) > 0)) continue;
     got += num(entry.n);
-    givers.push(from);
+    gifts.push({ uid: from, n: Math.round(num(entry.n)) });
   }
+  gifts.sort((a, b) => b.n - a.n || a.uid.localeCompare(b.uid));
   return {
     week,
     pool,
@@ -139,7 +140,8 @@ export function bambooState(node, received, now = new Date()) {
     leafDrops,
     leaves: mine?.leaf?.day === today ? Math.max(0, num(mine.leaf.best)) : 0,
     received: got,
-    givers,
+    givers: gifts.map(g => g.uid),
+    gifts, // who watered it this week, most drops first: [{ uid, n }]
     bloomed: got >= BLOOM_DROPS,
     known: !!node,
   };

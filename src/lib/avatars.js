@@ -91,11 +91,8 @@ function load(uid) {
   return job;
 }
 
-/**
- * The photo to show for `uid`: the account's own once known, `hint` until
- * then (the copy the caller already has), or null for the initial.
- */
-export function useAvatar(uid, hint = null) {
+/** The cached answer for `uid` (undefined until read), loaded once and kept live. */
+function useCard(uid) {
   const [, setVersion] = useState(0);
   useEffect(() => {
     if (!uid) return undefined;
@@ -107,8 +104,25 @@ export function useAvatar(uid, hint = null) {
     load(uid);
     return off;
   }, [uid]);
-  const known = uid ? cache.get(uid) : null;
+  return uid ? cache.get(uid) : undefined;
+}
+
+/**
+ * The photo to show for `uid`: the account's own once known, `hint` until
+ * then (the copy the caller already has), or null for the initial.
+ */
+export function useAvatar(uid, hint = null) {
+  const known = useCard(uid);
   return known ? known.photo : usable(hint);
+}
+
+/**
+ * The name on `uid`'s public card (the same read as its photo), `hint`
+ * until it is known, '' when the account has none.
+ */
+export function useCardName(uid, hint = '') {
+  const known = useCard(uid);
+  return known?.pseudo || hint || '';
 }
 
 /** A photo failed to load: show the initial from now on. */
