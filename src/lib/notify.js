@@ -37,10 +37,12 @@ export function notify(key, tone = 'info', extra) {
 /**
  * Being offline needs different wording: the fix is not "retry", it's "wait".
  * A refusal by the security rules neither: the connection is fine, and trying
- * again would be refused again.
+ * again would be refused again. Nor does a document that does not exist
+ * ('not-found'): reloading recreates the account's main one (AppPage).
  */
 function defaultFailureKey(error) {
   if (/permission[-_]denied/i.test(error?.code || error?.message || '')) return 'system.saveRefused';
+  if (/^(firestore\/)?not-found$/.test(error?.code || '')) return 'system.saveNotFound';
   return navigator.onLine === false ? 'system.saveFailedOffline' : 'system.saveFailed';
 }
 

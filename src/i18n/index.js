@@ -543,6 +543,7 @@ const fr = {
   },
 
   system: {
+    saveNotFound: "Pas enregistré : ces données n'ont pas été trouvées sur ton compte. Ta connexion n'est pas en cause. Recharge la page, puis réessaie.",
     saveRefused: "Enregistrement refusé : ce compte n'a pas le droit de modifier ça. Ta connexion n'est pas en cause.",
     giftSent: "Cadeau déposé devant la maison.",
     saveFailed: "Impossible d'enregistrer. Vérifie ta connexion et réessaie.",
@@ -5491,6 +5492,7 @@ const en = {
   },
 
   system: {
+    saveNotFound: "Not saved: this data wasn't found on your account. Your connection is fine. Reload the page, then try again.",
     saveRefused: "Not saved: this account isn't allowed to change that. Your connection is fine.",
     giftSent: "Present left in front of the house.",
     saveFailed: "Couldn't save. Check your connection and try again.",
@@ -10336,6 +10338,7 @@ const es = {
   },
 
   system: {
+    saveNotFound: "No se ha guardado: no se han encontrado estos datos en tu cuenta. Tu conexión no es el problema. Recarga la página e inténtalo de nuevo.",
     saveRefused: "No se ha guardado: esta cuenta no tiene permiso para cambiar eso. Tu conexión funciona bien.",
     giftSent: "Regalo dejado delante de la casa.",
     maintenanceTitle: "Blokly está en mantenimiento",
@@ -14398,6 +14401,7 @@ const de = {
   },
 
   system: {
+    saveNotFound: "Nicht gespeichert: Diese Daten wurden in deinem Konto nicht gefunden. An deiner Verbindung liegt es nicht. Lade die Seite neu und versuche es noch einmal.",
     saveRefused: "Nicht gespeichert: Dieses Konto darf das nicht ändern. Deine Verbindung ist in Ordnung.",
     giftSent: "Geschenk vor dem Haus abgelegt.",
     maintenanceTitle: "Blokly wird gerade gewartet",

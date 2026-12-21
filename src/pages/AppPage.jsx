@@ -55,7 +55,7 @@ import { useState, useEffect, useMemo, useRef, useCallback, lazy, Suspense } fro
 import { signOut } from 'firebase/auth';
 import { motion, AnimatePresence } from 'motion/react';
 import { auth, db } from '../firebase/config';
-import { doc, getDoc, onSnapshot, collection, query, orderBy, where, limit, getDocs, updateDoc } from '../firebase/firestore';
+import { doc, getDoc, onSnapshot, collection, query, orderBy, where, limit, getDocs, setDoc, updateDoc } from '../firebase/firestore';
 import Aurora from '../components/Aurora';
 import { TutoModal } from '../components/TutoModal';
 import AccountActions from '../components/AccountActions';
@@ -922,6 +922,25 @@ export default function AppPage({ user, prefs, setPrefs, setUserXp, devUnlocked,
     getDoc(doc(db, 'users', user.uid, 'data', 'reserve'))
       .then(snap => syncMyBamboo(user.uid, { pool: readGarden(snap.exists() ? snap.data() : {}).pool }))
       .catch(() => {});
+  }, [user]);
+
+  // Every save is an updateDoc on `main`, which fails with 'not-found' when the
+  // document is missing (a Google sign-up never creates it, and an e-mail one
+  // only tries to): create it, empty, when the SERVER says it is not there.
+  // A listener of its own, because the one below never hears that answer when
+  // the offline cache already said "missing" (only the metadata changes). It
+  // stops at the first server answer, so a `main` erased later on, by an
+  // account deletion on another device, is not brought back.
+  useEffect(() => {
+    if (!user || user.isGuest) return undefined;
+    const ref = doc(db, 'users', user.uid, 'data', 'main');
+    const stop = onSnapshot(ref, { includeMetadataChanges: true }, snap => {
+      if (snap.metadata.fromCache) return;
+      stop();
+      if (snap.exists()) return;
+      setDoc(ref, {}, { merge: true }).catch(e => reportSaveError(e, 'AppPage — create main document'));
+    });
+    return stop;
   }, [user]);
 
   // XP / level / subjects / pseudo.
