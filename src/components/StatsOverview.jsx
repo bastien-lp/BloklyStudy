@@ -17,7 +17,7 @@
  * Week figures come from lib/weeklyRecap.js (pure, from the main document);
  * level figures from data/levels.js. Nothing is written here.
  *
- * On Mondays the week toggle opens on LAST week (the new one is still empty).
+ * The week toggle always opens on the current week.
  *
  * Props: { data }  — the users/{uid}/data/main document
  */
@@ -65,7 +65,7 @@ export default function StatsOverview({ data }) {
   // "Now" is frozen when the card mounts: renders stay pure and consistent.
   const [now] = useState(() => new Date());
   const thisWeekMs = startOfWeek(now).getTime();
-  const [which, setWhich] = useState(now.getDay() === 1 ? 'last' : 'this');
+  const [which, setWhich] = useState('this');
   const [hover, setHover] = useState(null); // day index under the pointer / focus
 
   const weekStartMs = which === 'this' ? thisWeekMs : thisWeekMs - 7 * DAY_MS;

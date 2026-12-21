@@ -1,0 +1,130 @@
+/* PlanPanel — "My planner" on the Statistics page (see the .jsx).
+   The three states of a block keep one look everywhere: plain when done,
+   hatched when it went by unticked, an empty outline when still to come. */
+
+.plan { container-type: inline-size; }
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.open {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+  padding: 5px 2px;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: .76rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+.open:hover { text-decoration: underline; text-underline-offset: 3px; }
+.open:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+
+.empty { margin: 0 0 18px; font-size: .86rem; line-height: 1.5; color: var(--text-secondary); }
+
+/* ── The week in one sentence ───────────────────────────────────────────── */
+
+.headline { display: flex; align-items: center; gap: 14px; margin: 0 0 14px; }
+.headline > strong {
+  font-size: 3rem;
+  font-weight: 900;
+  line-height: .95;
+  letter-spacing: -.04em;
+  color: var(--text-primary);
+}
+.headline > span { font-size: .95rem; font-weight: 700; line-height: 1.3; color: var(--text-primary); }
+.headline small { display: block; margin-top: 2px; font-size: .76rem; font-weight: 500; color: var(--text-secondary); }
+
+.bar { display: flex; gap: 3px; height: 12px; margin-bottom: 14px; }
+.bar > span { flex-basis: 0; min-width: 6px; border-radius: 4px; }
+.bar > span:first-child { border-radius: 99px 4px 4px 99px; }
+.bar > span:last-child { border-radius: 4px 99px 99px 4px; }
+.bar > span:only-child { border-radius: 99px; }
+
+.bar > [data-state='done'], .key[data-state='done'] { background: var(--success); }
+.bar > [data-state='missed'], .key[data-state='missed'] {
+  background: repeating-linear-gradient(135deg, var(--warning) 0 3px, color-mix(in srgb, var(--warning) 35%, transparent) 3px 6px);
+}
+.bar > [data-state='todo'], .key[data-state='todo'] {
+  box-sizing: border-box;
+  border: 2px solid color-mix(in srgb, var(--text-muted) 55%, transparent);
+}
+
+.states {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 12px 18px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.states li { display: flex; align-items: flex-start; gap: 7px; font-size: .78rem; color: var(--text-secondary); }
+.states li > strong { font-size: 1.05rem; font-weight: 900; line-height: 1.1; color: var(--text-primary); }
+.states li > span:last-child { font-weight: 700; line-height: 1.35; color: var(--text-primary); }
+.states small { display: block; font-size: .7rem; font-weight: 500; color: var(--text-secondary); }
+.key { flex-shrink: 0; width: 11px; height: 11px; margin-top: 3px; border-radius: 4px; }
+
+.cheer {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 16px 0 0;
+  font-size: .8rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.cheer svg { flex-shrink: 0; color: var(--accent); }
+
+/* ── Day by day ─────────────────────────────────────────────────────────── */
+
+.week {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+  margin: 20px 0 0;
+  padding: 16px 0 0;
+  border-top: 1px solid var(--border);
+  list-style: none;
+}
+.week li { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0; }
+.dayName { font-size: .7rem; font-weight: 600; color: var(--text-muted); }
+.week li[data-today] .dayName { padding: 1px 7px; border-radius: 99px; background: var(--accent-subtle); color: var(--accent); font-weight: 800; }
+.dayBlocks { display: flex; flex-direction: column; align-items: center; gap: 3px; width: 100%; min-height: 48px; }
+.block {
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  width: min(100%, 44px);
+  height: 13px;
+  border-radius: 5px;
+  border: 2px solid var(--c);
+}
+.block[data-state='done'] { background: var(--c); color: var(--bg-card); }
+.block[data-state='missed'] {
+  border-color: transparent;
+  background: repeating-linear-gradient(135deg, var(--c) 0 3px, color-mix(in srgb, var(--c) 30%, transparent) 3px 6px);
+  opacity: .75;
+}
+.more { font-size: .64rem; font-weight: 700; color: var(--text-muted); }
+.dayCount { min-height: 1em; font-size: .7rem; font-weight: 800; line-height: 1; color: var(--text-secondary); }
+
+/* ── What comes next ────────────────────────────────────────────────────── */
+
+.ahead { display: grid; gap: 14px 24px; margin: 18px 0 0; padding-top: 16px; border-top: 1px solid var(--border); }
+@container (min-width: 460px) { .ahead { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.ahead dt { margin-bottom: 3px; font-size: .72rem; font-weight: 700; color: var(--text-muted); }
+.ahead dd { margin: 0; font-size: .78rem; line-height: 1.4; color: var(--text-secondary); }
+.ahead dd > strong { font-size: .92rem; font-weight: 800; color: var(--text-primary); overflow-wrap: anywhere; }
+.ahead dd > span { display: block; }
+.ahead dd > span::first-letter { text-transform: uppercase; }
+.ahead dd > i { display: inline-block; width: 9px; height: 9px; margin-right: 6px; border-radius: 3px; }

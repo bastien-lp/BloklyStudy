@@ -12,7 +12,7 @@
  *   3. the rhythm (when the student works and on what) beside the share of
  *      each subject in the planner;
  *   4. the habits (five weeks of focus, day by day) beside the planner
- *      (overall completion, its figures, this week's blocks);
+ *      (this week's blocks: done, missed, to come — components/PlanPanel);
  *   5. each subject's readiness, signal by signal (components/SubjectReadiness).
  *   The average calculator waits at the right edge of the screen, as a small
  *   pocket calculator that opens a drawer (components/GradeDrawer).
@@ -31,8 +31,8 @@
  * Layout: each part is one panel — a single surface, never a box in a box;
  * inside, type, air and hairlines carry the structure.
  *
- * Reads `users/{uid}/data/main`: subjects (with totalBlocks/doneBlocks),
- * blocks (planning blocks, type 'rev'), srData, revCounts and the focus log.
+ * Reads `users/{uid}/data/main`: subjects, blocks (the
+ * planner), srData, revCounts and the focus log.
  * Writes only the revision counters and their setting (ChapterProgress and
  * GradeCalculator write their own fields, as before).
  *
@@ -44,7 +44,7 @@
  * its title and its own tab list — the Cours tab gives both. Files dropped on
  * a chapter go to `onChapterFiles` (the Cours tab files them).
  *
- * Props: { user, onTuto, embedded?, section?: 'stats' | 'chapters', onChapterFiles? }
+ * Props: { user, onTuto, onNavigate?(tab), embedded?, section?: 'stats' | 'chapters', onChapterFiles? }
  */
 
 import { useState, useEffect } from 'react';
@@ -54,105 +54,18 @@ import { db } from '../firebase/config';
 import { GuidedTour, useGuidedTour, TourButton } from '../components/GuidedTour';
 import { useTranslation } from '../i18n';
 import { bumpChapter, setSubjectGoal, setChapterGoal, askMode } from '../data/revTracker';
-import { startOfWeek, weekDateStrings } from '../lib/weeklyRecap';
-import { shortDayName } from '../lib/dayNames';
 import { reportSaveError } from '../lib/notify';
 import { useFeature } from '../lib/appConfig';
 import { peekPageIntent, clearPageIntent } from '../lib/pageIntent';
 import { KeyFigures, WeekFocus, LevelPanel, Habits, Rhythm, ZoneTitle } from '../components/ProgressDashboard';
+import PlanPanel from '../components/PlanPanel';
 import SubjectReadiness from '../components/SubjectReadiness';
 import ChapterProgress from '../components/ChapterProgress';
 import RevTracker from '../components/RevTracker';
 import GradeDrawer from '../components/GradeDrawer';
 import { focusRhythm } from '../lib/workStats';
 import styles from './PageProgress.module.css';
-import {
-  Rocket, TrendingUp, ChartLine, Zap, Flame, Target, Trophy,
-  CalendarDays, ChartPie, Gauge, ChartColumnBig, ListChecks,
-} from 'lucide-react';
-
-// ── Pure helpers ─────────────────────────────────────────────────────────────
-
-/** Resolve a block's ISO date (from explicit dateStr or week/day offsets). */
-function blockDateStr(b) {
-  if (b.dateStr) return b.dateStr;
-  const d = new Date(); d.setHours(0, 0, 0, 0);
-  d.setDate(d.getDate() - d.getDay() + 1 + (b.weekOffset || 0) * 7 + (b.day || 0));
-  return d.toISOString().slice(0, 10);
-}
-
-function daysUntil(dateStr) {
-  const today = new Date(); today.setHours(0, 0, 0, 0);
-  return Math.ceil((new Date(dateStr) - today) / 86400000);
-}
-
-/** Hours elapsed in the current day, e.g. 14.5 at 14:30. */
-function hoursIntoDay() {
-  const d = new Date();
-  return d.getHours() + d.getMinutes() / 60;
-}
-
-/** Localized short weekday name for a Monday-based index (0=Mon … 6=Sun). */
-function dayShort(formatDate, i) {
-  // Shared with the planner (lib/dayNames) so the same day is not spelled
-  // "Lun" on one page and "lun." on the next.
-  return shortDayName(formatDate, i);
-}
-/** Motivation message (i18n key + icon) for a completion percentage. */
-function getMotivation(pct) {
-  if (pct === 0)  return { key: 'progress.motiv0', Icon: Rocket };
-  if (pct < 20)   return { key: 'progress.motiv1', Icon: TrendingUp };
-  if (pct < 40)   return { key: 'progress.motiv2', Icon: ChartLine };
-  if (pct < 60)   return { key: 'progress.motiv3', Icon: Zap };
-  if (pct < 80)   return { key: 'progress.motiv4', Icon: Flame };
-  if (pct < 100)  return { key: 'progress.motiv5', Icon: Target };
-  return            { key: 'progress.motiv6', Icon: Trophy };
-}
-
-// ── Mini week calendar ───────────────────────────────────────────────────────
-function WeekCalendar({ blocks, subjects }) {
-  const { formatDate } = useTranslation();
-  const today = new Date(); today.setHours(0, 0, 0, 0);
-  const monday = new Date(today);
-  monday.setDate(today.getDate() - (today.getDay() === 0 ? 6 : today.getDay() - 1));
-  const days = Array.from({ length: 7 }, (_, i) => {
-    const d = new Date(monday); d.setDate(monday.getDate() + i); return d;
-  });
-  return (
-    <div style={{ display: 'flex', gap: 5 }}>
-      {days.map((d, i) => {
-        const dateStr = d.toISOString().slice(0, 10);
-        const isToday = d.toDateString() === today.toDateString();
-        const isPast = d < today;
-        const dayBlocks = blocks.filter(b => b.type === 'rev' && blockDateStr(b) === dateStr);
-        const doneCount = dayBlocks.filter(b => b.status === 'done').length;
-        return (
-          <div key={i} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3 }}>
-            <span style={{ fontSize: '.58rem', color: isToday ? 'var(--accent)' : 'var(--text-muted)', fontWeight: isToday ? 700 : 400 }}>
-              {dayShort(formatDate, i)}
-            </span>
-            <div style={{ width: '100%', minHeight: 56, borderRadius: 8, padding: '6px 3px',
-              background: isToday ? 'var(--accent-subtle)' : 'color-mix(in srgb, var(--text-primary) 4%, transparent)',
-              display: 'flex', flexDirection: 'column', gap: 2, alignItems: 'center' }}>
-              {dayBlocks.length === 0 ? (
-                <div style={{ width: 5, height: 5, borderRadius: '50%', background: 'var(--border)', marginTop: 3 }} />
-              ) : dayBlocks.slice(0, 3).map((b, bi) => {
-                const subj = subjects.find(s => s.id === b.subj);
-                return <div key={bi} style={{ width: '88%', height: 5, borderRadius: 3,
-                  background: b.status === 'done' ? `${subj?.color || '#4A90D9'}70` : (subj?.color || '#4A90D9'),
-                  opacity: isPast && b.status !== 'done' ? .35 : 1 }} />;
-              })}
-              {dayBlocks.length > 3 && <span style={{ fontSize: '.42rem', color: 'var(--text-muted)' }}>+{dayBlocks.length - 3}</span>}
-            </div>
-            <span style={{ fontSize: '.52rem', color: doneCount > 0 ? 'var(--success)' : 'var(--text-muted)', fontWeight: 600 }}>
-              {doneCount > 0 ? `${doneCount}✓` : ''}
-            </span>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
+import { ChartPie, ChartColumnBig, ListChecks } from 'lucide-react';
 
 // ── Compact pie chart (block distribution by subject) ────────────────────────
 function PieChart({ subjects, blocks }) {
@@ -208,7 +121,7 @@ const SECTIONS = [
   { id: 'chapters', icon: ListChecks, labelKey: 'progress.sectionChapters' },
 ];
 
-export default function PageProgress({ user, onTuto, embedded = false, section: shownSection, onChapterFiles }) {
+export default function PageProgress({ user, onTuto, onNavigate, embedded = false, section: shownSection, onChapterFiles }) {
   const { t, formatDate } = useTranslation();
   // "Now" is frozen when the page mounts: renders stay pure and consistent.
   const [now] = useState(() => new Date());
@@ -280,36 +193,6 @@ export default function PageProgress({ user, onTuto, embedded = false, section: 
     document.getElementById(`progress-tab-${next.id}`)?.focus();
   }
 
-  const totalBlocks = subjects.reduce((a, s) => a + (s.totalBlocks || 0), 0);
-  const doneBlocks  = subjects.reduce((a, s) => a + (s.doneBlocks || 0), 0);
-  const globalPct   = totalBlocks > 0 ? Math.round(doneBlocks / totalBlocks * 100) : 0;
-  const globalColor = globalPct < 30 ? '#E74C3C' : globalPct < 70 ? '#F1C40F' : '#27AE60';
-  const motivation  = getMotivation(globalPct);
-
-  // Revision blocks still to do, in date order (for "next block").
-  const pending = blocks
-    .filter(b => b.type === 'rev' && b.status === 'todo')
-    .sort((a, b) => blockDateStr(a).localeCompare(blockDateStr(b)) || a.hour - b.hour);
-
-  // The calendar week, Monday 00:00 → Sunday 23:59 local, shared with the
-  // weekly recap (lib/weeklyRecap) so both count the same blocks.
-  const weekStrs   = new Set(weekDateStrings(startOfWeek()));
-  const weekBlocks = blocks.filter(b => b.type === 'rev' && weekStrs.has(blockDateStr(b)));
-  const weekDone   = weekBlocks.filter(b => b.status === 'done').length;
-
-  // "Next block" is the next one in the FUTURE: the first still to do that has
-  // not started yet. Anything earlier is late, not next, and a countdown built
-  // from it was negative.
-  const nowH = hoursIntoDay();
-  const nextBlock = pending.find(b => {
-    const dl = daysUntil(blockDateStr(b));
-    if (dl !== 0) return dl > 0;
-    return (b.hour || 0) + (b.dur || 1) > nowH; // today and not over yet
-  });
-  // Clamped as a belt and braces: the label must never be able to show 'J-' + a
-  // negative number again.
-  const nextDl = nextBlock ? Math.max(0, daysUntil(blockDateStr(nextBlock))) : null;
-
   if (loading) return (
     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '50vh' }}>
       <motion.div animate={{ opacity: [.3, 1, .3] }} transition={{ duration: 1.5, repeat: Infinity }}
@@ -320,13 +203,6 @@ export default function PageProgress({ user, onTuto, embedded = false, section: 
   // Minutes of focus per subject over the last weeks, for the readiness facts.
   const subjectFocus = new Map(mainDoc ? focusRhythm(mainDoc, now).subjects.map(x => [x.id, x.mins]) : []);
   const showWork = overviewOpen && mainDoc;
-  const planFigures = [
-    { v: doneBlocks,               l: t('progress.statsDone'),      c: 'color-mix(in srgb, var(--success) 75%, var(--text-primary))' },
-    { v: totalBlocks - doneBlocks, l: t('progress.statsRemaining'), c: 'var(--text-primary)' },
-    { v: `${weekDone}/${weekBlocks.length}`, l: t('progress.statsWeek'), c: 'var(--accent)' },
-    { v: nextDl !== null ? (nextDl === 0 ? t('progress.todayShort') : t('progress.daysLeft', { count: nextDl })) : '—',
-      l: t('progress.statsNext'), c: 'var(--text-primary)' },
-  ];
 
   return (
     <div className={styles.page}>
@@ -397,42 +273,8 @@ export default function PageProgress({ user, onTuto, embedded = false, section: 
             </section>
           )}
           <section data-tour="tour-progress-score" className={styles.panel} data-span={showWork ? '5' : '6'}>
-            <ZoneTitle icon={Gauge} title={t('progress.planTitle')} />
-            <div className={styles.score}>
-              <div className={styles.scoreRing}>
-                <svg width="84" height="84" viewBox="0 0 84 84" aria-hidden="true">
-                  <circle cx="42" cy="42" r="34" fill="none" stroke="var(--border)" strokeWidth="7" />
-                  <motion.circle cx="42" cy="42" r="34" fill="none" stroke={globalColor} strokeWidth="7"
-                    strokeDasharray={2 * Math.PI * 34} strokeLinecap="round"
-                    initial={{ strokeDashoffset: 2 * Math.PI * 34 }}
-                    animate={{ strokeDashoffset: 2 * Math.PI * 34 * (1 - globalPct / 100) }}
-                    transition={{ duration: 1, ease: 'easeOut' }} />
-                </svg>
-                <span className={styles.scoreValue}>
-                  <strong>{globalPct}%</strong>
-                  <small>{t('progress.completed')}</small>
-                </span>
-              </div>
-              <p className={styles.motivation}>
-                <motivation.Icon size={17} strokeWidth={2.2} color={globalColor} aria-hidden="true" />
-                {t(motivation.key)}
-              </p>
-            </div>
-            <dl className={styles.scoreFigures}>
-              {planFigures.map(x => (
-                <div key={x.l}>
-                  <dd style={{ color: x.c }}>{x.v}</dd>
-                  <dt>{x.l}</dt>
-                </div>
-              ))}
-            </dl>
-            <div data-tour="tour-progress-week" className={styles.planWeek}>
-              <div className={styles.planWeekHead}>
-                <span><CalendarDays size={14} strokeWidth={2.2} aria-hidden="true" /> {t('progress.thisWeek')}</span>
-                <span className={styles.asideNote}>{weekDone}/{weekBlocks.length} {t('progress.blocks')}</span>
-              </div>
-              <WeekCalendar blocks={blocks} subjects={subjects} />
-            </div>
+            <PlanPanel blocks={blocks} subjects={subjects} now={now}
+              onOpenPlanner={onNavigate && (() => onNavigate('planning'))} />
           </section>
 
           {/* ── 5. Each subject's readiness ── */}

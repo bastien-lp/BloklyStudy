@@ -112,8 +112,7 @@ export function KeyFigures({ data, now }) {
 export function WeekFocus({ data, now, titleId }) {
   const { t, lang, formatDate } = useTranslation();
   const thisWeekMs = startOfWeek(now).getTime();
-  // On a Monday the new week is still empty: open on the last one.
-  const [which, setWhich] = useState(now.getDay() === 1 ? 'last' : 'this');
+  const [which, setWhich] = useState('this');
   const weekStart = new Date(which === 'this' ? thisWeekMs : thisWeekMs - 7 * DAY_MS);
   const recap = weeklyRecap(data, weekStart, now);
   const weekEnd = new Date(weekStart.getTime() + 6 * DAY_MS);

@@ -93,7 +93,7 @@ function fmtHour(h) {
   return `${hh}h${mm !== '00' ? mm : ''}`;
 }
 
-/** A planning block's ISO date (mirrors PageProgress' blockDateStr). */
+/** A planning block's ISO date (from its dateStr, else its week and day). */
 function blockDateStr(b) {
   if (b.dateStr) return b.dateStr;
   const d = new Date(); d.setHours(0, 0, 0, 0);
