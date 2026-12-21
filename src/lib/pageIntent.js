@@ -6,6 +6,7 @@
  *     the old `?tab=confidence` lands on the chapters);
  *   - "groups"    → { section: 'messages' | 'shares', shares?: 'library' | 'decks' }
  *     (Social's messages or shares, e.g. from the flashcards page);
+ *   - "reserve"   → { section: 'shop' }   (the shop, from a collection's alert);
  *   - "syntheses" → { docsFor: { subjectId, chapterIdx }, files?: FileList }
  *     (a chapter's documents, with files dropped on that chapter elsewhere
  *     still to upload).

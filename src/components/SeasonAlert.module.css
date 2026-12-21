@@ -1,0 +1,75 @@
+/* SeasonAlert — the opening window of a limited-time collection (see the
+   .jsx). The scene is a fixed picture; the text below follows the theme. */
+
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1380; /* with the review's window, under the rewards */
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  overflow-y: auto;
+  background: rgba(10, 9, 18, .62);
+}
+
+.card {
+  position: relative;
+  width: min(480px, 100%);
+  border-radius: 26px;
+  overflow: hidden;
+  background: var(--bg-modal);
+  box-shadow: 0 30px 80px -30px rgba(0, 0, 0, .7);
+  outline: none;
+}
+
+.scene {
+  position: relative;
+  aspect-ratio: 2.05;
+  overflow: hidden;
+}
+.object { position: absolute; transform: translateX(-50%); }
+.object img { display: block; width: 100%; height: auto; }
+
+.close {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(253, 248, 238, .92);
+  color: #2B2A3A;
+  cursor: pointer;
+}
+.close:focus-visible, .go:focus-visible, .later:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+.text { padding: 20px 24px 22px; text-align: center; }
+.text h2 { margin: 0; font-size: 1.3rem; font-weight: 900; letter-spacing: -.02em; line-height: 1.2; color: var(--text-primary); text-wrap: balance; }
+.text > p { margin: 8px 0 0; font-size: .88rem; line-height: 1.5; color: var(--text-secondary); }
+.text > .until { display: inline-flex; align-items: center; gap: 7px; margin-top: 12px; font-size: .82rem; font-weight: 700; color: var(--text-primary); }
+.until svg { flex-shrink: 0; color: var(--accent); }
+
+.actions { display: flex; flex-direction: column; align-items: center; gap: 4px; margin-top: 16px; }
+.go, .later {
+  min-height: 46px;
+  border: 0;
+  border-radius: 99px;
+  font: inherit;
+  font-weight: 800;
+  cursor: pointer;
+}
+.go {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 26px;
+  background: var(--accent);
+  color: var(--bg-base);
+  font-size: .92rem;
+}
+.go:hover { filter: brightness(1.06); }
+.later { padding: 0 18px; background: none; color: var(--text-muted); font-size: .82rem; }
+.later:hover { color: var(--text-primary); }

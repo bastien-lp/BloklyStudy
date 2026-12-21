@@ -46,6 +46,7 @@ import { outdoorSpec } from '../../lib/house/outdoor';
 import { learnPicture, pictureInfo } from '../../lib/house/furniture';
 import { NIGHT_INK, NIGHT_MIX } from '../../lib/house/dayLight';
 import { PET_ATLASES } from '../../lib/house/pets';
+import ObjectFx from './ObjectFx';
 import PetSprite from './PetSprite';
 
 /** Added to the z-index of the object being dragged: above everything in its layer. */
@@ -174,6 +175,8 @@ function GardenObjects({
               transform: !pet && item.rot ? `rotate(${item.rot}deg)` : undefined,
             }}>
             <Picture src={spec.src} night={veil ? night : 0} hidden={!!pet} onLearn={learnt} />
+            {/* the disco balls and the fireworks twinkle, the smoke machine smokes */}
+            <ObjectFx itemId={raw.kind} dim={veil ? night * NIGHT_MIX : 0} />
             {pet && (
               // a new spot (dropped, or caught by a tap) starts the pet there afresh
               <OutdoorPet key={`${item.x},${item.y},${item.on || ''}`} pet={pet} at={at}

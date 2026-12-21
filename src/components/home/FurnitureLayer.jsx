@@ -27,6 +27,10 @@
  * cut to its picture, like the garden's (the room's shade only covers the
  * terrace's floor: LightingLayer).
  *
+ * Some objects are alive (ObjectFx): the disco balls and the fireworks
+ * twinkle over their own picture, the smoke machine's fog spreads through its
+ * room, in front of the objects, and stops at the walls.
+ *
  * Props: { box: {x, y, w, h} (world units, or null to fill the parent),
  *          items, editable, selectedUid, preview: {uid, patch} | null,
  *          spanLo, spanHi (the floor, world units from the room's left;
@@ -37,10 +41,12 @@
 
 import { memo, useCallback, useRef, useState } from 'react';
 import { itemById } from '../../lib/houseCatalog';
-import { furnitureRect, furnitureZ, learnPicture, pictureInfo } from '../../lib/house/furniture';
+import { FOG_Z, furnitureRect, furnitureZ, learnPicture, pictureInfo } from '../../lib/house/furniture';
 import { moduleWidthPx, ROOM_H } from '../../lib/house/houseLayout';
 import { NIGHT_INK, NIGHT_MIX } from '../../lib/house/dayLight';
+import { OBJECT_FX } from '../../lib/house/objectFx';
 import { PET_ATLASES } from '../../lib/house/pets';
+import ObjectFx from './ObjectFx';
 import PetSprite from './PetSprite';
 
 /**
@@ -92,15 +98,20 @@ function FurnitureItem({
   const [, setKnown] = useState(() => pictureInfo(item.image) != null);
   const rect = furnitureRect(placed, item, roomW, roomH);
   const pet = !!item.pet;
+  const fx = OBJECT_FX[item.id]?.kind;
+  const frame = {
+    position: 'absolute', left: `${rect.x}%`, top: `${rect.y}%`,
+    width: `${rect.sidePct}cqw`, height: `${rect.sidePct}cqw`,
+    // a pet stays on its feet (it walks along the floor), whatever its `rot`
+    transform: `translate(-50%, -50%) rotate(${pet ? 0 : placed.rot || 0}deg)${dragging ? ' scale(1.06)' : ''}`,
+    transition: dragging ? 'none' : 'transform .18s ease-out',
+  };
   return (
+    <>
     <div
       onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}
       style={{
-        position: 'absolute', left: `${rect.x}%`, top: `${rect.y}%`,
-        width: `${rect.sidePct}cqw`, height: `${rect.sidePct}cqw`,
-        // a pet stays on its feet (it walks along the floor), whatever its `rot`
-        transform: `translate(-50%, -50%) rotate(${pet ? 0 : placed.rot || 0}deg)${dragging ? ' scale(1.06)' : ''}`,
-        transition: dragging ? 'none' : 'transform .18s ease-out',
+        ...frame,
         // the room's layers (windows, objects, pets); the one dragged above all
         zIndex: furnitureZ(placed, item) + (dragging ? 1000000 : 0),
         // a pet is caught by its sprite, wherever it has walked to
@@ -117,6 +128,7 @@ function FurnitureItem({
           // a pet: the picture is only loaded, to learn its size
           visibility: pet ? 'hidden' : 'visible' }} />
       {!pet && <Veil src={item.image} amount={veil} />}
+      {fx === 'twinkle' && <ObjectFx itemId={item.id} contain dim={veil} />}
       {pet && (
         // a new spot (dropped, or caught by a tap) starts the pet there afresh
         <PetInRoom key={`${placed.x},${placed.y}`} item={item} rect={{ ...rect, cx: (rect.x / 100) * roomW }}
@@ -124,6 +136,13 @@ function FurnitureItem({
           veil={veil} onTrack={onTrack} />
       )}
     </div>
+    {fx === 'fog' && (
+      // the room's box, which the fog does not leave, with the machine's own inside
+      <div style={{ position: 'absolute', inset: 0, overflow: 'hidden', pointerEvents: 'none', zIndex: FOG_Z }}>
+        <div style={frame}><ObjectFx itemId={item.id} contain dim={veil} /></div>
+      </div>
+    )}
+    </>
   );
 }
 

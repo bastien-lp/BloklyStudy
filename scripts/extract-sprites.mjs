@@ -92,6 +92,21 @@
  *   study       livresSerreLivres,pileLivres,porteRevuesBois,planning,potCrayons,organiseurBureau,-,carnet,supportCasque,manette,jeuxSociete,-,chevalet,potPinceaux,instantane,coffretBois
  *   household   balai,serpilliere,seauZinc,pelleBalayette,-,etendoir,etendoirChaussettes,boitePinces,escabeauBois,caisseOutils,marchepied,aspirateurBalai,-,boiteBambou,pateresMenage,-
  *
+ * Season 01 (four 4x4 sheets, assets-src/season-01-<sheet>.png: the Christmas
+ * and New Year collections), cut twice each: the still objects with
+ *   --grid 4x4 --alpha 24 --min-area 30 --margin 4   (--min-area 8 for the new
+ *   year's, whose stars and confetti are tiny)
+ * and the lit ones ("+" below), whose soft halo is kept, with
+ *   --grid 4x4 --alpha 4 --min-area 60 --margin 2    (--alpha 6 for the new year's)
+ * Skipped: near copies of another object (the plain hat, glasses, rosette,
+ * horn and bottle beside the 2027 ones, a second pastel string of lights), and
+ * a gift seen from an angle. machineFumee then loses its painted smoke
+ * (scripts/clear-machine-smoke.mjs).
+ *   christmas-a  bouleNoelRouge,bouleNoelVerte,bouleNoelBleue,guirlandeSapin,guirlandeEventails,+guirlandeLumineuse,+guirlandeMulticolore,cadeauRouge,cadeauVert,cadeauBleu,cadeauOrange,bouleANeige,clochesHoux,lanterneNoel,chemineeBrique,chemineePierre
+ *   christmas-b  trioBoules,guirlandeCloches,+guirlandeDouble,cadeauTartan,pereNoel,+sapinNoel,bonhommeNeige,traineau,skis,couronneHoux,cannesSucre,etoileLumineuse,chaussetteNoel,casseNoisette,bottesFourrees,maisonPainEpices
+ *   newyear-a    fontaineFeu,-,flutesFete,-,-,ballonsFete,lanceConfettis,bouleDiscoRose,+ciergeRose,reveilMinuit,fanions,lampionsPapier,-,-,+guirlandePastel,-
+ *   newyear-b    horlogeMinuit,chapeau2027,ballons2027,lunettes2027,enceinteBleue,machineFumee,enceinteScene,trompette2027,bouteille2027,bouleDisco,+neon2027,-,calendrier2027,rosette2027,+ciergeCorail,cadeauEtoiles
+ *
  * Garden 01 (three 4x4 sheets, assets-src/garden-01-<sheet>.png), cut like
  * batch 02 into public/reserve/garden (objects, trees) and
  * public/reserve/fences (fences). The three lights drawn with a halo are cut

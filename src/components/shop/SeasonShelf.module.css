@@ -1,0 +1,82 @@
+/* SeasonShelf — the window of a limited-time collection (see the .jsx).
+   The backdrop is a fixed picture (SeasonSky), so the text on it has fixed
+   light inks; the planks reuse .bshop-shelf with the season's own wood. */
+
+.window {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  padding: 22px 18px 18px;
+  border-radius: 24px;
+  overflow: hidden;
+  color: #FDF8EE;
+}
+.window > span:first-child { z-index: -1; }
+
+/* Snow lies on the Christmas planks; the New Year's are gilded. */
+.window[data-season='christmas'] { --bshop-wood-top: #F4F9FC; --bshop-wood: #7C5637; }
+.window[data-season='newYear'] { --bshop-wood-top: #F3D27A; --bshop-wood: #A97B2C; }
+
+.head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 2px 16px;
+  margin-bottom: 6px;
+}
+.kicker {
+  grid-column: 1;
+  margin: 0;
+  font-size: .68rem;
+  font-weight: 800;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: #FFDF9E;
+}
+.title { grid-column: 1; margin: 0; font-size: clamp(1.25rem, 3.4vw, 1.7rem); font-weight: 900; letter-spacing: -.02em; line-height: 1.15; }
+.left {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 7px 13px;
+  border-radius: 99px;
+  background: #FFDF9E;
+  color: #46300A;
+  font-size: .78rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.until { grid-column: 1 / -1; margin: 6px 0 0; max-width: 62ch; font-size: .8rem; line-height: 1.45; color: rgba(253, 248, 238, .88); }
+
+.shelf { margin-top: 10px; }
+
+.more {
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  margin-top: 6px;
+  padding: 0 20px;
+  border: 0;
+  border-radius: 99px;
+  background: #FDF8EE;
+  color: #2B2A3A;
+  font: inherit;
+  font-size: .82rem;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 6px 16px -8px rgba(0, 0, 0, .6);
+}
+.more:hover { background: #fff; }
+.more:focus-visible { outline: 2px solid #FFDF9E; outline-offset: 3px; }
+
+@media (max-width: 520px) {
+  .window { padding: 18px 10px 14px; border-radius: 20px; }
+  .head { grid-template-columns: minmax(0, 1fr); padding: 0 6px; }
+  .left { grid-column: 1; grid-row: auto; justify-self: start; margin-top: 6px; }
+}

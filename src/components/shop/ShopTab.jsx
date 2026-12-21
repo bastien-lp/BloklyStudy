@@ -8,6 +8,10 @@
  *     house (2026-12-12): a card with one button that pays it, once;
  *   - then the shop's one service: the auto-harvest (the red
  *     panda who cuts the bamboo), bought once, in two steps;
+ *   - before all of these, while one is open, the window of the limited-time
+ *     collection (SeasonShelf, lib/seasons.js). Its items are not repeated on
+ *     the bookcases while the shop is browsed unfiltered; a search, a sort or
+ *     an aisle still lists them. Once it is over they leave the shop;
  *   - the pet corner: the animals for sale, alive (PetSprite) on a strip of
  *     meadow, each with its paper tag; a tap opens its sheet. They have no
  *     shelf of their own while the shop is browsed unfiltered (their aisle,
@@ -38,8 +42,8 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion, useReducedMotion } from 'motion/react';
 import {
-  Search, X, ArrowUpDown, Sparkles, Wallet, Home, Check, Package,
-  TrendingUp, Store, PackageOpen, RotateCcw, SlidersHorizontal, PawPrint, ArrowUp, Gift,
+  Search, X, ArrowUpDown, Sparkles, Wallet, Home, Check,
+  Store, PackageOpen, RotateCcw, SlidersHorizontal, PawPrint, ArrowUp, Gift,
 } from 'lucide-react';
 import { HARVESTER_ATLAS, PET_ATLASES } from '../../lib/house/pets';
 import PetSprite from '../home/PetSprite';
@@ -50,8 +54,11 @@ import {
   dynamicPrice, isNewItem, suitsRoom, variantsOf,
 } from '../../lib/houseCatalog';
 import { placedCounts, ownedCopies } from '../../lib/house/houseModel';
+import { useSeason } from '../../lib/useSeason';
 import { CoinIcon } from '../GardenScene';
 import { Button, EmptyState } from '../ui';
+import SeasonShelf from './SeasonShelf';
+import ShelfItem from './ShelfItem';
 import ShopItemSheet from './ShopItemSheet';
 import { AISLE_ICONS, fold } from './aisles';
 import './shop.css';
@@ -73,21 +80,11 @@ function scrollParent(el) {
 }
 
 /**
- * How tall an item stands on its shelf (share of the shelf's height), from its
- * real height: a mug half the shelf, a fridge almost all of it (log scale, so
- * a small thing is still seen).
- */
-const standHeight = item => {
-  const t = Math.log((item.h || 80) / 10) / Math.log(20);
-  return .5 + .42 * Math.min(1, Math.max(0, t));
-};
-
-/**
  * @param {object}   props
  * @param {number}   props.coins
  * @param {object}   props.purchasedCounts  { [itemId]: copies bought }
  * @param {object}   props.house            the student's house (lib/house/houseModel)
- * @param {(item:object) => 'bought'|'poor'} props.onBuy
+ * @param {(item:object) => 'bought'|'poor'|'over'} props.onBuy  'over': its collection has closed
  * @param {{owned: boolean, price: number, minutes: number, onBuy: () => 'bought'|'poor'}} [props.harvester]
  *   the auto-harvest, sold at the top of the shop
  * @param {{amount: number, busy: boolean, onClaim: () => Promise<boolean>}} [props.gift]
@@ -142,6 +139,10 @@ export default function ShopTab({ coins = 0, purchasedCounts = {}, house, onBuy,
     return () => el.removeEventListener('wheel', onWheel);
   }, []);
 
+  // The limited-time collection on sale, if any: { season, left }.
+  const onNow = useSeason();
+  const season = onNow?.season.id;
+
   // Copies placed per item, every room together.
   const placedById = useMemo(() => placedCounts(house), [house]);
 
@@ -162,8 +163,11 @@ export default function ShopTab({ coins = 0, purchasedCounts = {}, house, onBuy,
   function handleBuy(item) {
     const owned = ownedOf(item.id);
     const price = priceOf(item);
-    if (onBuy(item) === 'poor') {
-      say(t('garden.shopSayPoor'));
+    const outcome = onBuy(item);
+    if (outcome !== 'bought') {
+      // no longer for sale: its sheet closes on the keeper's explanation
+      if (outcome === 'over') setOpenId(null);
+      say(t(outcome === 'over' ? 'shopSeason.over' : 'garden.shopSayPoor'));
       return false;
     }
     const line = price >= 300 ? t('garden.shopSayFancy')
@@ -186,7 +190,8 @@ export default function ShopTab({ coins = 0, purchasedCounts = {}, house, onBuy,
 
   // ── Filtering and sorting ────────────────────────────────────────────────
   const words = fold(query).split(/\s+/).filter(Boolean);
-  const matches = SHOP_CATALOG.filter(item => {
+  const forSale = SHOP_CATALOG.filter(item => !item.season || item.season === season);
+  const matches = forSale.filter(item => {
     if (aisle !== 'all' && item.cat !== aisle) return false;
     if (onlyNew && !isNewItem(item)) return false;
     if (affordable && priceOf(item) > coins) return false;
@@ -207,8 +212,9 @@ export default function ShopTab({ coins = 0, purchasedCounts = {}, house, onBuy,
     notOwned: (a, b) => Number(ownedOf(a.id) > 0) - Number(ownedOf(b.id) > 0) || byPrice(a, b),
   }[sort];
   const filtered = !!(words.length || aisle !== 'all' || onlyNew || affordable || placement || roomFilter || sort !== 'shelf');
-  // Unfiltered, the animals stand in their own corner, not on a shelf.
-  const sorted = matches.filter(item => filtered || !item.pet).sort(compare);
+  // Unfiltered, the animals stand in their own corner and the collection in
+  // its window, not on a shelf.
+  const sorted = matches.filter(item => filtered || !(item.pet || item.season)).sort(compare);
   // One shelf spot per object: its first colour kept by the filters stands for the others.
   const taken = new Set();
   const entries = sorted.filter(item => {
@@ -230,6 +236,7 @@ export default function ShopTab({ coins = 0, purchasedCounts = {}, house, onBuy,
 
   const hasNew = SHOP_CATALOG.some(isNewItem);
   const idleLine = matches.length === 0 ? t('shop.sayEmpty')
+    : season ? t(`shopSeason.${season}Say`)
     : hasNew ? t('shop.welcomeNew') : t('shop.welcome');
   const line = keeperLine || idleLine;
 
@@ -242,6 +249,17 @@ export default function ShopTab({ coins = 0, purchasedCounts = {}, house, onBuy,
   }
 
   const openItem = openId ? SHOP_CATALOG.find(i => i.id === openId) : null;
+
+  /** What a shelf spot shows of an object: copies owned and placed count all its colours. */
+  function spotOf(item) {
+    const colours = variantsOf(item);
+    const sum = count => colours.reduce((n, v) => n + count(v.id), 0);
+    return {
+      item, name: shelfNameOf(item), colours: colours.length > 1 ? colours : null,
+      owned: sum(ownedOf), placed: sum(id => placedById[id] || 0), price: priceOf(item), coins,
+      popping: colours.some(v => v.id === poppingId), onOpen: () => setOpenId(item.id),
+    };
+  }
 
   return (
     <MotionConfig reducedMotion="user">
@@ -266,6 +284,12 @@ export default function ShopTab({ coins = 0, purchasedCounts = {}, house, onBuy,
             </AnimatePresence>
           </div>
         </div>
+
+        {onNow && (
+          <SeasonShelf season={onNow.season} left={onNow.left}
+            spots={forSale.filter((item, i, all) => item.season
+              && (!item.group || all.findIndex(o => o.group === item.group) === i)).map(spotOf)} />
+        )}
 
         {gift && (
           <GiftOffer {...gift} onClaimed={() => say(t('shop.giftThanks'))} />
@@ -389,18 +413,7 @@ export default function ShopTab({ coins = 0, purchasedCounts = {}, house, onBuy,
                     <span className="bshop-sign-count">{group.items.length}</span>
                   </h3>
                   <ul className="bshop-shelf">
-                    {group.items.map(item => {
-                      // Copies owned and placed count every colour of the object.
-                      const colours = variantsOf(item);
-                      const sum = count => colours.reduce((n, v) => n + count(v.id), 0);
-                      return (
-                        <ShelfItem key={item.group || item.id} item={item} name={shelfNameOf(item)}
-                          colours={colours.length > 1 ? colours : null}
-                          owned={sum(ownedOf)} placed={sum(id => placedById[id] || 0)}
-                          price={priceOf(item)} coins={coins}
-                          popping={colours.some(v => v.id === poppingId)} onOpen={() => setOpenId(item.id)} />
-                      );
-                    })}
+                    {group.items.map(item => <ShelfItem key={item.group || item.id} {...spotOf(item)} />)}
                   </ul>
                 </section>
               );
@@ -590,67 +603,5 @@ function HarvesterOffer({ owned, price, minutes, coins, onBuy, onBought, onPoor 
         )}
       </div>
     </section>
-  );
-}
-
-/**
- * One item standing on its shelf, with its price tag. The whole spot is the
- * button. `colours`: every colour of the object when it comes in several
- * (a dot each), else null.
- */
-function ShelfItem({ item, name, colours, owned, placed, price, coins, popping, onOpen }) {
-  const { t } = useTranslation();
-  const canAfford = coins >= price;
-  const raised = price > item.price;
-  const waiting = Math.max(0, owned - placed);
-
-  return (
-    <li>
-      <button type="button" className={`bshop-item${popping ? ' is-bought' : ''}`}
-        data-afford={String(canAfford)} aria-haspopup="dialog" onClick={onOpen}>
-        <span className="bshop-stage">
-          {isNewItem(item) && (
-            <span className="bshop-new">
-              <Sparkles size={10} strokeWidth={2.6} aria-hidden="true" />{t('shop.newBadge')}
-            </span>
-          )}
-          {owned > 0 && (
-            <span className="bshop-owned" title={t('shop.ownedBadge', { owned, placed })}>
-              <span className="bshop-pill" aria-hidden="true">
-                <Check size={10} strokeWidth={3} />{owned}
-              </span>
-              {waiting > 0 && (
-                <span className="bshop-pill is-waiting" aria-hidden="true">
-                  <Package size={10} strokeWidth={2.6} />{waiting}
-                </span>
-              )}
-              <span className="bshop-sr">
-                {t('shop.ownedBadge', { owned, placed })}
-                {waiting > 0 ? ` · ${t('shop.waiting', { count: waiting })}` : ''}
-              </span>
-            </span>
-          )}
-          <img className="bshop-img" src={item.image} alt="" draggable={false} loading="lazy" decoding="async"
-            style={{ '--k': standHeight(item) }} />
-          {colours && (
-            <span className="bshop-dots" aria-hidden="true">
-              {colours.map(v => <span key={v.id} style={{ background: v.swatch }} />)}
-            </span>
-          )}
-        </span>
-        <span className="bshop-tag">
-          <span className="bshop-tag-name">
-            {name}
-            {colours && <span className="bshop-sr"> · {t('shop.colourCount', { count: colours.length })}</span>}
-          </span>
-          <span className={`bshop-tag-price${raised ? ' is-raised' : ''}`}>
-            {raised && <TrendingUp size={10} strokeWidth={2.6} aria-hidden="true" />}
-            <span aria-hidden="true">{price}</span>
-            <CoinIcon size={13} />
-            <span className="bshop-sr">{t('shop.coins', { count: price })}</span>
-          </span>
-        </span>
-      </button>
-    </li>
   );
 }

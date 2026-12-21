@@ -19,6 +19,7 @@ import { moduleWidthPx, ROOM_H } from '../../lib/house/houseLayout';
 import { furnitureRect, learnPicture, pictureInfo } from '../../lib/house/furniture';
 import { RoomSnapshot } from '../home/RoomModule';
 import FurnitureLayer from '../home/FurnitureLayer';
+import ObjectFx from '../home/ObjectFx';
 
 /** The item being tried, at its spot; re-measured once its picture is known (its size depends on it). */
 function Candidate({ item, spot, roomW }) {
@@ -31,6 +32,7 @@ function Candidate({ item, spot, roomW }) {
         transform: 'translate(-50%, -50%)', zIndex: 1000000 }}>
       <img src={item.image} alt="" draggable={false}
         onLoad={e => { learnPicture(item.image, e.currentTarget); setKnown(true); }} />
+      <ObjectFx itemId={item.id} contain />
     </div>
   );
 }

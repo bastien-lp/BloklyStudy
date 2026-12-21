@@ -177,6 +177,9 @@ export function furnitureZ(placed, item) {
   return layer * LAYER_SPAN + (placed.z != null ? 200 + placed.z : Math.round(placed.y));
 }
 
+/** The fog that fills a room (ObjectFx): in front of every object, behind the pets. */
+export const FOG_Z = 2 * LAYER_SPAN - 1;
+
 /** A new object, on top of everything already in the room. `uid` comes from the caller. */
 export function newPlaced(uid, itemId, placed, x, y) {
   const maxZ = Math.max(0, ...placed.map(p => p.z || 0));

@@ -1,0 +1,55 @@
+/* SeasonSky — the painted backdrop of a collection (see the .jsx). Fixed
+   colours, like the shop's other illustrations: a picture, not a surface. */
+
+.sky { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; pointer-events: none; }
+
+/* A winter night over a snowy ground. */
+.sky[data-season='christmas'] {
+  background:
+    radial-gradient(70% 60px at 22% 100%, #F2F7FB 0 58%, transparent 60%),
+    radial-gradient(80% 46px at 78% 100%, #DDE9F2 0 58%, transparent 60%),
+    radial-gradient(60% 70% at 82% 0%, rgba(255, 214, 140, .22), transparent 70%),
+    linear-gradient(180deg, #16324A 0%, #1F4A55 55%, #2C6360 100%);
+}
+
+/* Midnight, with the glow of the city below. */
+.sky[data-season='newYear'] {
+  background:
+    radial-gradient(60% 60% at 15% 0%, rgba(244, 114, 182, .28), transparent 70%),
+    radial-gradient(60% 70% at 90% 10%, rgba(96, 165, 250, .26), transparent 70%),
+    linear-gradient(180deg, #17133A 0%, #2A1F5C 60%, #45307C 100%);
+}
+
+.speck { position: absolute; width: var(--s); height: var(--s); border-radius: 50%; will-change: transform, opacity; }
+
+[data-season='christmas'] > .speck {
+  top: 0;
+  /* a column as tall as the sky, whose dot falls from its top to its bottom */
+  height: 100%;
+  border-radius: 0;
+  background: radial-gradient(closest-side, #fff 70%, transparent) 0 0 / var(--s) var(--s) no-repeat;
+  opacity: .75;
+  transform: translateY(var(--y));
+  animation: snowfall linear infinite;
+}
+@keyframes snowfall {
+  0%   { transform: translate(0, -4%); opacity: 0; }
+  8%   { opacity: .85; }
+  50%  { transform: translate(9px, 48%); }
+  92%  { opacity: .85; }
+  100% { transform: translate(-3px, 100%); opacity: 0; }
+}
+
+[data-season='newYear'] > .speck {
+  top: var(--y);
+  background: #FFE9A8;
+  opacity: .5;
+  animation: spark ease-in-out infinite;
+}
+[data-season='newYear'] > .speck[data-tint='1'] { background: #F9A8D4; }
+[data-season='newYear'] > .speck[data-tint='2'] { background: #93C5FD; }
+[data-season='newYear'] > .speck[data-tint='3'] { background: #C4B5FD; }
+@keyframes spark {
+  0%, 100% { transform: scale(.4); opacity: .15; }
+  50%      { transform: scale(1.25); opacity: .95; }
+}

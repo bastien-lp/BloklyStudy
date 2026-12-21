@@ -60,6 +60,8 @@ import { db } from '../firebase/config';
 import { useTranslation } from '../i18n';
 import { GuidedTour, useGuidedTour, TourButton } from '../components/GuidedTour';
 import { reportSaveError } from '../lib/notify';
+import { clearPageIntent, peekPageIntent } from '../lib/pageIntent';
+import { isOnSale } from '../lib/seasons';
 import { dynamicPrice, retiredRefundCoins } from '../lib/houseCatalog';
 import { SCENE } from '../lib/gardenPalette';
 import { CoinIcon } from '../components/GardenScene';
@@ -141,7 +143,9 @@ export default function PageReserve({ user, prefs, onNavigate }) {
   const rules = gardenRules(user?.uid);
   const [reserve, setReserve] = useState(() => readReserve({}, rules));
   const [loading, setLoading] = useState(true);
-  const [tab, setTab] = useState('home');
+  // The alert of a limited-time collection asks for the shop (lib/pageIntent).
+  const [tab, setTab] = useState(() => (peekPageIntent('reserve')?.section === 'shop' ? 'shop' : 'home'));
+  useEffect(() => { clearPageIntent('reserve'); }, []);
   // The cut being played: { id, segments, frac, done }.
   const [cutFx, setCutFx] = useState(null);
   const [flight, setFlight] = useState(null);
@@ -464,10 +468,12 @@ export default function PageReserve({ user, prefs, onNavigate }) {
   /**
    * Buys one copy of a shop item at its dynamic price. Answers at once, before
    * the save lands, so the shop can react: 'poor' when the coins fall short
-   * (nothing is written), 'bought' otherwise. The shopkeeper's lines are the
+   * (nothing is written), 'over' when its limited-time collection has just
+   * closed, 'bought' otherwise. The shopkeeper's lines are the
    * shop's business (components/shop/ShopTab).
    */
   function buy(item) {
+    if (!isOnSale(item)) return 'over';
     const owned = ownedCopies(reserve.house, reserve.purchasedCounts, item.id);
     const price = dynamicPrice(item, owned);
     if ((reserve.coins || 0) < price) return 'poor';

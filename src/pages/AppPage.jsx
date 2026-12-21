@@ -104,6 +104,7 @@ import { PAGE_MAX_W } from '../components/ui/scale';
 import ReferralHub from '../components/ReferralHub';
 import PodiumReward from '../components/PodiumReward';
 import ReviewAsk from '../components/ReviewAsk';
+import SeasonAlert from '../components/SeasonAlert';
 import { openAboutContact } from '../lib/aboutIntent';
 import { openInviteSheet, signalLevelUp } from '../lib/referral';
 import { requestTodoPanel } from '../lib/todoPanel';
@@ -609,6 +610,12 @@ export default function AppPage({ user, prefs, setPrefs, setUserXp, devUnlocked,
     }
     setActiveTab(moved ? moved.tab : asked);
   }, [setActiveTab]);
+  /** To the Réserve's shop, even when the Réserve is already open on the house. */
+  const openShop = useCallback(() => {
+    setPageIntent('reserve', { section: 'shop' });
+    setPageSeq(n => n + 1);
+    setActiveTab('reserve');
+  }, [setActiveTab]);
   // What the tab bar offers, and what a closed tab does (lib/features.js).
   const admin = isAdmin(user);
   const shownTabs = visibleTabs(TABS, features, admin);
@@ -688,6 +695,8 @@ export default function AppPage({ user, prefs, setPrefs, setUserXp, devUnlocked,
   // The rewards waiting at the opening were collected or left (PodiumReward).
   const [rewardsSeen, setRewardsSeen] = useState(false);
   const rewardsDone = useCallback(() => setRewardsSeen(true), []);
+  // A collection's window opened during this visit: the review waits for the next one.
+  const [seasonShown, setSeasonShown] = useState(false);
   const [notifPrefs, setNotifPrefs] = useState(null);
   const [showAddSubject, setShowAddSubject] = useState(false);
   const [showThemeEditor, setShowThemeEditor] = useState(false);
@@ -1231,9 +1240,13 @@ export default function AppPage({ user, prefs, setPrefs, setUserXp, devUnlocked,
       {/* The day and week rankings pay coins: the "still there?" of a long
           focus, and the prize to unwrap the day after. */}
       {!user.isGuest && <PodiumReward user={user} main={mainDoc} onSettled={rewardsDone} />}
+      {/* A limited-time collection is in the shop: announced once, and on its last day. */}
+      {!user.isGuest && isEnabled(features, featureOfTab('reserve')) && (
+        <SeasonAlert user={user} ready={rewardsSeen} onShown={() => setSeasonShown(true)} onShop={openShop} />
+      )}
       {/* Every two weeks at most, once the rewards are collected: five stars and a few words. */}
       {!user.isGuest && (
-        <ReviewAsk user={user} main={mainDoc} ready={rewardsSeen}
+        <ReviewAsk user={user} main={mainDoc} ready={rewardsSeen && !seasonShown}
           onContact={() => { openAboutContact(); setActiveTab('whoarewe'); }} />
       )}
       <BadgeWatcher user={user} main={mainDoc} />

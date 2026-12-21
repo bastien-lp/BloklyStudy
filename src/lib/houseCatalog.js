@@ -35,6 +35,10 @@
  *          colour stays its own item (own id, own copies).
  *   swatch the colour shown for that choice
  *   batch  the delivery it came with; NEW_BATCH gets a "new" badge
+ *   season the limited-time collection it belongs to: sold only while that
+ *          collection is open (lib/seasons.js), at the top of the shop; the
+ *          copies bought stay the student's for good. NEVER remove such an
+ *          item once it was on sale, or those copies would vanish.
  *   outdoor  a garden object or tree (aisle 'garden'): placed outdoors only,
  *          drawn at its garden size (lib/house/materials.js GARDEN_ITEM_SPECS,
  *          same id), and its copies are kept in the garden's shed
@@ -96,6 +100,8 @@ const item = (id, cat, type, h, eur, more = {}) => (
 const B2 = { batch: 'deco-02' };
 const B3 = { batch: 'deco-03' };
 const B4 = { batch: 'deco-04' };
+const XMAS = { season: 'christmas', batch: 'season-01' };
+const NEW_YEAR = { season: 'newYear', batch: 'season-01' };
 
 /**
  * A garden object or tree, sold here since 2026-12-11 (it used to be bought
@@ -621,6 +627,69 @@ export const SHOP_CATALOG = [
   outdoor('cedar',      355, 800,  { tree: true }),
   outdoor('eucalyptus', 380, 500,  { tree: true }),
   outdoor('poplar',     380, 300,  { tree: true }),
+
+  // ── Christmas collection (assets-src/season-01-christmas-*.png), in the
+  // order its window shows them. Only on sale at its dates: lib/seasons.js.
+  item('sapinNoel',            'decor',     'sol',     200, 120, { glow: true, rooms: [LIVING], ...XMAS }),
+  item('pereNoel',             'decor',     'sol',     110, 90,  { rooms: [LIVING], ...XMAS }),
+  item('chemineeBrique',       'furniture', 'sol',     110, 900, { glow: true, rooms: [LIVING], group: 'cheminee', swatch: '#A4523A', ...XMAS }),
+  item('chemineePierre',       'furniture', 'sol',     110, 1100, { glow: true, rooms: [LIVING], group: 'cheminee', swatch: '#E4D9C6', ...XMAS }),
+  item('cadeauRouge',          'decor',     'sol',     36,  15,  { rooms: [LIVING, BEDROOM], group: 'cadeauNoel', swatch: '#C4262E', ...XMAS }),
+  item('cadeauVert',           'decor',     'sol',     40,  15,  { rooms: [LIVING, BEDROOM], group: 'cadeauNoel', swatch: '#2F7A45', ...XMAS }),
+  item('cadeauBleu',           'decor',     'sol',     30,  15,  { rooms: [LIVING, BEDROOM], group: 'cadeauNoel', swatch: '#3E9CB0', ...XMAS }),
+  item('cadeauOrange',         'decor',     'sol',     33,  15,  { rooms: [LIVING, BEDROOM], group: 'cadeauNoel', swatch: '#EE9A24', ...XMAS }),
+  item('cadeauTartan',         'decor',     'sol',     36,  15,  { rooms: [LIVING, BEDROOM], group: 'cadeauNoel', swatch: '#7E9A3E', ...XMAS }),
+  item('traineau',             'furniture', 'sol',     95,  350, { rooms: [LIVING], ...XMAS }),
+  item('bonhommeNeige',        'decor',     'sol',     130, 40,  { rooms: [LIVING], ...XMAS }),
+  item('guirlandeLumineuse',   'lighting',  'mur',     50,  15,  { glow: true, rooms: [LIVING, BEDROOM], group: 'guirlandeLumineuse', swatch: '#F2C14E', ...XMAS }),
+  item('guirlandeMulticolore', 'lighting',  'mur',     55,  15,  { glow: true, rooms: [LIVING, BEDROOM], group: 'guirlandeLumineuse', swatch: '#D23B7A', ...XMAS }),
+  item('couronneHoux',         'decor',     'mur',     45,  35,  { rooms: [LIVING], ...XMAS }),
+  item('chaussetteNoel',       'decor',     'mur',     45,  15,  { rooms: [LIVING, BEDROOM], ...XMAS }),
+  item('bouleNoelRouge',       'decor',     'plafond', 24,  8,   { rooms: [LIVING, BEDROOM], group: 'bouleNoel', swatch: '#B8232F', ...XMAS }),
+  item('bouleNoelVerte',       'decor',     'plafond', 24,  8,   { rooms: [LIVING, BEDROOM], group: 'bouleNoel', swatch: '#2E6B45', ...XMAS }),
+  item('bouleNoelBleue',       'decor',     'plafond', 24,  8,   { rooms: [LIVING, BEDROOM], group: 'bouleNoel', swatch: '#3F8FC0', ...XMAS }),
+  item('maisonPainEpices',     'food',      'surface', 28,  25,  { rooms: [KITCHEN, LIVING], ...XMAS }),
+  item('casseNoisette',        'decor',     'surface', 40,  35,  { rooms: [LIVING], ...XMAS }),
+  item('bouleANeige',          'decor',     'surface', 16,  25,  { rooms: [LIVING, BEDROOM, STUDY], ...XMAS }),
+  item('guirlandeSapin',       'decor',     'mur',     60,  35,  { rooms: [LIVING], group: 'guirlandeSapin', swatch: '#2F5D3A', ...XMAS }),
+  item('guirlandeCloches',     'decor',     'mur',     62,  40,  { rooms: [LIVING], group: 'guirlandeSapin', swatch: '#D9A441', ...XMAS }),
+  item('etoileLumineuse',      'lighting',  'plafond', 60,  30,  { glow: true, rooms: [LIVING, BEDROOM], ...XMAS }),
+  item('lanterneNoel',         'decor',     'surface', 38,  30,  { glow: true, rooms: [LIVING], ...XMAS }),
+  item('guirlandeDouble',      'lighting',  'mur',     85,  25,  { glow: true, rooms: [LIVING, BEDROOM], ...XMAS }),
+  item('trioBoules',           'decor',     'plafond', 35,  20,  { rooms: [LIVING], ...XMAS }),
+  item('clochesHoux',          'decor',     'mur',     30,  18,  { rooms: [LIVING], ...XMAS }),
+  item('guirlandeEventails',   'decor',     'mur',     65,  20,  { rooms: [LIVING, BEDROOM], ...XMAS }),
+  item('cannesSucre',          'food',      'surface', 22,  6,   { rooms: [KITCHEN, LIVING], ...XMAS }),
+  item('skis',                 'sport',     'sol',     170, 350, { rooms: [LIVING], ...XMAS }),
+  item('bottesFourrees',       'decor',     'sol',     32,  90,  { rooms: [LIVING], ...XMAS }),
+
+  // ── New Year collection (assets-src/season-01-newyear-*.png). The smoke
+  // machine, the disco balls and the fireworks are alive: lib/house/objectFx.js.
+  item('bouleDisco',           'lighting',   'plafond', 70,  60,  { rooms: [LIVING], group: 'bouleDisco', swatch: '#8FB8E8', ...NEW_YEAR }),
+  item('bouleDiscoRose',       'lighting',   'plafond', 70,  60,  { rooms: [LIVING], group: 'bouleDisco', swatch: '#CF9BEA', ...NEW_YEAR }),
+  item('machineFumee',         'appliances', 'sol',     32,  120, { rooms: [LIVING], ...NEW_YEAR }),
+  item('fontaineFeu',          'decor',      'sol',     90,  25,  { glow: true, rooms: [LIVING], ...NEW_YEAR }),
+  item('ballons2027',          'decor',      'mur',     55,  20,  { rooms: [LIVING, BEDROOM], ...NEW_YEAR }),
+  item('neon2027',             'lighting',   'surface', 30,  45,  { glow: true, rooms: [LIVING, BEDROOM, STUDY], ...NEW_YEAR }),
+  item('enceinteScene',        'music',      'sol',     80,  280, { rooms: [LIVING], group: 'enceinteFete', swatch: '#E0508F', ...NEW_YEAR }),
+  item('enceinteBleue',        'music',      'sol',     75,  200, { rooms: [LIVING, BEDROOM], group: 'enceinteFete', swatch: '#4A7FE0', ...NEW_YEAR }),
+  item('ballonsFete',          'decor',      'sol',     130, 12,  { rooms: [LIVING, BEDROOM], ...NEW_YEAR }),
+  item('ciergeRose',           'decor',      'surface', 35,  5,   { glow: true, rooms: [LIVING], group: 'ciergeMagique', swatch: '#D97BE4', ...NEW_YEAR }),
+  item('ciergeCorail',         'decor',      'surface', 35,  5,   { glow: true, rooms: [LIVING], group: 'ciergeMagique', swatch: '#F07A68', ...NEW_YEAR }),
+  item('lampionsPapier',       'lighting',   'plafond', 75,  20,  { glow: true, rooms: [LIVING, BEDROOM], ...NEW_YEAR }),
+  item('guirlandePastel',      'lighting',   'mur',     50,  18,  { glow: true, rooms: [LIVING, BEDROOM], ...NEW_YEAR }),
+  item('fanions',              'decor',      'mur',     45,  8,   { rooms: [LIVING, BEDROOM], ...NEW_YEAR }),
+  item('horlogeMinuit',        'decor',      'surface', 14,  30,  { rooms: [LIVING, BEDROOM], ...NEW_YEAR }),
+  item('reveilMinuit',         'decor',      'surface', 20,  25,  { rooms: [BEDROOM], ...NEW_YEAR }),
+  item('lanceConfettis',       'decor',      'surface', 30,  8,   { rooms: [LIVING], ...NEW_YEAR }),
+  item('trompette2027',        'decor',      'surface', 25,  5,   { rooms: [LIVING], ...NEW_YEAR }),
+  item('chapeau2027',          'decor',      'surface', 25,  5,   { rooms: [LIVING], ...NEW_YEAR }),
+  item('lunettes2027',         'decor',      'surface', 12,  6,   { rooms: [LIVING, BEDROOM], ...NEW_YEAR }),
+  item('flutesFete',           'kitchenware', 'surface', 22, 20,  { rooms: [KITCHEN, LIVING], ...NEW_YEAR }),
+  item('bouteille2027',        'food',       'surface', 45,  15,  { rooms: [KITCHEN, LIVING], ...NEW_YEAR }),
+  item('calendrier2027',       'hobbies',    'surface', 18,  12,  { rooms: [STUDY], ...NEW_YEAR }),
+  item('rosette2027',          'decor',      'mur',     35,  8,   { rooms: [LIVING, BEDROOM], ...NEW_YEAR }),
+  item('cadeauEtoiles',        'decor',      'sol',     35,  15,  { rooms: [LIVING, BEDROOM], ...NEW_YEAR }),
 ];
 export const itemById = id => SHOP_CATALOG.find(i => i.id === id);
 

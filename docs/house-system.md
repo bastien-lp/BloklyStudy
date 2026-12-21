@@ -26,6 +26,9 @@ prices or the interaction model.
 | `scripts/extract-sprites.mjs` | Cuts a generated sprite sheet into one trimmed PNG per object (`public/reserve/deco/`, `garden/`, `fences/`, the pets' still pictures). Its header lists the commands and the cells left out of each batch. |
 | `scripts/build-sprite-atlas.mjs` | Turns 4×4 animation sheets into one uniform atlas (every cell the same size, the feet on one baseline): the pets' walk and play sheets, the harvesting panda (`public/reserve/pets/*-sprites.png`). Its header lists the commands. |
 | `scripts/key-ground.mjs` | Keys the white paper out of a painted ground (`public/reserve/grounds/*.png`): the blades, grains or leaves of its top edge keep their soft edges. Its header lists the command used for each ground. |
+| `scripts/clear-machine-smoke.mjs` | Erases the smoke painted on the fog machine's picture: the fog is alive (`ObjectFx`). |
+| `src/lib/house/objectFx.js` | The objects that do something once placed: item id → fog or twinkling lights, and where on the picture. Pure data. |
+| `src/lib/seasons.js`, `src/lib/useSeason.js` | The shop's limited-time collections: their dates, which one is open, whether an item is on sale; the hook follows the clock past midnight (§4.3). |
 | `src/lib/house/windowPanes.js` | Finds the panes of each window picture (the transparent holes enclosed by its frame) and serves them as masks, so a window opens the wall it hangs on. |
 | `src/lib/house/dayLight.js` | The one-hour day / night cycle → sky colours, sun / moon position, night factor. Pure. |
 | `src/lib/bambooGarden.js` | The single bamboo: rules, migration of the old groves (refund), cutting, the auto-harvester. Pure. |
@@ -39,6 +42,7 @@ prices or the interaction model.
 | `src/components/home/HouseStructure.jsx` | Shell of the house: slabs, walls, doorways, the garden door, roofs, facade. |
 | `src/components/home/RoomModule.jsx` | One room's interior (back wall, wallpaper, floor strip, skirting, depth cues; the wall is cut where a window's panes are). Also used by the shop's preview. |
 | `src/components/home/FurnitureLayer.jsx` | The furniture of one room (catalogue images), static or editable, always inside the room. |
+| `src/components/home/ObjectFx.jsx` | Draws `objectFx.js` in CSS (transform and opacity only): the fog that keeps pouring out of the machine, the little stars of the disco balls, the firework and the sparklers. |
 | `src/components/home/LightingLayer.jsx` | Terrace railings, the night shade and the warm glows (placed lamps, the garden objects that give light on a terrace); `GardenGlows`, the glows of the lights standing on the ground. |
 | `src/components/home/HomeGarden.jsx` | The garden plot's fixed decor: the painted ground, two painted trees beside the house, the fence panels, the path, the front lawn. |
 | `src/components/home/GardenObjects.jsx` | What stands outdoors: the placed objects (garden objects and any shop item, `outdoor.js`), draggable anywhere in the Decor tab (`gardenPlace.js`), the pets (walking about when not edited), the bamboo and the harvesting panda. Drawn twice: the objects on terraces and flat roofs, then those on the ground. |
@@ -54,7 +58,8 @@ prices or the interaction model.
 | `src/components/home/HouseWelcome.jsx` | The new house's welcome message, once per account (§5). |
 | `src/pages/PageReserve.jsx` | The page: header (title, Home / Shop tabs, coins), the migration transaction (with the one-time refund of retired furniture and the reset), the developer's gift and the welcome message (`relaunch`), cutting (the panda's walk, then the coin flight), the auto-harvest replay. |
 | `src/components/HouseVisit.jsx` | Someone else's house, with the same renderer, read-only. |
-| `src/components/shop/*` | The Bamboutique. At the top, under the keeper, the auto-harvest offer (`HarvesterOffer`, a quiet card), then the aisles. Its preview draws the room with `RoomModule` (a garden object shows on a plain sky and lawn). A purchase goes to the student's things — a garden object to the shed — and is placed from a room ("Add an object") or from the garden (Decor → Your things); the shop does not ask where. |
+| `src/components/SeasonAlert.jsx` | The window that announces a collection when the app opens: once per collection, and once more on its last day (§4.3). |
+| `src/components/shop/*` | The Bamboutique. At the top, under the keeper, the limited-time collection while one is open (`SeasonShelf`), the auto-harvest offer (`HarvesterOffer`, a quiet card), then the aisles. Its preview draws the room with `RoomModule` (a garden object shows on a plain sky and lawn). A purchase goes to the student's things — a garden object to the shed — and is placed from a room ("Add an object") or from the garden (Decor → Your things); the shop does not ask where. |
 
 `src/components/GardenScene.jsx` (the older plant drawings, the coin icon) is
 still used by the group grove, the theme editor and the shop; the home scene
@@ -526,6 +531,21 @@ skip them, and room counts use `countDrawn`. Nothing in the student's data is
 rewritten: `purchasedCounts` and `placedItems` keep them as history. They
 were refunded once, at the prices paid, with the owner's approval (§3.3).
 Never reuse a retired id.
+
+**Limited-time collections** (2026-12-21, `lib/seasons.js`). An item with a
+`season` (57 so far: 32 for Christmas, 25 for the New Year) is sold only while
+its collection is open, the student's own days, both included: Christmas from
+21 to 27 December 2026, the New Year from 28 December 2026 to 4 January 2027.
+While open, the collection has its own window at the top of the shop; its items
+are also found by the search, the aisles and the sort. Outside the dates they
+leave the shop, and `buy` refuses one still on screen when midnight passes.
+Never remove these items from `SHOP_CATALOG`: the copies students own are
+drawn from it all year round. To bring a collection back, change its dates.
+
+**Living objects** (2026-12-21, `objectFx.js`). The fog machine fills its room
+with a mist that stays inside its walls (over the furniture, `FOG_Z`; free
+outdoors); the disco balls, the firework and the sparklers twinkle. Still under
+reduced motion.
 
 ### 4.4 Time of day
 

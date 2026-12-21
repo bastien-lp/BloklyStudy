@@ -21,10 +21,11 @@
 
 import { useEffect, useId, useRef, useState } from 'react';
 import { motion } from 'motion/react';
-import { X, Sparkles, TrendingUp, Check, Package } from 'lucide-react';
+import { X, Sparkles, TrendingUp, Check, Package, CalendarClock } from 'lucide-react';
 import { useTranslation } from '../../i18n';
 import { PRICE_STEP, dynamicPrice, isNewItem, defaultSpot } from '../../lib/houseCatalog';
 import { moduleById } from '../../lib/house/houseModel';
+import { SEASONS, lastDay } from '../../lib/seasons';
 import { CoinIcon } from '../GardenScene';
 import { Button } from '../ui';
 import RoomPreview from './RoomPreview';
@@ -46,7 +47,7 @@ import { AISLE_ICONS } from './aisles';
 export default function ShopItemSheet({
   item, coins, owned, placed, house, previewRoom, colours = [], onPickColour, onBuy, onClose,
 }) {
-  const { t } = useTranslation();
+  const { t, formatDate } = useTranslation();
   const titleId = useId();
   const closeRef = useRef(null);
   // The colour just bought: the success line belongs to it, not to the others.
@@ -80,6 +81,8 @@ export default function ShopItemSheet({
   const AisleIcon = AISLE_ICONS[item.cat];
   // a garden object or tree: outdoors only, its copies in the garden's shed
   const outdoor = !!item.outdoor;
+  // a limited-time object: the last day it is sold
+  const season = SEASONS.find(s => s.id === item.season);
   const suits = outdoor ? t('shop.outdoorOnly')
     : item.rooms
       ? t('shop.suits', { rooms: item.rooms.map(k => t(`homeScene.kind.${k}`)).join(', ') })
@@ -106,6 +109,12 @@ export default function ShopItemSheet({
               {isNewItem(item) && (
                 <span className="is-new">
                   <Sparkles size={11} strokeWidth={2.4} aria-hidden="true" />{t('shop.newBadge')}
+                </span>
+              )}
+              {season && (
+                <span className="is-new">
+                  <CalendarClock size={11} strokeWidth={2.4} aria-hidden="true" />
+                  {t('shopSeason.onlyUntil', { date: formatDate(lastDay(season), { day: 'numeric', month: 'long' }) })}
                 </span>
               )}
               <span>

@@ -4,10 +4,8 @@
  * Five stars, a few words, the account's name or "anonymous", and a very small
  * cross to be left alone. When it is due and where a review goes: lib/appReviews.
  *
- * It never gets in the way: it waits for the rewards (`ready`) and for any
- * other window or badge won to be closed, and gives up until the next visit if the student
- * is already typing, focusing or still busy GIVE_UP_MS after the opening.
- * Showing it is what counts as asking.
+ * It never gets in the way: it waits for the rewards (`ready`) and for a free
+ * moment (lib/useQuietMoment). Showing it is what counts as asking.
  *
  * Mounted once by AppPage, for signed-in accounts only.
  *
@@ -19,30 +17,16 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { Star, X } from 'lucide-react';
-import { runningTimer } from '../focus/focusSession';
-import { getMembership } from '../focus/groupFocus';
 import { useTranslation } from '../i18n';
 import { asset } from '../lib/assets';
 import { REVIEW_MAX, isReviewDue, markReviewAsked, sendReview } from '../lib/appReviews';
 import { reportSaveError } from '../lib/notify';
+import { useQuietMoment } from '../lib/useQuietMoment';
 import styles from './ReviewAsk.module.css';
 
-/** Lets the page settle, then looks for a free moment this often. */
-const FIRST_LOOK_MS = 1500;
-const LOOK_EVERY_MS = 1000;
-const GIVE_UP_MS = 2 * 60_000;
 const STARS = [1, 2, 3, 4, 5];
 /** Up to this many stars, the thanks come with a way to say more. */
 const UNHAPPY = 3;
-
-/** Whether the student is in the middle of something. */
-function isBusy() {
-  const active = document.activeElement;
-  return document.visibilityState === 'hidden'
-    || !!document.querySelector('[aria-modal="true"], [data-celebration]')
-    || !!(active && (active.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName)))
-    || !!runningTimer() || !!getMembership();
-}
 
 export default function ReviewAsk({ user, main, ready, onContact }) {
   const { t } = useTranslation();
@@ -57,18 +41,10 @@ export default function ReviewAsk({ user, main, ready, onContact }) {
   const sentRef = useRef(false); // a double tap is one review
   const name = String(main?.profile?.pseudo || user.displayName || '').trim().slice(0, 40);
 
-  const due = ready && !open && isReviewDue(user, main);
-  useEffect(() => {
-    if (!due) return undefined;
-    const since = performance.now();
-    let id = setTimeout(function look() {
-      if (performance.now() - since > GIVE_UP_MS) return;
-      if (isBusy()) { id = setTimeout(look, LOOK_EVERY_MS); return; }
-      setOpen(true);
-      markReviewAsked(user.uid).catch(e => reportSaveError(e, 'Review — asked'));
-    }, FIRST_LOOK_MS);
-    return () => clearTimeout(id);
-  }, [due, user.uid]);
+  useQuietMoment(ready && !open && isReviewDue(user, main), () => {
+    setOpen(true);
+    markReviewAsked(user.uid).catch(e => reportSaveError(e, 'Review — asked'));
+  });
 
   useEffect(() => {
     if (!open) return undefined;
