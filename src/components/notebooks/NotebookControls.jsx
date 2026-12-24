@@ -1,8 +1,11 @@
 /**
  * NotebookControls — the small controls the notebook bars are made of.
  * --------------------------------------------------------------------------
- *   Divider       a thin vertical rule between groups
+ *   Divider       the space between two groups (hierarchy from spacing:
+ *                 the groups themselves sit in capsules, notebookUi)
  *   Swatch        a colour dot
+ *   ColorStrip    a tool's colours as one strip of paint chips, the one in
+ *                 use lifted out of it
  *   SizeSlider    thickness on a logarithmic scale, with a true-size preview
  *                 and the value in px (page pixels: a page is 1000 px wide),
  *                 which can also be typed
@@ -21,12 +24,12 @@ import { useTranslation } from '../../i18n';
 import {
   COLOR_PRESETS, RECENT_MAX, pickColor, addCustomColor, replaceColor, removeColor, appendColor,
 } from '../../lib/notebookSettings';
-import { iconBtn, popoverStyle, smallHeading, useDismiss } from './notebookUi';
+import { capsule, iconBtn, popoverStyle, smallHeading, useDismiss } from './notebookUi';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 export function Divider() {
-  return <span data-divider="" style={{ width: 1, height: 24, background: 'var(--border)', flexShrink: 0 }} />;
+  return <span data-divider="" aria-hidden="true" style={{ width: 8, height: 24, flexShrink: 0 }} />;
 }
 
 export function Swatch({ color, selected, onClick, label, size = 26 }) {
@@ -35,6 +38,34 @@ export function Swatch({ color, selected, onClick, label, size = 26 }) {
       style={{ width: size, height: size, borderRadius: '50%', border: 'none', cursor: 'pointer', padding: 0, flexShrink: 0,
         background: color,
         boxShadow: selected ? '0 0 0 2px var(--bg-nav), 0 0 0 4px var(--accent)' : 'inset 0 0 0 1px rgba(0,0,0,.18)' }} />
+  );
+}
+
+/**
+ * A tool's colours as one strip of paint chips (one object in the bar, not a
+ * row of dots); a tap takes one, and the one in use stands out of the strip.
+ * `stripRef` is the element that scrolls sideways when the bar is short.
+ * Props: { colors, current, onPick(color), stripRef }
+ */
+export function ColorStrip({ colors, current, onPick, stripRef }) {
+  const last = colors.length - 1;
+  return (
+    <div ref={stripRef} style={{ display: 'flex', alignItems: 'center', overflowX: 'auto', scrollbarWidth: 'none', minWidth: 0, padding: '6px 5px', margin: '-6px -5px' }}>
+      {colors.map((c, i) => {
+        const on = sameColor(c, current);
+        return (
+          <button key={c} onClick={() => onPick(c)} aria-pressed={on} aria-label={c} title={c}
+            style={{
+              width: 24, height: on ? 34 : 28, flexShrink: 0, border: 'none', padding: 0, cursor: 'pointer', background: c,
+              position: 'relative', zIndex: on ? 1 : 0,
+              borderRadius: on ? 8 : i === 0 ? '9px 0 0 9px' : i === last ? '0 9px 9px 0' : 0,
+              // the strip's edge on light colours; the chip in use ringed with the bar's surface and the accent
+              boxShadow: on ? '0 0 0 2px var(--bg-nav), 0 0 0 3.5px var(--accent), 0 4px 10px -4px rgba(0,0,0,.4)' : 'inset 0 1px 0 rgba(0,0,0,.12), inset 0 -1px 0 rgba(0,0,0,.12)',
+              transition: 'height .15s, border-radius .15s',
+            }} />
+        );
+      })}
+    </div>
   );
 }
 
@@ -90,15 +121,16 @@ export function SizeSlots({ range: [lo, hi], sizes, active, value, color, onPick
   const { t, formatNumber } = useTranslation();
   const dotOf = s => 4 + 14 * (Math.log(s / lo) / Math.log(hi / lo));
   return (
-    <div role="radiogroup" aria-label={label} style={{ display: 'inline-flex', gap: 3, padding: 3, borderRadius: 12, background: 'var(--bg-card-hover)' }}>
+    <div role="radiogroup" aria-label={label} style={capsule}>
       {sizes.map((s, i) => {
         const on = i === active && Math.abs(s - value) < 0.01;
         const name = t('notebooks.sizeSlot', { n: i + 1, size: formatNumber(roundSize(s)) });
         return (
           <button key={i} type="button" role="radio" aria-checked={on} aria-label={name} title={name} onClick={() => onPick(i)}
-            style={{ width: 32, height: 30, borderRadius: 9, border: 'none', cursor: 'pointer', padding: 0,
+            style={{ width: 32, height: 32, borderRadius: 10, border: 'none', cursor: 'pointer', padding: 0,
               display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-              background: on ? 'var(--bg-nav)' : 'transparent', boxShadow: on ? 'inset 0 0 0 1.5px var(--accent)' : 'none' }}>
+              background: on ? 'var(--bg-nav)' : 'transparent',
+              boxShadow: on ? '0 1px 3px rgba(0,0,0,.16), inset 0 0 0 1.5px var(--accent)' : 'none' }}>
             <span aria-hidden="true" style={{ width: dotOf(s), height: dotOf(s), borderRadius: '50%', background: color,
               boxShadow: '0 0 0 1.5px var(--border-strong)' }} />
           </button>

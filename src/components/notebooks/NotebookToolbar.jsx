@@ -11,6 +11,11 @@
  * (NotebookToolOptions). All state lives in the editor; this only shows it
  * and reports changes.
  *
+ * The writing tools share one capsule (notebookUi.capsule), the one in use
+ * lifted out of it; the pen and the highlighter show their colour under
+ * their icon. The zoom has a capsule of its own; the other groups are set
+ * apart by space (NotebookControls.Divider), not rules.
+ *
  * The bar fits its width (notebookUi.useFitMode): one row with labels; one
  * row with the save status and "stylus only" as icons (a tablet held
  * sideways); or two planned rows, the tools above and the rest below, never
@@ -29,7 +34,7 @@ import {
 } from 'lucide-react';
 import { useTranslation } from '../../i18n';
 import { PopoverButton, Divider, Switch } from './NotebookControls';
-import { iconBtn, menuItem, toolList, useFitMode } from './notebookUi';
+import { capsule, headerSurface, iconBtn, menuItem, segBtn, toolList, useFitMode } from './notebookUi';
 
 const FIT_MODES = ['full', 'compact', 'rows'];
 
@@ -93,18 +98,18 @@ export default function NotebookToolbar({
   );
 
   const zoomControls = (
-    <>
-      <button onClick={onZoomOut} aria-label={t('notebooks.zoomOut')} title={t('notebooks.zoomOut')} style={iconBtn(false)}>
-        <ZoomOut size={18} strokeWidth={2} />
+    <div style={capsule}>
+      <button onClick={onZoomOut} aria-label={t('notebooks.zoomOut')} title={t('notebooks.zoomOut')} style={{ ...segBtn(false), width: 30 }}>
+        <ZoomOut size={17} strokeWidth={2} />
       </button>
       <button onClick={onZoomReset} title={t('notebooks.zoomReset')}
-        style={{ ...iconBtn(false), width: 'auto', padding: '0 4px', fontSize: '.72rem', fontVariantNumeric: 'tabular-nums' }}>
+        style={{ ...segBtn(false), width: 'auto', minWidth: 42, padding: '0 4px', fontSize: '.72rem', fontWeight: 700, color: 'var(--text-primary)', fontVariantNumeric: 'tabular-nums' }}>
         {Math.round(zoom * 100)}%
       </button>
-      <button onClick={onZoomIn} aria-label={t('notebooks.zoomIn')} title={t('notebooks.zoomIn')} style={iconBtn(false)}>
-        <ZoomIn size={18} strokeWidth={2} />
+      <button onClick={onZoomIn} aria-label={t('notebooks.zoomIn')} title={t('notebooks.zoomIn')} style={{ ...segBtn(false), width: 30 }}>
+        <ZoomIn size={17} strokeWidth={2} />
       </button>
-    </>
+    </div>
   );
 
   const calcButton = (
@@ -164,7 +169,7 @@ export default function NotebookToolbar({
 
   if (reading) {
     return (
-      <div style={{ background: 'var(--bg-nav)', borderBottom: '1px solid var(--border)', backdropFilter: 'blur(14px)', position: 'relative', zIndex: 5 }}>
+      <div style={{ ...headerSurface, zIndex: 5, boxShadow: '0 1px 0 var(--border), 0 10px 18px -16px rgba(0,0,0,.45)' }}>
         <div style={bar}>
           <button onClick={onToggleReading} aria-pressed="true" title={t('notebooks.readingExit')} style={{ ...iconBtn(true), ...wide }}>
             <BookOpen size={16} strokeWidth={2} /> {t('notebooks.readingExit')}
@@ -184,11 +189,23 @@ export default function NotebookToolbar({
   // The writing tools, then undo / redo.
   const toolsPart = (
     <>
-      {toolList(settings, t).map(({ id, Icon, label }) => (
-          <button key={id} onClick={() => onTool(id)} aria-pressed={tool === id} aria-label={label} title={label} style={iconBtn(tool === id)}>
-            <Icon size={18} strokeWidth={2} />
-          </button>
-        ))}
+      <div style={capsule}>
+        {toolList(settings, t).map(({ id, Icon, label }) => {
+          const ink = id === 'pen' || id === 'highlighter' ? settings.color[id] : null;
+          return (
+            <button key={id} onClick={() => onTool(id)} aria-pressed={tool === id} aria-label={label} title={label}
+              style={{ ...segBtn(tool === id), width: 36, height: 34 }}>
+              <Icon size={18} strokeWidth={2} style={ink ? { marginTop: -3 } : undefined} />
+              {/* the colour the pen or the highlighter writes in */}
+              {ink && (
+                <span aria-hidden="true" style={{ position: 'absolute', left: '50%', bottom: 4, width: 14, height: 3, marginLeft: -7,
+                  borderRadius: 2, background: ink, boxShadow: 'inset 0 0 0 .5px rgba(0,0,0,.25)' }} />
+              )}
+            </button>
+          );
+        })}
+      </div>
+      <Divider />
         <button onClick={onPickImage} aria-label={t('notebooks.insertImage')} title={t('notebooks.insertImage')} style={iconBtn(false)}>
           <ImagePlus size={18} strokeWidth={2} />
         </button>
@@ -255,7 +272,7 @@ export default function NotebookToolbar({
   );
 
   return (
-    <div ref={boxRef} style={{ background: 'var(--bg-nav)', borderBottom: '1px solid var(--border)', backdropFilter: 'blur(14px)', position: 'relative', zIndex: 5 }}>
+    <div ref={boxRef} style={{ ...headerSurface, zIndex: 5 }}>
       {mode === 'rows' ? (
         <>
           <div style={bar}>{toolsPart}</div>

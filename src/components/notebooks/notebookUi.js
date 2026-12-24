@@ -2,7 +2,7 @@
  * notebookUi — shared styles and behaviour of the notebook editor's controls.
  * --------------------------------------------------------------------------
  * Plain values and hooks (no components), so the component files around
- * them keep exporting components only: button and panel styles, the icons
+ * them keep exporting components only: button, capsule and panel styles, the icons
  * and labels of the tools, pen styles and shapes, and how the bars fit their
  * width (useFitMode, useLineEdges, useEdgeFade).
  */
@@ -19,7 +19,37 @@ export const iconBtn = active => ({
   display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
   background: active ? 'var(--accent-subtle)' : 'transparent',
   color: active ? 'var(--accent)' : 'var(--text-secondary)',
+  transition: 'background .15s, color .15s',
 });
+
+/**
+ * A capsule: controls that belong together share one soft tray, so the bars
+ * read as a few objects (the tools, the pen styles, the sizes, the zoom)
+ * rather than a long line of loose icons. Groups are told apart by the trays
+ * and the space between them, not by rules.
+ */
+export const capsule = {
+  display: 'inline-flex', alignItems: 'center', gap: 2, padding: 3, borderRadius: 13, flexShrink: 0,
+  background: 'var(--bg-card-hover)',
+};
+
+/**
+ * A button inside a capsule: the one in use is lifted out of the tray (the
+ * bar's own surface, a soft shadow) and takes the accent.
+ */
+export const segBtn = active => ({
+  width: 34, height: 32, borderRadius: 10, border: 'none', cursor: 'pointer', flexShrink: 0, padding: 0,
+  display: 'inline-flex', alignItems: 'center', justifyContent: 'center', position: 'relative',
+  background: active ? 'var(--bg-nav)' : 'transparent',
+  boxShadow: active ? '0 1px 3px rgba(0,0,0,.16), inset 0 0 0 1px var(--border)' : 'none',
+  color: active ? 'var(--accent)' : 'var(--text-secondary)',
+  transition: 'background .15s, box-shadow .15s, color .15s',
+});
+
+/** The surface of the editor's header (the tool bar and the options under it). */
+export const headerSurface = {
+  background: 'var(--bg-nav)', backdropFilter: 'blur(14px)', position: 'relative',
+};
 
 /** A text field or a select of the notebook forms. */
 export const fieldStyle = {

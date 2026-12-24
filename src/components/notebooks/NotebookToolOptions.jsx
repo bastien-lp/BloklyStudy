@@ -24,9 +24,12 @@
  *   note         question or comment, and how the tool works
  * With a selection, the lasso also saves it as a stamp, or makes a flashcard
  * from it.
- * When the bar is short, the recent colours scroll sideways first; then it
- * wraps between groups of controls (never inside one), and a divider left at
- * the end of a line is hidden (notebookUi.useLineEdges).
+ * Controls that belong together share a capsule (notebookUi.capsule), the
+ * one in use lifted out of it; the colours are one strip of paint chips
+ * (NotebookControls.ColorStrip). Groups are told apart by space, not rules.
+ * When the bar is short, the colours scroll sideways first; then it wraps
+ * between groups of controls (never inside one), and a space left at the
+ * end of a line is hidden (notebookUi.useLineEdges).
  * The bar is marked `data-text-tools`: a text box being typed in stays open
  * while these controls change it (see NotebookPage's TextEditor), and its
  * buttons do not take the focus away from it.
@@ -51,8 +54,8 @@ import { SHAPE_TYPES } from '../../lib/shapes';
 import { TEXT_FONTS, TEXT_FONT_GROUPS, TEXT_SPACINGS, TEXT_STYLES, TEXT_LINE, textStyleOf } from '../../lib/notebookItems';
 import { pickColor, pickSizeSlot, setToolSize, TEXT_HIGHLIGHTS, DASH_RANGE } from '../../lib/notebookSettings';
 import { MASK_COLORS } from '../../lib/notebookObjects';
-import { Divider, Swatch, SizeSlider, SizeSlots, ColorPicker, PopoverButton } from './NotebookControls';
-import { iconBtn, menuItem, PEN_STYLE_UI, SHAPE_UI, useLineEdges, useEdgeFade } from './notebookUi';
+import { Divider, Swatch, SizeSlider, SizeSlots, ColorPicker, ColorStrip, PopoverButton } from './NotebookControls';
+import { capsule, headerSurface, iconBtn, menuItem, segBtn, PEN_STYLE_UI, SHAPE_UI, useLineEdges, useEdgeFade } from './notebookUi';
 
 const FONT_KEYS = {
   system: 'notebooks.fontSystem', inter: 'notebooks.fontInter', serif: 'notebooks.fontSerif',
@@ -97,14 +100,13 @@ function DashControl({ on, pattern, onChange }) {
     </label>
   );
   return (
-    <span style={{ display: 'inline-flex', alignItems: 'center', borderRadius: 11, flexShrink: 0,
-      background: on ? 'var(--accent-subtle)' : 'transparent' }}>
+    <span style={{ ...capsule, gap: 0 }}>
       <button onClick={() => onChange({ on: !on, pattern })} aria-pressed={on} aria-label={t('notebooks.dashes')}
-        title={t(on ? 'notebooks.dashesOff' : 'notebooks.dashesOn')} style={{ ...iconBtn(on), background: 'transparent', width: 34 }}>
+        title={t(on ? 'notebooks.dashesOff' : 'notebooks.dashesOn')} style={segBtn(on)}>
         <DashIcon size={18} />
       </button>
       <PopoverButton icon={ChevronDown} label={t('notebooks.dashSettings')}
-        buttonStyle={{ width: 20, height: 38, borderRadius: 8, background: 'transparent', color: on ? 'var(--accent)' : 'var(--text-muted)' }}>
+        buttonStyle={{ width: 20, height: 32, borderRadius: 8, background: 'transparent', color: on ? 'var(--accent)' : 'var(--text-muted)' }}>
         {() => (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10, width: 270 }}>
           {slider(t('notebooks.dashLength'), dash, DASH_RANGE.dash, v => onChange({ on: true, pattern: [v, gap] }))}
@@ -159,15 +161,23 @@ function MathSymbols({ onSymbol }) {
   );
 }
 
-/** Controls that belong together: they stay on one line (the bar wraps between groups, never inside one). */
-function Group({ label, children, gap = 2, style }) {
-  return <div role="group" aria-label={label} style={{ display: 'flex', gap, alignItems: 'center', flexWrap: 'nowrap', flexShrink: 0, ...style }}>{children}</div>;
+/**
+ * Controls that belong together: they stay on one line (the bar wraps between
+ * groups, never inside one). `tray`: they share a capsule.
+ */
+function Group({ label, children, gap = 2, style, tray = false }) {
+  return (
+    <div role="group" aria-label={label}
+      style={{ display: 'flex', gap, alignItems: 'center', flexWrap: 'nowrap', flexShrink: 0, ...(tray ? capsule : null), ...style }}>
+      {children}
+    </div>
+  );
 }
 
-/** A toggle button with an icon. */
+/** A toggle button with an icon, in a capsule (Group tray). */
 function Toggle({ on, onClick, label, Icon }) {
   return (
-    <button onClick={onClick} aria-pressed={on} aria-label={label} title={label} style={iconBtn(on)}>
+    <button onClick={onClick} aria-pressed={on} aria-label={label} title={label} style={segBtn(on)}>
       <Icon size={17} strokeWidth={2} />
     </button>
   );
@@ -177,7 +187,7 @@ function Toggle({ on, onClick, label, Icon }) {
 function ShapeTypes({ current, onPick }) {
   const { t } = useTranslation();
   return (
-    <Group label={t('notebooks.toolShape')}>
+    <Group label={t('notebooks.toolShape')} tray>
       {SHAPE_TYPES.map(id => {
         const { Icon, key } = SHAPE_UI[id];
         return <Toggle key={id} on={current === id} onClick={() => onPick(id)} label={t(key)} Icon={Icon} />;
@@ -249,14 +259,14 @@ function TextFormat({ format, onChange }) {
           </div>
         )}
       </PopoverButton>
-      <Group label={t('notebooks.textStyle')}>
+      <Group label={t('notebooks.textStyle')} tray>
         <Toggle on={format.bold} onClick={() => onChange({ bold: !format.bold })} label={t('notebooks.bold')} Icon={Bold} />
         <Toggle on={format.italic} onClick={() => onChange({ italic: !format.italic })} label={t('notebooks.italic')} Icon={Italic} />
         <Toggle on={format.underline} onClick={() => onChange({ underline: !format.underline })} label={t('notebooks.underline')} Icon={Underline} />
         <Toggle on={format.strike} onClick={() => onChange({ strike: !format.strike })} label={t('notebooks.strike')} Icon={Strikethrough} />
         <Toggle on={format.caps} onClick={() => onChange({ caps: !format.caps })} label={t('notebooks.caps')} Icon={CaseUpper} />
       </Group>
-      <Group label={t('notebooks.align')}>
+      <Group label={t('notebooks.align')} tray>
         {aligns.map(([id, Icon, key]) => <Toggle key={id} on={format.align === id} onClick={() => onChange({ align: id })} label={t(key)} Icon={Icon} />)}
       </Group>
       <PopoverButton icon={UnfoldVertical} label={t('notebooks.lineSpacing')} active={spacing !== TEXT_LINE}>
@@ -302,8 +312,9 @@ export default function NotebookToolOptions({ tool, settings, onSettings, pxPerU
   const sizeKey = tool === 'eraser' ? 'eraser' : tool === 'text' ? 'text' : colorTool;
   const set = (key, v) => onSettings(s => ({ ...s, [key]: v }));
 
-  const bar = { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', padding: '6px 12px' };
+  const bar = { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', padding: '2px 12px 8px' };
   const labelled = on => ({ ...iconBtn(on), width: 'auto', padding: '0 12px', gap: 6, fontSize: '.74rem', fontWeight: 600 });
+  const segLabelled = on => ({ ...segBtn(on), width: 'auto', padding: '0 12px', gap: 6, fontSize: '.74rem', fontWeight: 600 });
   const hint = { fontSize: '.78rem', color: 'var(--text-muted)' };
   // Buttons keep the focus where it is (a text box being typed in).
   const keepFocus = e => { if (e.target.closest('button')) e.preventDefault(); };
@@ -311,25 +322,20 @@ export default function NotebookToolOptions({ tool, settings, onSettings, pxPerU
   // The recent colours give way first when the bar is short: they scroll
   // sideways (the palette stays in view) before anything moves to a new line.
   const colors = (
-    <Group label={t('notebooks.color')} gap={6} style={{ flex: '1 1 150px', minWidth: 0, maxWidth: 'max-content' }}>
-      <div ref={stripRef} style={{ display: 'flex', gap: 6, alignItems: 'center', overflowX: 'auto', scrollbarWidth: 'none', minWidth: 0, padding: 3, margin: -3 }}>
-        {settings.recent[colorTool]?.map(c => (
-          <Swatch key={c} color={c} size={24} selected={c === settings.color[colorTool]}
-            onClick={() => onSettings(s => pickColor(s, colorTool, c))} />
-        ))}
-      </div>
+    <Group label={t('notebooks.color')} gap={8} style={{ flex: '1 1 132px', minWidth: 0, maxWidth: 'max-content' }}>
+      <ColorStrip stripRef={stripRef} colors={settings.recent[colorTool] || []} current={settings.color[colorTool]}
+        onPick={c => onSettings(s => pickColor(s, colorTool, c))} />
       <ColorPicker tool={colorTool} settings={settings} onSettings={onSettings} />
     </Group>
   );
 
   return (
     <div data-text-tools="" onMouseDown={keepFocus}
-      style={{ background: 'var(--bg-nav)', borderBottom: '1px solid var(--border)', backdropFilter: 'blur(14px)',
-        position: 'relative', zIndex: 4 }}>
+      style={{ ...headerSurface, zIndex: 4, boxShadow: '0 1px 0 var(--border), 0 10px 18px -16px rgba(0,0,0,.45)' }}>
       <div ref={barRef} style={{ ...bar, minHeight: 50 }}>
         {tool === 'pen' && (
           <>
-            <Group label={t('notebooks.penStyle')}>
+            <Group label={t('notebooks.penStyle')} tray>
               {PEN_STYLE_IDS.map(id => {
                 const { Icon, key } = PEN_STYLE_UI[id];
                 return <Toggle key={id} on={settings.penStyle === id} onClick={() => set('penStyle', id)} label={t(key)} Icon={Icon} />;
@@ -344,7 +350,9 @@ export default function NotebookToolOptions({ tool, settings, onSettings, pxPerU
         {tool === 'shape' && (
           <>
             <ShapeTypes current={settings.shapeType} onPick={id => set('shapeType', id)} />
-            <Toggle on={settings.shapeFill} onClick={() => set('shapeFill', !settings.shapeFill)} label={t('notebooks.shapeFill')} Icon={PaintBucket} />
+            <Group label={t('notebooks.shapeFill')} tray>
+              <Toggle on={settings.shapeFill} onClick={() => set('shapeFill', !settings.shapeFill)} label={t('notebooks.shapeFill')} Icon={PaintBucket} />
+            </Group>
             <DashControl on={settings.shapeDash} pattern={settings.dashPattern}
               onChange={({ on, pattern }) => onSettings(s => ({ ...s, shapeDash: on, dashPattern: pattern }))} />
             <Divider />
@@ -364,7 +372,7 @@ export default function NotebookToolOptions({ tool, settings, onSettings, pxPerU
 
         {tool === 'lasso' && (
           <>
-            <Group label={t('notebooks.selectMode')}>
+            <Group label={t('notebooks.selectMode')} tray>
               <Toggle on={!settings.selectRect} onClick={() => set('selectRect', false)} label={t('notebooks.selectFree')} Icon={Lasso} />
               <Toggle on={settings.selectRect} onClick={() => set('selectRect', true)} label={t('notebooks.selectRect')} Icon={SquareDashed} />
             </Group>
@@ -391,10 +399,8 @@ export default function NotebookToolOptions({ tool, settings, onSettings, pxPerU
                   {t('notebooks.selected', { count: selection.count })}
                 </span>
                 {(selection.strokes > 0 || selection.text) && (
-                  <Group label={t('notebooks.color')} gap={6}>
-                    {settings.recent.pen.map(c => (
-                      <Swatch key={c} color={c} size={24} selected={c === selection.color} onClick={() => onSelection.recolor(c)} />
-                    ))}
+                  <Group label={t('notebooks.color')} gap={8} style={{ flex: '1 1 150px', minWidth: 0, maxWidth: 'max-content' }}>
+                    <ColorStrip colors={settings.recent.pen} current={selection.color} onPick={onSelection.recolor} />
                     <ColorPicker tool="pen" settings={settings} onSettings={onSettings} onPick={onSelection.recolor} current={selection.color} />
                   </Group>
                 )}
@@ -407,8 +413,10 @@ export default function NotebookToolOptions({ tool, settings, onSettings, pxPerU
                   <>
                     <Divider />
                     <ShapeTypes current={selection.shapes.shape} onPick={onSelection.shape} />
-                    <Toggle on={Boolean(selection.shapes.fill)} label={t('notebooks.shapeFill')} Icon={PaintBucket}
-                      onClick={() => onSelection.fill(selection.shapes.fill ? null : selection.color)} />
+                    <Group label={t('notebooks.shapeFill')} tray>
+                      <Toggle on={Boolean(selection.shapes.fill)} label={t('notebooks.shapeFill')} Icon={PaintBucket}
+                        onClick={() => onSelection.fill(selection.shapes.fill ? null : selection.color)} />
+                    </Group>
                   </>
                 )}
                 {selection.text && (
@@ -420,22 +428,24 @@ export default function NotebookToolOptions({ tool, settings, onSettings, pxPerU
                   </>
                 )}
                 <Divider />
-                <button onClick={onSelection.saveStamp} aria-label={t('notebooks.saveStamp')} title={t('notebooks.saveStamp')} style={iconBtn(false)}>
-                  <Stamp size={17} strokeWidth={2} />
-                </button>
-                <button onClick={onSelection.flashcard} aria-label={t('notebooks.makeFlashcard')} title={t('notebooks.makeFlashcard')} style={iconBtn(false)}>
-                  <Layers size={17} strokeWidth={2} />
-                </button>
-                <button onClick={() => onSelection.lock(true)} aria-label={t('notebooks.lock')} title={t('notebooks.lockHint')} style={iconBtn(false)}>
-                  <Lock size={17} strokeWidth={2} />
-                </button>
-                <button onClick={onSelection.duplicate} aria-label={t('notebooks.duplicate')} title={t('notebooks.duplicate')} style={iconBtn(false)}>
-                  <Copy size={17} strokeWidth={2} />
-                </button>
-                <button onClick={onSelection.remove} aria-label={t('common.delete')} title={t('common.delete')}
-                  style={{ ...iconBtn(false), color: 'var(--danger)' }}>
-                  <Trash2 size={17} strokeWidth={2} />
-                </button>
+                <Group label={t('notebooks.selected', { count: selection.count })} tray>
+                  <button onClick={onSelection.saveStamp} aria-label={t('notebooks.saveStamp')} title={t('notebooks.saveStamp')} style={segBtn(false)}>
+                    <Stamp size={17} strokeWidth={2} />
+                  </button>
+                  <button onClick={onSelection.flashcard} aria-label={t('notebooks.makeFlashcard')} title={t('notebooks.makeFlashcard')} style={segBtn(false)}>
+                    <Layers size={17} strokeWidth={2} />
+                  </button>
+                  <button onClick={() => onSelection.lock(true)} aria-label={t('notebooks.lock')} title={t('notebooks.lockHint')} style={segBtn(false)}>
+                    <Lock size={17} strokeWidth={2} />
+                  </button>
+                  <button onClick={onSelection.duplicate} aria-label={t('notebooks.duplicate')} title={t('notebooks.duplicate')} style={segBtn(false)}>
+                    <Copy size={17} strokeWidth={2} />
+                  </button>
+                  <button onClick={onSelection.remove} aria-label={t('common.delete')} title={t('common.delete')}
+                    style={{ ...segBtn(false), color: 'var(--danger)' }}>
+                    <Trash2 size={17} strokeWidth={2} />
+                  </button>
+                </Group>
                 <button onClick={onSelection.clear} aria-label={t('notebooks.deselect')} title={t('notebooks.deselect')} style={iconBtn(false)}>
                   <X size={17} strokeWidth={2} />
                 </button>
@@ -473,11 +483,11 @@ export default function NotebookToolOptions({ tool, settings, onSettings, pxPerU
 
         {tool === 'note' && (
           <>
-            <Group label={t('notebooks.noteKind')} gap={4}>
-              <button onClick={() => set('noteKind', 'question')} aria-pressed={settings.noteKind === 'question'} style={labelled(settings.noteKind === 'question')}>
+            <Group label={t('notebooks.noteKind')} tray>
+              <button onClick={() => set('noteKind', 'question')} aria-pressed={settings.noteKind === 'question'} style={segLabelled(settings.noteKind === 'question')}>
                 <HelpCircle size={16} strokeWidth={2} /> {t('notebooks.noteQuestion')}
               </button>
-              <button onClick={() => set('noteKind', 'comment')} aria-pressed={settings.noteKind === 'comment'} style={labelled(settings.noteKind === 'comment')}>
+              <button onClick={() => set('noteKind', 'comment')} aria-pressed={settings.noteKind === 'comment'} style={segLabelled(settings.noteKind === 'comment')}>
                 <MessageSquare size={16} strokeWidth={2} /> {t('notebooks.noteComment')}
               </button>
             </Group>
@@ -496,10 +506,10 @@ export default function NotebookToolOptions({ tool, settings, onSettings, pxPerU
         {tool === 'eraser' && (
           <>
             <div role="group" aria-label={t('notebooks.eraserMode')}
-              style={{ display: 'flex', gap: 3, padding: 3, borderRadius: 12, background: 'var(--bg-card-hover)' }}>
+              style={capsule}>
               {[[true, 'notebooks.eraserPrecise'], [false, 'notebooks.eraserStroke']].map(([precise, key]) => (
                 <button key={key} onClick={() => set('eraserPrecise', precise)} aria-pressed={settings.eraserPrecise === precise}
-                  style={{ ...iconBtn(settings.eraserPrecise === precise), width: 'auto', height: 32, padding: '0 12px', fontSize: '.74rem', fontWeight: 600 }}>
+                  style={{ ...segBtn(settings.eraserPrecise === precise), width: 'auto', padding: '0 12px', fontSize: '.74rem', fontWeight: 600 }}>
                   {t(key)}
                 </button>
               ))}
@@ -515,7 +525,7 @@ export default function NotebookToolOptions({ tool, settings, onSettings, pxPerU
               label={t('notebooks.sizeSlots')} onPick={i => onSettings(s => pickSizeSlot(s, sizeKey, i))} />
             <SizeSlider range={SIZE_RANGE[sizeKey]} value={settings.size[sizeKey]} pxPerUnit={sizeKey === 'text' ? pxPerUnit * 0.25 : pxPerUnit}
               color={sizeKey === 'eraser' ? 'var(--text-muted)' : settings.color[colorTool]}
-              label={t(sizeKey === 'text' ? 'notebooks.textSize' : 'notebooks.size')} width={120}
+              label={t(sizeKey === 'text' ? 'notebooks.textSize' : 'notebooks.size')} width={100}
               onChange={v => onSettings(s => setToolSize(s, sizeKey, v))} />
           </Group>
         )}
