@@ -64,14 +64,15 @@ export const FACING_RIGHT = new Set([17, 18, 20, 24, 30, 31]);
 
 /**
  * The ways a pet moves: its frames going left and going right (`mirror`: the
- * right-hand frames, mirrored, for the left), its speed in heights of the pet
- * per second, its steps per second, and how often it is picked (by day, by
- * night: a pet trots and dashes by day, ambles at night).
+ * right-hand frames, mirrored, for the left), its top speed in heights of the
+ * pet per second, its steps per second, how high it bobs at each step (`bob`,
+ * atlas pixels: a stroll barely, a dash the most), and how often it is picked
+ * (by day, by night: a pet trots and dashes by day, ambles at night).
  */
 export const PET_GAITS = {
-  stroll: { left: [4, 5, 6, 5], right: [12, 13, 14, 13], speed: 0.85, steps: 6, weight: [5, 3] },
-  trot: { right: [17, 18], mirror: true, speed: 1.5, steps: 7, weight: [3, 0.5] },
-  dash: { left: [6, 7], right: [14, 15], speed: 2.3, steps: 9, weight: [1, 0] },
+  stroll: { left: [4, 5, 6, 5], right: [12, 13, 14, 13], speed: 0.85, steps: 6, bob: 1.6, weight: [5, 3] },
+  trot: { right: [17, 18], mirror: true, speed: 1.5, steps: 7, bob: 3.2, weight: [3, 0.5] },
+  dash: { left: [6, 7], right: [14, 15], speed: 2.3, steps: 9, bob: 4.6, weight: [1, 0] },
 };
 
 /**

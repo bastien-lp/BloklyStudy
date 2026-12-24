@@ -80,6 +80,9 @@ const PETS = SHOP_CATALOG.filter(item => item.pet && PET_ATLASES[item.pet]);
 /** How far an animal of the pet corner wanders either side, atlas pixels. */
 const PET_ROAM = 30;
 
+/** The pets' corner's painted meadow (1920 x 400; its lawn starts at 47 % of its height). */
+const MEADOW_SRC = asset('reserve/pets/meadow.webp');
+
 /** The nearest ancestor that scrolls (the app's main column), or the page. */
 function scrollParent(el) {
   for (let p = el?.parentElement; p; p = p.parentElement) {
@@ -556,7 +559,7 @@ function PetCorner({ coins, ownedOf, priceOf, placedById, poppingId, onOpen }) {
           {atHome > 0 && <> {t('shop.petsAtHome', { count: atHome })}</>}
         </p>
       </div>
-      <ul className="bshop-meadow">
+      <ul className="bshop-meadow" style={{ '--bshop-meadow-img': `url("${MEADOW_SRC}")` }}>
         {PETS.map(item => {
           const atlas = PET_ATLASES[item.pet];
           // a red panda (55 cm) at the corner's full height, the others a little smaller

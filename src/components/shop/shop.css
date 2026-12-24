@@ -194,17 +194,24 @@
   color: var(--text-secondary, var(--text-muted));
 }
 
+/* The painted meadow (public/reserve/pets/meadow.webp, set from ShopTab as
+ * --bshop-meadow-img), its lawn starting a little above the animals' feet;
+ * the drawn sky-and-grass gradient stays underneath while it loads, or if it
+ * cannot. The top padding leaves the fence and the hills above the animals,
+ * so their feet land in the grass on a phone as on a computer. */
 .bshop-meadow {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   margin: 0;
-  padding: 0 6px 12px;
+  padding: 22px 6px 12px;
   list-style: none;
   border-radius: 20px;
   overflow: hidden;
-  background: linear-gradient(180deg,
-    var(--bshop-sky) 0, var(--bshop-sky) calc(var(--bshop-pet-px) + 6px),
-    var(--bshop-grass) calc(var(--bshop-pet-px) + 6px), var(--bshop-grass-deep) 100%);
+  background:
+    var(--bshop-meadow-img, none) center / cover no-repeat,
+    linear-gradient(180deg,
+      var(--bshop-sky) 0, var(--bshop-sky) calc(var(--bshop-pet-px) + 28px),
+      var(--bshop-grass) calc(var(--bshop-pet-px) + 28px), var(--bshop-grass-deep) 100%);
 }
 
 .bshop-pet {

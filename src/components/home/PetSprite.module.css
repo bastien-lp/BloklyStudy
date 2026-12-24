@@ -1,0 +1,29 @@
+/*
+ * PetSprite — the body's own small motions, on the GPU (transform only).
+ * The body sits between the walking box and the drawn frame, scaled from the
+ * feet (its transform-origin, set inline). A step's bob uses `translate`, the
+ * breath uses `scale`, and the short squash of a new pose (Web Animations,
+ * PetSprite.jsx) uses `transform`: three properties, so they never fight.
+ * With reduced motion the component gives the body no class at all.
+ */
+
+.body {
+  position: absolute;
+  inset: 0;
+}
+
+/* Walking: up between two footfalls, down on each one (one cycle per frame). */
+.walking { animation: pet-bob var(--pet-step, 160ms) ease-in-out infinite; }
+
+@keyframes pet-bob {
+  0%, 100% { translate: 0 0; }
+  50% { translate: 0 calc(var(--pet-bob, 0px) * -1); }
+}
+
+/* Resting: a breath that barely lifts the back; slower asleep (--pet-breath). */
+.breathing { animation: pet-breathe var(--pet-breath, 2800ms) ease-in-out infinite; }
+
+@keyframes pet-breathe {
+  0%, 100% { scale: 1 1; }
+  50% { scale: 1.006 1.016; }
+}
