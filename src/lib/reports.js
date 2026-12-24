@@ -14,7 +14,7 @@
  *
  * `roomId` is the group or the private conversation of a message, '' otherwise.
  * Closed reports are erased after REPORT_RETENTION_MONTHS (legal/policy.js), by
- * the admin console (components/dev/ReportsTab).
+ * the admin console (components/dev/ModerationTab), which also closes them.
  */
 
 import { doc, getDoc, serverTimestamp, setDoc } from '../firebase/firestore';
