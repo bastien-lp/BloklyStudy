@@ -45,7 +45,9 @@
  * contact form), and the developer's gift of RELAUNCH_GIFT coins, claimed at
  * the top of the shop (`gift`, paid by a transaction, so once).
  * Presents an administrator sends to one account wait in front of the house
- * (`gifts`, lib/houseGifts, components/home/HouseGift).
+ * (`gifts`, lib/houseGifts, components/home/HouseGift), and so do the
+ * season gifts left for everyone for a few days (`seasonGifts`,
+ * lib/seasonGifts), shown first.
  *
  * The shop sells the garden's objects and trees too: a copy bought goes to
  * the garden's shed (`house.garden.stock`, as before), every other item to
@@ -83,6 +85,7 @@ import {
 import { readHouse, writeHouse, addToShed, ownedCopies } from '../lib/house/houseModel';
 import { refundedLookCoins, RELAUNCH_GIFT } from '../lib/house/housePrices';
 import { readGifts } from '../lib/houseGifts';
+import { waitingSeasonGifts, useSeasonGiftClock } from '../lib/seasonGifts';
 import HouseGift from '../components/home/HouseGift';
 import HouseWelcome from '../components/home/HouseWelcome';
 import { openAboutContact } from '../lib/aboutIntent';
@@ -138,6 +141,7 @@ function readReserve(d = {}, rules) {
     retiredRefund: d.retiredRefund || null,
     relaunch: d.relaunch || null,
     gifts: readGifts(d),
+    seasonGifts: d.seasonGifts || {},
     purchasedCounts: d.purchasedCounts || {},
     quests: d.quests || null,
     studyTime: d.studyTime || {},
@@ -155,6 +159,7 @@ export default function PageReserve({ user, prefs, onNavigate }) {
   // The day of the quests is frozen when the page opens, so the list shown and
   // the claim that pays it always agree (a render must not read the clock).
   const [questDay] = useState(() => new Date());
+  const giftClock = useSeasonGiftClock();
   const { features, loaded: configLoaded } = useAppConfig();
   const questsOpen = isEnabled(features, 'dailyQuests');
   const questCtx = { uid: user?.uid || '', guest: !!user?.isGuest, isOpen: id => isEnabled(features, id) };
@@ -666,7 +671,7 @@ export default function PageReserve({ user, prefs, onNavigate }) {
                 onSaveHouse={saveHouse} onCut={cutGarden}
                 onGoShop={() => setTab('shop')} onDismissNote={dismissNote} onDismissRefund={dismissRefund}
                 onDismissLookRefund={() => setLookRefund(0)}
-                gift={welcomeOpen || !user ? null : <HouseGift user={user} gifts={reserve.gifts} />}
+                gift={welcomeOpen || !user ? null : <HouseGift user={user} gifts={[...waitingSeasonGifts(reserve, giftClock), ...reserve.gifts]} />}
                 bambooCare={bambooCare} />
               {questsLoaded && (
                 <DailyQuests state={questState(main, reserve, questCtx, questDay)} busy={questBusy}

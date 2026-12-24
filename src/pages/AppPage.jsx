@@ -1159,14 +1159,15 @@ export default function AppPage({ user, prefs, setPrefs, setUserXp, devUnlocked,
             </motion.button>
           )}
 
-          {/* Donate: a quiet pill beside the invite, opening the Ko-fi page in a new tab.
+          {/* Donate: a small pill in Ko-fi red (like the About page's button) beside the
+              invite, opening the Ko-fi page in a new tab.
               On phones it gives way when the bar is full: below 390 px, or while a timer
               pill shows (About keeps the link). */}
           <motion.a className="topbar-donate" href={DONATE_URL} target="_blank" rel="noopener noreferrer"
             whileHover={{ scale: 1.04 }} whileTap={{ scale: .95 }}
             aria-label={t('app.donate')} title={t('app.donate')}
             style={{ display: 'flex', alignItems: 'center', gap: 4, padding: '4px 9px', borderRadius: 20,
-              background: 'var(--bg-card)', boxShadow: 'inset 0 0 0 1px var(--border)', color: 'var(--text-secondary)',
+              background: '#FF5E5B', boxShadow: '0 2px 8px rgba(255,94,91,.35)', color: '#fff',
               fontSize: '.65rem', fontWeight: 800, fontFamily: 'inherit', textDecoration: 'none', flexShrink: 0 }}>
             <Coffee size={13} strokeWidth={2.3} />
             <span className="hide-mobile">{t('app.donateShort')}</span>

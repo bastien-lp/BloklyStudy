@@ -574,6 +574,9 @@ const fr = {
   },
 
   houseGift: {
+    christmasTitle: "Joyeux Noël !",
+    christmasText: "Panda a laissé un cadeau devant ta maison. Touche-le pour l'ouvrir : il t'attend jusqu'au {date}.",
+    christmasEnjoy: "Joyeux Noël et belles fêtes à toi !",
     title: "Un cadeau pour toi !",
     text: "Il t'attend devant la maison : touche-le pour l'ouvrir.",
     open: "Ouvrir le cadeau",
@@ -5799,6 +5802,9 @@ const en = {
   },
 
   houseGift: {
+    christmasTitle: "Merry Christmas!",
+    christmasText: "Panda left a present in front of your house. Tap it to open it: it waits for you until {date}.",
+    christmasEnjoy: "Merry Christmas and happy holidays!",
     title: "A present for you!",
     text: "It is waiting in front of the house: tap it to open.",
     open: "Open the present",
@@ -10949,6 +10955,9 @@ const es = {
   },
 
   houseGift: {
+    christmasTitle: "¡Feliz Navidad!",
+    christmasText: "Panda te ha dejado un regalo delante de la casa. Tócalo para abrirlo: te espera hasta el {date}.",
+    christmasEnjoy: "¡Feliz Navidad y felices fiestas!",
     title: "¡Un regalo para ti!",
     text: "Te espera delante de la casa: tócalo para abrirlo.",
     open: "Abrir el regalo",
@@ -15262,6 +15271,9 @@ const de = {
   },
 
   houseGift: {
+    christmasTitle: "Frohe Weihnachten!",
+    christmasText: "Panda hat dir ein Geschenk vor das Haus gelegt. Tippe es an, um es zu öffnen: Es wartet bis zum {date} auf dich.",
+    christmasEnjoy: "Frohe Weihnachten und schöne Feiertage!",
     title: "Ein Geschenk für dich!",
     text: "Es wartet vor dem Haus: Tippe es an, um es zu öffnen.",
     open: "Geschenk öffnen",
