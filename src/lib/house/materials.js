@@ -251,6 +251,15 @@ const GARDEN_LIST = [
   gardenThing('cedar', 237, 223, 250, { tree: true }),
   gardenThing('eucalyptus', 193, 230, 270, { tree: true }),
   gardenThing('poplar', 82, 231, 270, { tree: true }),
+  // deco-05 (2026-12-24): bushes and flower beds
+  gardenThing('flowerBush', 185, 155, 63),
+  gardenThing('hydrangea', 190, 160, 70),
+  gardenThing('boxwood', 168, 154, 56),
+  gardenThing('goldenBush', 185, 156, 70),
+  gardenThing('flowerBed', 216, 112, 40),
+  gardenThing('tulipBed', 226, 120, 42),
+  gardenThing('petuniaBed', 209, 105, 34),
+  gardenThing('wildflowerBed', 213, 125, 42),
 ];
 
 /** Every garden object and tree by id (see GARDEN_LIST above). */

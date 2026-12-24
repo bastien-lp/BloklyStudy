@@ -78,7 +78,7 @@ export const SHOP_CATEGORIES = [
 export const PLACEMENTS = ['sol', 'mur', 'surface', 'plafond'];
 
 /** The delivery currently shown as new in the shop. Bump it with the next batch. */
-export const NEW_BATCH = 'deco-04';
+export const NEW_BATCH = 'deco-05';
 
 const D = asset('reserve/deco/');
 
@@ -100,6 +100,7 @@ const item = (id, cat, type, h, eur, more = {}) => (
 const B2 = { batch: 'deco-02' };
 const B3 = { batch: 'deco-03' };
 const B4 = { batch: 'deco-04' };
+const B5 = { batch: 'deco-05' };
 const XMAS = { season: 'christmas', batch: 'season-01' };
 const NEW_YEAR = { season: 'newYear', batch: 'season-01' };
 
@@ -136,7 +137,7 @@ export const SHOP_CATALOG = [
 
   // ── Batch deco-02 (assets-src/deco-batch-02-*.png): ceiling lights.
   item('lustreGlobes',       'lighting', 'plafond', 75, 250, { glow: true, ...B2 }),
-  item('suspensionDome',     'lighting', 'plafond', 80, 80,  { glow: true, ...B2 }),
+  item('suspensionDome',     'lighting', 'plafond', 80, 80,  { glow: true, group: 'suspensionDome', swatch: '#F2EEE6', ...B2 }),
   item('lustreSpoutnik',     'lighting', 'plafond', 80, 300, { glow: true, ...B2 }),
   item('lanternePapier',     'lighting', 'plafond', 75, 30,  { glow: true, ...B2 }),
   item('suspensionCage',     'lighting', 'plafond', 75, 70,  { glow: true, ...B2 }),
@@ -221,13 +222,13 @@ export const SHOP_CATALOG = [
 
   // ── Batch deco-03 (assets-src/deco-batch-03-*.png). A bed stands about
   // 110 cm at its headboard, a sofa 80–90 cm, a bathtub with its tap 1–1.2 m.
-  item('litChene',        'furniture', 'sol', 110, 800, { rooms: [BEDROOM], ...B3 }),
+  item('litChene',        'furniture', 'sol', 110, 800, { rooms: [BEDROOM], group: 'litChene', swatch: '#9DB08A', ...B3 }),
   item('litBarreaux',     'furniture', 'sol', 110, 600, { rooms: [BEDROOM], ...B3 }),
   item('litTerracotta',   'furniture', 'sol', 105, 700, { rooms: [BEDROOM], ...B3 }),
   item('litBaldaquin',    'furniture', 'sol', 200, 1200, { rooms: [BEDROOM], ...B3 }),
   item('litVelours',      'furniture', 'sol', 115, 900, { rooms: [BEDROOM], ...B3 }),
   item('litRotin',        'furniture', 'sol', 125, 700, { rooms: [BEDROOM], ...B3 }),
-  item('litBouclette',    'furniture', 'sol', 105, 800, { rooms: [BEDROOM], ...B3 }),
+  item('litBouclette',    'furniture', 'sol', 105, 800, { rooms: [BEDROOM], group: 'litTapisse', swatch: '#D9CBB0', ...B3 }),
   item('litMetal',        'furniture', 'sol', 115, 500, { rooms: [BEDROOM], ...B3 }),
   item('canapeMoutarde',  'furniture', 'sol', 82,  900, { rooms: [LIVING], ...B3 }),
   item('canapeBleu',      'furniture', 'sol', 90,  1000, { rooms: [LIVING], ...B3 }),
@@ -246,12 +247,12 @@ export const SHOP_CATALOG = [
 
   // Bathroom.
   item('vasqueCannelee',      'bath', 'mur',     60,  300,  { rooms: [BATH], ...B3 }),
-  item('vasqueVerte',         'bath', 'sol',     95,  500, { rooms: [BATH], ...B3 }),
+  item('vasqueVerte',         'bath', 'sol',     95,  500, { rooms: [BATH], group: 'vasqueMeuble', swatch: '#355E4B', ...B3 }),
   item('vasqueDouble',        'bath', 'sol',     105, 900, { rooms: [BATH], ...B3 }),
   item('vasqueConsole',       'bath', 'sol',     105, 400, { rooms: [BATH], ...B3 }),
   item('baignoireIlot',       'bath', 'sol',     120, 1200, { rooms: [BATH], ...B3 }),
   item('baignoireTerracotta', 'bath', 'sol',     120, 1500, { rooms: [BATH], ...B3 }),
-  item('baignoirePattes',     'bath', 'sol',     105, 1300, { rooms: [BATH], ...B3 }),
+  item('baignoirePattes',     'bath', 'sol',     105, 1300, { rooms: [BATH], group: 'baignoirePattes', swatch: '#9DB39A', ...B3 }),
   item('baignoireNoire',      'bath', 'sol',     100, 1400, { rooms: [BATH], ...B3 }),
   item('echelleServiettes',   'bath', 'sol',     160, 60,  { rooms: [BATH], ...B3 }),
   item('miroirArche',         'bath', 'mur',     80,  120,  { rooms: [BATH, BEDROOM], ...B3 }),
@@ -316,8 +317,8 @@ export const SHOP_CATALOG = [
   item('bolFruits',     'food', 'surface', 12, 8, { rooms: [KITCHEN, LIVING], ...B3 }),
 
   // Windows, hung on a wall like a frame (their panes are glazed when cut).
-  item('fenetreNoire',       'windows', 'mur', 120, 400,  B3),
-  item('fenetreCintree',     'windows', 'mur', 150, 700,  B3),
+  item('fenetreNoire',       'windows', 'mur', 120, 400,  { group: 'fenetreBattants', swatch: '#2B2B2B', ...B3 }),
+  item('fenetreCintree',     'windows', 'mur', 150, 700,  { group: 'fenetreCintree', swatch: '#B07A45', ...B3 }),
   item('oeilDeBoeuf',        'windows', 'mur', 70,  350,  B3),
   item('fenetreFixe',        'windows', 'mur', 140, 450,  B3),
   item('porteFenetre',       'windows', 'mur', 230, 1200, B3),
@@ -326,7 +327,7 @@ export const SHOP_CATALOG = [
   item('fenetreGuillotine',  'windows', 'mur', 120, 600,  B3),
   item('fenetreOctogone',    'windows', 'mur', 70,  400,  B3),
   item('demiLune',           'windows', 'mur', 55,  350,  B3),
-  item('fenetreCoulissante', 'windows', 'mur', 110, 600,  B3),
+  item('fenetreCoulissante', 'windows', 'mur', 110, 600,  { group: 'fenetreCoulissante', swatch: '#A8743F', ...B3 }),
   item('fenetreSauge',       'windows', 'mur', 120, 550,  B3),
   item('fenetreEtroite',     'windows', 'mur', 150, 400,  B3),
   item('fenetreAsymetrique', 'windows', 'mur', 130, 650,  B3),
@@ -596,6 +597,96 @@ export const SHOP_CATALOG = [
   item('sacTransportChat',     'pets', 'sol',     35, 55,  { rooms: [LIVING], group: 'sacTransport', swatch: '#5E6063', ...B4 }),
   item('harnaisChat',          'pets', 'mur',     25, 30,  { rooms: [LIVING], group: 'harnais', swatch: '#E3D3BC', ...B4 }),
 
+  // ── Batch deco-05 (seven 4x4 sheets, assets-src/deco-batch-05-*.png):
+  // tables and chairs, armchairs, the bedroom, potted flowers, curtains and
+  // shelves, the shower and the toilet. A drawing of an object already sold
+  // in another colour joins it as a colour (dome pendant, round clock, oak
+  // bed, upholstered bed, curtains, three windows, clawfoot bath, vanity).
+  item('tableScandinave',     'furniture', 'sol',  75,  250, { rooms: [KITCHEN, LIVING, STUDY], ...B5 }),
+  item('chaiseScandinave',    'furniture', 'sol',  82,  90,  { rooms: [KITCHEN, LIVING, STUDY], ...B5 }),
+  item('tableIndustrielle',   'furniture', 'sol',  76,  400, { rooms: [KITCHEN, LIVING, STUDY], ...B5 }),
+  item('chaiseIndustrielle',  'furniture', 'sol',  85,  120, { rooms: [KITCHEN, LIVING, STUDY], ...B5 }),
+  item('tableRotin',          'furniture', 'sol',  55,  150, { rooms: [LIVING, BEDROOM], ...B5 }),
+  item('fauteuilPaon',        'furniture', 'sol',  140, 300, { rooms: [LIVING, BEDROOM], ...B5 }),
+  item('tableBlanche',        'furniture', 'sol',  75,  150, { rooms: [KITCHEN, STUDY], ...B5 }),
+  item('chaiseCoque',         'furniture', 'sol',  82,  80,  { rooms: [KITCHEN, STUDY, LIVING], ...B5 }),
+  item('tableFerme',          'furniture', 'sol',  76,  500, { rooms: [KITCHEN, LIVING], ...B5 }),
+  item('chaiseWindsor',       'furniture', 'sol',  90,  80,  { rooms: [KITCHEN, LIVING], ...B5 }),
+  item('tableArtDeco',        'furniture', 'sol',  76,  600, { rooms: [LIVING, STUDY], ...B5 }),
+  item('fauteuilCoquillage',  'furniture', 'sol',  85,  300, { rooms: [LIVING, BEDROOM], ...B5 }),
+  item('tableFormica',        'furniture', 'sol',  76,  300, { rooms: [KITCHEN], ...B5 }),
+  item('chaiseRetro',         'furniture', 'sol',  88,  100, { rooms: [KITCHEN], ...B5 }),
+  item('tableBasseJaponaise', 'furniture', 'sol',  35,  150, { rooms: [LIVING, STUDY], ...B5 }),
+  item('chaiseSol',           'furniture', 'sol',  45,  80,  { rooms: [LIVING, STUDY], ...B5 }),
+  item('fauteuilCorail',      'furniture', 'sol',  85,  400, { rooms: [LIVING, BEDROOM], group: 'fauteuilCoussin', swatch: '#E07A6A', ...B5 }),
+  item('fauteuilCanard',      'furniture', 'sol',  85,  400, { rooms: [LIVING, BEDROOM], group: 'fauteuilCoussin', swatch: '#2F7F86', ...B5 }),
+  item('fauteuilScandinave',  'furniture', 'sol',  82,  350, { rooms: [LIVING, STUDY], ...B5 }),
+  item('fauteuilCapitonne',   'furniture', 'sol',  110, 600, { rooms: [LIVING, STUDY], ...B5 }),
+  item('fauteuilMenthe',      'furniture', 'sol',  80,  300, { rooms: [LIVING, BEDROOM], ...B5 }),
+  item('litCheneCorail',      'furniture', 'sol',  110, 800, { rooms: [BEDROOM], group: 'litChene', swatch: '#E9846E', ...B5 }),
+  item('litFerForge',         'furniture', 'sol',  120, 500, { rooms: [BEDROOM], ...B5 }),
+  item('litTapisseBleu',      'furniture', 'sol',  105, 800, { rooms: [BEDROOM], group: 'litTapisse', swatch: '#3F5F95', ...B5 }),
+  item('litsSuperposes',      'furniture', 'sol',  170, 500, { rooms: [BEDROOM], ...B5 }),
+  item('armoireLilas',        'furniture', 'sol',  190, 500, { rooms: [BEDROOM], ...B5 }),
+  item('commodeColoree',      'furniture', 'sol',  90,  300, { rooms: [BEDROOM, LIVING], ...B5 }),
+  item('coiffeuse',           'furniture', 'sol',  140, 350, { rooms: [BEDROOM], ...B5 }),
+  item('bibliothequeMarine',  'furniture', 'sol',  180, 300, { rooms: [LIVING, STUDY, BEDROOM], ...B5 }),
+  item('chevetMenthe',        'furniture', 'sol',  55,  100, { rooms: [BEDROOM], ...B5 }),
+  item('chevetRotin',         'furniture', 'sol',  55,  120, { rooms: [BEDROOM], ...B5 }),
+  item('suspensionRotin',     'lighting',  'plafond', 70, 90,  { glow: true, ...B5 }),
+  item('suspensionDomeNoire', 'lighting',  'plafond', 80, 80,  { glow: true, group: 'suspensionDome', swatch: '#3A3A3A', ...B5 }),
+  item('plafonnierRetro',     'lighting',  'plafond', 40, 120, { glow: true, ...B5 }),
+  item('lampeJarre',          'lighting',  'surface', 50, 80,  { glow: true, rooms: [BEDROOM, LIVING], ...B5 }),
+  item('lampadaireProjecteur', 'lighting', 'sol',     160, 150, { glow: true, rooms: [LIVING, STUDY], ...B5 }),
+  item('televiseurVintage',   'appliances', 'sol',     70, 150, { rooms: [LIVING], ...B5 }),
+  item('televiseurIncurve',   'appliances', 'surface', 60, 800, { rooms: [LIVING, BEDROOM], ...B5 }),
+  item('horlogeRouge',        'decor', 'mur',     30, 30,  { rooms: [LIVING, KITCHEN, STUDY], group: 'horloge', swatch: '#D94A3F', ...B5 }),
+  item('horlogeCoucou',       'decor', 'mur',     60, 120, { rooms: [LIVING, KITCHEN], ...B5 }),
+  item('horlogeSoleil',       'decor', 'mur',     60, 90,  { rooms: [LIVING], ...B5 }),
+  item('pendule',             'decor', 'surface', 30, 150, { rooms: [LIVING, STUDY], ...B5 }),
+  item('portemanteauGarni',   'decor', 'mur',     60, 60,  { rooms: [LIVING, BEDROOM], ...B5 }),
+  item('rideauxCorail',       'decor', 'mur',     200, 80, { rooms: [LIVING, BEDROOM], group: 'rideaux', swatch: '#E2705F', ...B5 }),
+  item('rideauxCanard',       'decor', 'mur',     200, 80, { rooms: [LIVING, BEDROOM], group: 'rideaux', swatch: '#2F98A5', ...B5 }),
+  item('rideauxFleuris',      'decor', 'mur',     200, 80, { rooms: [LIVING, BEDROOM], group: 'rideaux', swatch: '#F2CF6B', ...B5 }),
+  item('rideauxDrapes',       'decor', 'mur',     200, 120, { rooms: [LIVING, BEDROOM], ...B5 }),
+  item('nicheMurale',         'decor', 'mur',     50, 45,  { rooms: [LIVING, BEDROOM, BATH], ...B5 }),
+  item('etagereHexagone',     'decor', 'mur',     45, 35,  { rooms: [LIVING, BEDROOM, STUDY], ...B5 }),
+  item('etagereEchelle',      'decor', 'mur',     60, 50,  { rooms: [LIVING, BEDROOM, KITCHEN], ...B5 }),
+  item('etagereCordes',       'decor', 'mur',     80, 40,  { rooms: [LIVING, BEDROOM, BATH], ...B5 }),
+  item('etagereFestonnee',    'decor', 'mur',     15, 30,  { rooms: [LIVING, BEDROOM, KITCHEN], ...B5 }),
+  item('miroirRond',          'decor', 'mur',     60, 60,  { rooms: [BATH, BEDROOM, LIVING], ...B5 }),
+  item('boiteMouchoirs',      'decor', 'surface', 15, 15,  { rooms: [BEDROOM, LIVING, BATH], ...B5 }),
+  item('tableauEclats',       'paintings', 'mur', 55, 150, { rooms: [LIVING, BEDROOM, STUDY], ...B5 }),
+  item('tableauCollines',     'paintings', 'mur', 45, 150, { rooms: [LIVING, BEDROOM, STUDY], ...B5 }),
+  item('tableauPinceaux',     'paintings', 'mur', 60, 140, { rooms: [LIVING, BEDROOM, STUDY], ...B5 }),
+  item('toileTropicale',      'paintings', 'mur', 50, 60,  { rooms: [LIVING, BEDROOM], ...B5 }),
+  item('triptyque',           'paintings', 'mur', 50, 120, { rooms: [LIVING, BEDROOM, STUDY], ...B5 }),
+  item('geranium',            'plants', 'surface', 35, 15, B5),
+  item('jonquilles',          'plants', 'surface', 40, 15, B5),
+  item('lavande',             'plants', 'surface', 40, 15, B5),
+  item('pensees',             'plants', 'surface', 30, 12, B5),
+  item('begoniaRouge',        'plants', 'surface', 35, 15, B5),
+  item('marguerites',         'plants', 'surface', 35, 15, B5),
+  item('potFleursChamps',     'plants', 'surface', 40, 25, B5),
+  item('myosotis',            'plants', 'surface', 35, 15, B5),
+  item('wcBlanc',             'bath', 'sol',  80,  200, { rooms: [BATH], group: 'wc', swatch: '#F4F4F2', ...B5 }),
+  item('wcVert',              'bath', 'sol',  80,  250, { rooms: [BATH], group: 'wc', swatch: '#86C2A8', ...B5 }),
+  item('wcSuspendu',          'bath', 'mur',  100, 350, { rooms: [BATH], ...B5 }),
+  item('cabineDouche',        'bath', 'sol',  200, 600, { rooms: [BATH], ...B5 }),
+  item('colonneDouche',       'bath', 'mur',  130, 300, { rooms: [BATH], ...B5 }),
+  item('rideauDouche',        'bath', 'mur',  180, 25,  { rooms: [BATH], ...B5 }),
+  item('panierDouche',        'bath', 'mur',  45,  25,  { rooms: [BATH], ...B5 }),
+  item('baignoirePattesCorail', 'bath', 'sol', 105, 1300, { rooms: [BATH], group: 'baignoirePattes', swatch: '#E06A5A', ...B5 }),
+  item('vasqueBleue',         'bath', 'sol',  95,  500, { rooms: [BATH], group: 'vasqueMeuble', swatch: '#3767A8', ...B5 }),
+  item('lavaboColonne',       'bath', 'sol',  90,  150, { rooms: [BATH], ...B5 }),
+  item('miroirLumineux',      'bath', 'mur',  80,  150, { rooms: [BATH], glow: true, ...B5 }),
+  item('armoireToilette',     'bath', 'sol',  170, 300, { rooms: [BATH], ...B5 }),
+  item('secheServiettes',     'bath', 'mur',  100, 200, { rooms: [BATH], ...B5 }),
+  item('fenetreBlanche',        'windows', 'mur', 120, 400, { group: 'fenetreBattants', swatch: '#F4F4F2', ...B5 }),
+  item('fenetreCintreeBlanche', 'windows', 'mur', 150, 700, { group: 'fenetreCintree', swatch: '#F1ECE2', ...B5 }),
+  item('fenetreCoulissanteAlu', 'windows', 'mur', 110, 600, { group: 'fenetreCoulissante', swatch: '#A9B4BE', ...B5 }),
+  item('hublot',                'windows', 'mur', 60,  300, B5),
+
   // ── The garden's objects and trees (pictures in public/reserve/garden/).
   outdoor('lantern',       176, 150, { glow: true }),
   outdoor('bench',         88,  300),
@@ -627,6 +718,15 @@ export const SHOP_CATALOG = [
   outdoor('cedar',      355, 800,  { tree: true }),
   outdoor('eucalyptus', 380, 500,  { tree: true }),
   outdoor('poplar',     380, 300,  { tree: true }),
+  // deco-05: bushes and flower beds
+  outdoor('flowerBush',    90,  40, B5),
+  outdoor('hydrangea',     100, 50, B5),
+  outdoor('boxwood',       80,  60, B5),
+  outdoor('goldenBush',    100, 40, B5),
+  outdoor('flowerBed',     40,  30, B5),
+  outdoor('tulipBed',      45,  30, B5),
+  outdoor('petuniaBed',    30,  25, B5),
+  outdoor('wildflowerBed', 45,  20, B5),
 
   // ── Christmas collection (assets-src/season-01-christmas-*.png), in the
   // order its window shows them. Only on sale at its dates: lib/seasons.js.

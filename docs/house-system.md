@@ -494,8 +494,8 @@ terrace or roof, or in the garden; once placed they walk to and fro and play
 a pose now and then (`PetSprite`, frames from `pets.js`). Their still
 picture is what the shop and the Decor mode show.
 
-**The catalogue** (`houseCatalog.js`, 458 items: four deliveries, the garden
-objects and the pets). Each item has an aisle (`cat`: furniture, bath,
+**The catalogue** (`houseCatalog.js`, 607 items: five deliveries, the garden
+objects, plants and trees, the pets and the limited-time collections). Each item has an aisle (`cat`: furniture, bath,
 appliances, fixtures (switches and sockets), lighting, kitchenware, food,
 windows, paintings, decor, plants, garden, household, hobbies, music, sport,
 pets), a placement (`type`: `sol` floor, `mur` wall, `surface` on a piece

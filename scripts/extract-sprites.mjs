@@ -107,6 +107,25 @@
  *   newyear-a    fontaineFeu,-,flutesFete,-,-,ballonsFete,lanceConfettis,bouleDiscoRose,+ciergeRose,reveilMinuit,fanions,lampionsPapier,-,-,+guirlandePastel,-
  *   newyear-b    horlogeMinuit,chapeau2027,ballons2027,lunettes2027,enceinteBleue,machineFumee,enceinteScene,trompette2027,bouteille2027,bouleDisco,+neon2027,-,calendrier2027,rosette2027,+ciergeCorail,cadeauEtoiles
  *
+ * Batch 05 (seven 4x4 sheets, assets-src/deco-batch-05-<sheet>.png), cut with
+ *   --grid 4x4 --alpha 24 --min-area 30 --margin 4
+ * then the two lamps drawn with a halo again with --no-halo (the other cells
+ * "-"). The flowers sheet is cut twice: the bushes and beds into
+ * public/reserve/garden (garden objects), the pots into public/reserve/deco.
+ * Skipped: near copies of an item already sold (the globe chandelier, two
+ * flat TVs, the seagrass basket and the laundry basket, the arched standing
+ * mirror, a plain wall shelf, a shelf with pegs, a second shower cabin, soap
+ * dispenser and tumbler, rolled towels, the freestanding bath, the double
+ * vanity, toilet brush and roll, a sash window), seen from above (bath mat,
+ * scale) or in three-quarter view (corner bath, corner shower, open window).
+ *   tables   tableScandinave,chaiseScandinave,tableIndustrielle,chaiseIndustrielle,tableRotin,fauteuilPaon,tableBlanche,chaiseCoque,tableFerme,chaiseWindsor,tableArtDeco,fauteuilCoquillage,tableFormica,chaiseRetro,tableBasseJaponaise,chaiseSol
+ *   living   fauteuilCorail,fauteuilScandinave,fauteuilCapitonne,fauteuilMenthe,-,suspensionDomeNoire,suspensionRotin,plafonnierRetro,-,-,televiseurVintage,televiseurIncurve,horlogeCoucou,horlogeRouge,pendule,horlogeSoleil
+ *   bedroom  litCheneCorail,litFerForge,litTapisseBleu,litsSuperposes,armoireLilas,commodeColoree,coiffeuse,bibliothequeMarine,chevetMenthe,chevetRotin,+lampeJarre,+lampadaireProjecteur,-,-,fauteuilCanard,portemanteauGarni
+ *   flowers  flowerBush,hydrangea,boxwood,goldenBush,flowerBed,tulipBed,petuniaBed,wildflowerBed (garden),geranium,jonquilles,lavande,pensees,begoniaRouge,marguerites,potFleursChamps,myosotis
+ *   wall     rideauxCorail,rideauxCanard,rideauxFleuris,rideauxDrapes,tableauEclats,tableauCollines,tableauPinceaux,toileTropicale,-,nicheMurale,etagereHexagone,etagereEchelle,etagereCordes,-,etagereFestonnee,triptyque
+ *   shower   -,rideauDouche,colonneDouche,-,-,-,-,-,panierDouche,boiteMouchoirs,fenetreBlanche,fenetreCintreeBlanche,-,hublot,fenetreCoulissanteAlu,-
+ *   bath     wcBlanc,wcSuspendu,wcVert,-,baignoirePattesCorail,-,vasqueBleue,-,lavaboColonne,miroirLumineux,miroirRond,armoireToilette,cabineDouche,secheServiettes,-,-
+ *
  * Garden 01 (three 4x4 sheets, assets-src/garden-01-<sheet>.png), cut like
  * batch 02 into public/reserve/garden (objects, trees) and
  * public/reserve/fences (fences). The three lights drawn with a halo are cut
