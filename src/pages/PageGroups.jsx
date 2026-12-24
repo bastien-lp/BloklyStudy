@@ -45,6 +45,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { db, rtdb } from '../firebase/config';
 import { ref as dbRef, onValue, set, onDisconnect } from '../firebase/database';
 import { useOnline } from '../lib/onlineNow';
+import { activeSubjects } from '../lib/subjectArchive';
 import {
   Square, FolderOpen, Trophy, Trees, BellOff, ThumbsUp, Heart, Laugh, Flame, BicepsFlexed, CircleCheck,
   ChartColumn, Timer, Layers, Link, Pin, Pencil, Trash2, Reply, Copy,
@@ -889,7 +890,7 @@ function GroupChat({ group, user, prefs, onClose, onLeave, onDelete, onOpenConv,
     getDoc(doc(db, 'users', user.uid, 'data', 'main'))
       .then(snap => {
         if (!snap.exists()) return;
-        setSubjects(snap.data().subjects || []);
+        setSubjects(activeSubjects(snap.data().subjects)); // import into active subjects only
         setMyFlashcards(snap.data().flashcards || {});
       })
       .catch(e => reportSaveError(e, 'Groups — load my cards'));
@@ -1902,7 +1903,7 @@ function PrivateChat({ friend, user, prefs, onClose, onRead }) {
     const cards = (msg.type === 'deck' ? msg.cards || [] : [{ q: msg.question, a: msg.answer }]).filter(c => c?.q && c?.a);
     try {
       const mine = (await getDoc(doc(db, 'users', user.uid, 'data', 'main'))).data() || {};
-      setImporting({ cards, title: msg.title || '', subjects: mine.subjects || [], flashcards: mine.flashcards || {} });
+      setImporting({ cards, title: msg.title || '', subjects: activeSubjects(mine.subjects), flashcards: mine.flashcards || {} });
     } catch (e) { reportSaveError(e, 'Private chat — load my cards'); }
   }
   async function confirmImport(cards, subjId, chapIdx) {

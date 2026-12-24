@@ -30,6 +30,7 @@ import { EmptyState } from '../components/ui';
 import { CalendarDays, CalendarClock, Radar, ClipboardCopy, CalendarX, Calculator, CalendarRange } from 'lucide-react';
 import ExamTimeline from '../components/ExamTimeline';
 import { localDayStart } from '../lib/dayKeys';
+import { isArchived } from '../lib/subjectArchive';
 
 /** A section heading with its icon, where the titles used to lead with an emoji. */
 const HEADING_ICON = { size: 16, strokeWidth: 2.2, color: 'var(--accent)', 'aria-hidden': true, style: { flexShrink: 0 } };
@@ -447,7 +448,9 @@ export default function PageExams({ user, onManageSubjects }) {
 
   // Filter + sort.
   let displayed = [...subjects];
-  if (filter === 'upcoming') displayed = displayed.filter(s => { const d = daysUntil(s.date); return d === null || d >= 0; });
+  // An archived subject is behind the student: never 'upcoming' (lib/subjectArchive);
+  // its grades still count in the average above.
+  if (filter === 'upcoming') displayed = displayed.filter(s => { const d = daysUntil(s.date); return !isArchived(s) && (d === null || d >= 0); });
   if (filter === 'past')     displayed = displayed.filter(s => { const d = daysUntil(s.date); return d !== null && d < 0; });
   if (sortBy === 'date') displayed.sort((a, b) => { if (!a.date) return 1; if (!b.date) return -1; return localDayStart(a.date) - localDayStart(b.date); });
   if (sortBy === 'note') displayed.sort((a, b) => {

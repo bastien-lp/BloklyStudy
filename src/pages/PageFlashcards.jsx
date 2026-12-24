@@ -63,6 +63,7 @@ import {
 } from '../lib/aiFlashcards';
 import { PAGE_MAX_W } from '../components/ui/scale';
 import { setPageIntent } from '../lib/pageIntent';
+import { isArchived } from '../lib/subjectArchive';
 
 /** Worker error code → i18n key shown under the AI generator. */
 const AI_ERROR_KEYS = {
@@ -401,7 +402,8 @@ export default function PageFlashcards({ user, onNavigate, subjectId = null, ini
         setFlashcards(d.flashcards || {});
         setSrData(d.srData || {});
         setPseudo(d.profile?.pseudo || user.displayName || user.email?.split('@')[0] || 'Anonyme');
-        if (!selSubjRef.current && d.subjects?.length) setSelSubjSafe(String(d.subjects[0].id));
+        const firstActive = (d.subjects || []).find(s => !isArchived(s));
+        if (!selSubjRef.current && firstActive) setSelSubjSafe(String(firstActive.id));
       }
       setLoading(false);
     });
@@ -497,6 +499,9 @@ export default function PageFlashcards({ user, onNavigate, subjectId = null, ini
   }
 
   const subj  = subjects.find(s => String(s.id) === selSubj);
+  // The decks offered: the active subjects (plus the one shown), or the one
+  // subject this page was opened for, archived or not (lib/subjectArchive).
+  const deckSubjects = scoped ? subjects : subjects.filter(s => !isArchived(s) || String(s.id) === selSubj);
   const chapters = subj?.chapters?.length ? subj.chapters : Array.from({ length: subj?.chaps || 0 }, (_, i) => ({ name: t('flashcards.chapterFull', { count: i + 1 }) }));
   const cardsOf = (ci) => flashcards[`${selSubj}_${ci}`] || [];
   const openCards = cardsOf(selChap);
@@ -623,7 +628,7 @@ export default function PageFlashcards({ user, onNavigate, subjectId = null, ini
           {view === 'grid' && (
             <motion.div key="grid" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
               style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-              {subjects.length === 0 ? (
+              {deckSubjects.length === 0 ? (
                 <div style={{ textAlign: 'center', padding: '3rem', color: 'var(--text-muted)', background: 'var(--bg-card)', border: '1px dashed var(--border)', borderRadius: 16 }}>
                   {t('flashcards.noSubjectsDeck')}
                 </div>
@@ -632,7 +637,7 @@ export default function PageFlashcards({ user, onNavigate, subjectId = null, ini
                   {/* Subject pills */}
                   {!scoped && (
                   <div data-tour="tour-flash-subjects" style={{ display: 'flex', gap: 6, overflowX: 'auto', paddingBottom: 4, scrollbarWidth: 'none' }}>
-                    {subjects.map(s => {
+                    {deckSubjects.map(s => {
                       const active = String(s.id) === selSubj;
                       return (
                         <motion.button key={s.id} onClick={() => { setSelSubjSafe(String(s.id)); setSelChap(0); }}
@@ -830,7 +835,7 @@ export default function PageFlashcards({ user, onNavigate, subjectId = null, ini
           </motion.div>
         )}
         {showCardModal && (
-          <CardModal user={user} card={editCard} subjects={subjects} currentSubjId={parseInt(selSubj, 10)} currentChapIdx={selChap}
+          <CardModal user={user} card={editCard} subjects={deckSubjects} currentSubjId={parseInt(selSubj, 10)} currentChapIdx={selChap}
             onSave={handleSaveCard} onClose={() => { setShowCardModal(false); setEditCard(null); }} />
         )}
         {showShare && subj && (

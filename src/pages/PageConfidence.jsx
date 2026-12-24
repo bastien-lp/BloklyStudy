@@ -15,6 +15,7 @@ import { db } from '../firebase/config';
 import { useTranslation } from '../i18n';
 import { GuidedTour, useGuidedTour, TourButton } from '../components/GuidedTour';
 import { reportSaveError } from '../lib/notify';
+import { activeSubjects } from '../lib/subjectArchive';
 import { PAGE_MAX_W } from '../components/ui/scale';
 import { EmptyState } from '../components/ui';
 import { ChevronRight, Star, TriangleAlert, CircleCheck } from 'lucide-react';
@@ -298,25 +299,29 @@ export default function PageConfidence({ user }) {
     catch (e) { reportSaveError(e, 'Confidence — save'); }
   }
 
-  const globalAvg = subjects.length > 0
-    ? subjects.reduce((a, s) => a + average(s.conf || []), 0) / subjects.length
+  // Archived subjects are left out here (lib/subjectArchive); saving above
+  // still writes the whole array.
+  const shownSubjects = activeSubjects(subjects);
+
+  const globalAvg = shownSubjects.length > 0
+    ? shownSubjects.reduce((a, s) => a + average(s.conf || []), 0) / shownSubjects.length
     : 0;
   const globalColor = globalAvg < 2 ? '#E74C3C' : globalAvg < 3.5 ? '#F1C40F' : '#27AE60';
 
-  const filteredSubjects = subjects.filter(s => {
+  const filteredSubjects = shownSubjects.filter(s => {
     if (filter === 'weak')   return needsWork(s);
     if (filter === 'strong') return isRated(s) && !needsWork(s);
     return true;
   });
 
-  const selectedSubject = subjects.find(s => s.id === selected);
+  const selectedSubject = shownSubjects.find(s => s.id === selected);
 
   // Header stats / filter counts.
-  const masteredCount = subjects.filter(s => { const a = s.conf || []; return a.length && average(a) >= 4; }).length;
+  const masteredCount = shownSubjects.filter(s => { const a = s.conf || []; return a.length && average(a) >= 4; }).length;
   // Same predicate as the filter above — this is the count the filter shows.
-  const toWorkCount       = subjects.filter(needsWork).length;
+  const toWorkCount       = shownSubjects.filter(needsWork).length;
   const weakFilterCount   = toWorkCount;
-  const strongFilterCount = subjects.filter(s => isRated(s) && !needsWork(s)).length;
+  const strongFilterCount = shownSubjects.filter(s => isRated(s) && !needsWork(s)).length;
 
   if (loading) return (
     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '50vh' }}>
@@ -325,7 +330,7 @@ export default function PageConfidence({ user }) {
     </div>
   );
 
-  if (subjects.length === 0) return (
+  if (shownSubjects.length === 0) return (
     <EmptyState icon={Star} description={t('confidence.noSubjects')} />
   );
 
@@ -374,7 +379,7 @@ export default function PageConfidence({ user }) {
             {[
               { v: masteredCount, l: t('confidence.masteredSubjects'), c: '#27AE60' },
               { v: toWorkCount,   l: t('confidence.toWork'), c: '#E74C3C' },
-              { v: subjects.length, l: t('confidence.subjects'), c: 'var(--text-muted)' },
+              { v: shownSubjects.length, l: t('confidence.subjects'), c: 'var(--text-muted)' },
             ].map((s, i) => (
               <div key={i} style={{ display: 'flex', alignItems: 'baseline', gap: 4 }}>
                 <span style={{ fontSize: '1.1rem', fontWeight: 900, color: s.c }}>{s.v}</span>
@@ -396,7 +401,7 @@ export default function PageConfidence({ user }) {
       {/* ── Filters ── */}
       <div data-tour="tour-confidence-filters" style={{ display: 'flex', gap: 6, overflowX: 'auto', paddingBottom: 2, scrollbarWidth: 'none' }}>
         {[
-          { v: 'all',    l: t('confidence.filterAll'),         count: subjects.length },
+          { v: 'all',    l: t('confidence.filterAll'),         count: shownSubjects.length },
           { v: 'weak',   l: t('confidence.weakPlural'),        count: weakFilterCount, Icon: TriangleAlert },
           { v: 'strong', l: t('confidence.masteredSubjects'),  count: strongFilterCount, Icon: CircleCheck },
         ].map(f => (

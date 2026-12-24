@@ -64,6 +64,7 @@ import ChapterProgress from '../components/ChapterProgress';
 import RevTracker from '../components/RevTracker';
 import GradeDrawer from '../components/GradeDrawer';
 import { focusRhythm } from '../lib/workStats';
+import { activeSubjects } from '../lib/subjectArchive';
 import styles from './PageProgress.module.css';
 import { ChartPie, ChartColumnBig, ListChecks } from 'lucide-react';
 
@@ -279,7 +280,7 @@ export default function PageProgress({ user, onTuto, onNavigate, embedded = fals
 
           {/* ── 5. Each subject's readiness ── */}
           <section className={styles.panel} data-span="12">
-            <SubjectReadiness subjects={subjects} srData={srData} focus={subjectFocus} now={now} />
+            <SubjectReadiness subjects={activeSubjects(subjects)} srData={srData} focus={subjectFocus} now={now} />
           </section>
 
           {/* The average calculator, at the side of the screen */}
@@ -293,7 +294,7 @@ export default function PageProgress({ user, onTuto, onNavigate, embedded = fals
             <ChapterProgress user={user} onChapterFiles={onChapterFiles} />
           </section>
           <section className={styles.panel}>
-            <RevTracker subjects={subjects} revCounts={revCounts} ask={ask}
+            <RevTracker subjects={activeSubjects(subjects)} revCounts={revCounts} ask={ask}
               onBumpChapter={bumpChapterCount}
               onSetSubjectGoal={setSubjectGoalCount}
               onSetChapterGoal={setChapterGoalCount}

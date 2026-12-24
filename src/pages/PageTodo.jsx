@@ -44,6 +44,7 @@ import { GuidedTour, useGuidedTour, TourButton } from '../components/GuidedTour'
 import { Button } from '../components/ui';
 import { reportSaveError } from '../lib/notify';
 import { dayKey, localDayStart } from '../lib/dayKeys';
+import { isArchived } from '../lib/subjectArchive';
 import { PAGE_MAX_W } from '../components/ui/scale';
 import styles from './PageTodo.module.css';
 
@@ -1028,7 +1029,9 @@ export default function PageTodo({ user, embedded = false }) {
 
       <AnimatePresence>
         {editor && (
-          <NoteEditor draft={editor} subjects={subjects} reduceMotion={reduceMotion}
+          /* new tasks go to active subjects; a task keeps its archived subject */
+          <NoteEditor draft={editor} reduceMotion={reduceMotion}
+            subjects={subjects.filter(s => !isArchived(s) || String(s.id) === String(editor.todo?.subjId ?? ''))}
             onSave={handleSave} onDelete={deleteFromEditor} onClose={closeEditor} />
         )}
       </AnimatePresence>

@@ -24,6 +24,7 @@ import { auth, db } from '../firebase/config';
 import { GUEST_UID, isGuestSession } from '../firebase/guest';
 import { getMembership, setMembershipSubject, subscribeGroupFocus } from '../focus/groupFocus';
 import { useTranslation } from '../i18n';
+import { activeSubjects } from '../lib/subjectArchive';
 import styles from './SessionSubjectPicker.module.css';
 
 /** My subjects and the subject of my last focus session, live. */
@@ -34,7 +35,8 @@ function useMySubjects() {
     if (!uid) return undefined;
     return onSnapshot(doc(db, 'users', uid, 'data', 'main'), snap => {
       const d = snap.exists() ? snap.data() : {};
-      const subjects = (Array.isArray(d.subjects) ? d.subjects : []).filter(s => s && s.id != null);
+      // archived subjects are not offered (lib/subjectArchive)
+      const subjects = activeSubjects(d.subjects).filter(s => s.id != null);
       const sessions = Array.isArray(d.sessions) ? d.sessions : [];
       const known = id => subjects.some(s => String(s.id) === String(id));
       const last = [...sessions].reverse().find(s => s?.subjId && known(s.subjId));

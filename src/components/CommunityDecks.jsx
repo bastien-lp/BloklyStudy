@@ -33,6 +33,7 @@ import { db } from '../firebase/config';
 import { useTranslation } from '../i18n';
 import { reportSaveError } from '../lib/notify';
 import { askToReport } from '../lib/safetyRequests';
+import { activeSubjects } from '../lib/subjectArchive';
 import styles from './CommunityDecks.module.css';
 
 /** Who published a deck; decks of the old site say `uid`. */
@@ -301,7 +302,7 @@ export default function CommunityDecks({ user }) {
 
       <AnimatePresence>
         {importDeck && (
-          <ImportDestModal deck={importDeck} subjects={subjects}
+          <ImportDestModal deck={importDeck} subjects={activeSubjects(subjects)}
             onConfirm={handleImportTo} onClose={() => setImportDeck(null)} />
         )}
       </AnimatePresence>

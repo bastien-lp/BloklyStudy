@@ -37,6 +37,7 @@ import { useTranslation } from '../i18n';
 import { GuidedTour, useGuidedTour, TourButton } from '../components/GuidedTour';
 import { EmptyState } from '../components/ui';
 import { reportSaveError } from '../lib/notify';
+import { activeSubjects, isArchived } from '../lib/subjectArchive';
 import { dayKey } from '../lib/dayKeys';
 import { focusMinutesForDay } from '../lib/focusDay';
 import { PAGE_MAX_W } from '../components/ui/scale';
@@ -371,7 +372,8 @@ export default function PageJournal({ user }) {
         setTodayBlocks((Array.isArray(d.blocks) ? d.blocks : []).filter(b => b?.dateStr === todayStr));
         setFocusToday(focusMinutesForDay(d, new Date()));
         // Preselect the first subject while none is chosen.
-        setSelSubj(prev => prev || (d.subjects?.length ? String(d.subjects[0].id) : ''));
+        const firstActive = activeSubjects(d.subjects)[0];
+        setSelSubj(prev => prev || (firstActive ? String(firstActive.id) : ''));
       }
       setLoading(false);
     });
@@ -600,7 +602,7 @@ export default function PageJournal({ user }) {
               color: 'var(--text-primary)', fontSize: '.82rem' }}
           >
             <option value="" style={{ background: 'var(--bg-modal)' }}>{t('journal.subjectPlaceholder')}</option>
-            {subjects.map(s => (
+            {subjects.filter(s => !isArchived(s) || String(s.id) === String(selSubj)).map(s => (
               <option key={s.id} value={String(s.id)} style={{ background: 'var(--bg-modal)' }}>{s.name}</option>
             ))}
           </select>

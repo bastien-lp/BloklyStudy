@@ -26,6 +26,7 @@ import { generateAiFlashcards, AI_MIN_TEXT_CHARS, AI_MAX_TEXT_CHARS, AI_CARD_COU
 import { appendFlashcards } from '../../lib/flashcardStore';
 import { Button } from '../ui';
 import AiQuotaNote from '../AiQuotaNote';
+import { isArchived } from '../../lib/subjectArchive';
 
 /** Worker / network error code → i18n key (same wording as the Flashcards page). */
 const AI_ERROR_KEYS = {
@@ -91,8 +92,9 @@ export default function PdfFlashcardsModal({ user, doc, pdfUrl, onClose }) {
       .then(snap => {
         if (!alive) return;
         const list = snap.data()?.subjects || [];
+        const first = list.find(s => !isArchived(s));
         setSubjects(list);
-        setDest(d => (d.subjectId || !list.length ? d : { subjectId: String(list[0].id), chapterIdx: 0 }));
+        setDest(d => (d.subjectId || !first ? d : { subjectId: String(first.id), chapterIdx: 0 }));
       })
       .catch(() => {});
     return () => { alive = false; };
@@ -103,6 +105,8 @@ export default function PdfFlashcardsModal({ user, doc, pdfUrl, onClose }) {
   const cut = selected.length > AI_MAX_TEXT_CHARS;
   const text = selected.slice(0, AI_MAX_TEXT_CHARS);
   const subject = subjects.find(s => String(s.id) === String(dest.subjectId));
+  // Offered: the active subjects, plus the chosen one even if archived.
+  const destSubjects = subjects.filter(s => !isArchived(s) || String(s.id) === String(dest.subjectId));
   const chapters = subject?.chapters?.length
     ? subject.chapters
     : Array.from({ length: subject?.chaps || 0 }, (_, i) => ({ name: t('flashcards.chapterFull', { count: i + 1 }) }));
@@ -233,8 +237,8 @@ export default function PdfFlashcardsModal({ user, doc, pdfUrl, onClose }) {
                 <label style={label} htmlFor="pc-subject">{t('common.subject')}</label>
                 <select id="pc-subject" style={{ ...field, width: '100%' }} value={dest.subjectId}
                   onChange={e => setDest({ subjectId: e.target.value, chapterIdx: 0 })}>
-                  {subjects.length === 0 && <option value="">{t('pdfCards.noSubjects')}</option>}
-                  {subjects.map(s => <option key={s.id} value={String(s.id)}>{s.name}</option>)}
+                  {destSubjects.length === 0 && <option value="">{t('pdfCards.noSubjects')}</option>}
+                  {destSubjects.map(s => <option key={s.id} value={String(s.id)}>{s.name}</option>)}
                 </select>
               </div>
               <div>

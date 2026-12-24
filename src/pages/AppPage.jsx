@@ -62,13 +62,14 @@ import AccountActions from '../components/AccountActions';
 import {
   CalendarDays, GraduationCap, Users,
   Zap, Play, Home, Gift, Coffee,
-  LibraryBig, Wrench, NotebookPen, ChevronRight, Settings, Pencil, Trash2,
+  LibraryBig, Wrench, NotebookPen, ChevronRight, Settings, Pencil, Trash2, Archive, ArchiveRestore,
 } from 'lucide-react';
 import { useTranslation } from '../i18n';
 import { isDue } from '../data/repetition';
 import { GroupSessionEngine } from '../components/GroupSessionEngine';
 import { ChronoStack } from '../components/ChronoStack';
 import { reportSaveError } from '../lib/notify';
+import { activeSubjects, archivedSubjects, setSubjectArchived } from '../lib/subjectArchive';
 import { groupReadAt, markRead, settleGroupMarkers } from '../lib/readMarkers';
 import { resolveOwnPhoto, adoptAccountPhoto } from '../lib/profilePhoto';
 import { publishCard } from '../lib/avatars';
@@ -318,7 +319,13 @@ function ChaptersEditor({ subject, onEdit }) {
   );
 }
 
-function SubjectModal({ onAdd, onDelete, onEdit, subjects, onClose }) {
+/**
+ * The subjects dialog: add one; manage the active ones (edit, chapters,
+ * delete — deleting first offers to archive instead, lib/subjectArchive);
+ * below them, the archived ones, restored or deleted for good.
+ * `subjects` is the full list (archived ones included).
+ */
+function SubjectModal({ onAdd, onDelete, onEdit, onArchive, subjects: allSubjects, onClose }) {
   const { t, formatDate } = useTranslation();
   const [tab, setTab]       = useState('add');
   const [name, setName]     = useState('');
@@ -334,6 +341,8 @@ function SubjectModal({ onAdd, onDelete, onEdit, subjects, onClose }) {
   const [editDate, setEditDate]   = useState('');
   const [editTeacher, setEditTeacher] = useState('');
   const [confirmDel, setConfirmDel] = useState(null);
+  const subjects = activeSubjects(allSubjects);
+  const archived = archivedSubjects(allSubjects);
 
   const inp = { width: '100%', padding: '8px 10px', borderRadius: 8, border: '1px solid var(--border-strong)', background: 'var(--bg-input)', color: 'var(--text-primary)', fontSize: '.83rem', fontFamily: 'var(--font-family)', boxSizing: 'border-box' };
 
@@ -475,12 +484,17 @@ function SubjectModal({ onAdd, onDelete, onEdit, subjects, onClose }) {
               <div key={s.id}>
                 {/* Confirm delete */}
                 {confirmDel === s.id ? (
-                  <div style={{ padding: '10px 12px', borderRadius: 10, background: 'rgba(231,76,60,.1)', border: '1px solid rgba(231,76,60,.3)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                    <span style={{ fontSize: '.78rem', color: '#ff6b6b' }}>{t('app.deleteConfirm', { name: s.name })}</span>
-                    <div style={{ display: 'flex', gap: 6 }}>
-                      <button onClick={() => setConfirmDel(null)} style={{ padding: '4px 10px', borderRadius: 7, border: '1px solid var(--border)', background: 'transparent', color: 'var(--text-secondary)', fontSize: '.72rem', cursor: 'pointer' }}>{t('app.no')}</button>
+                  /* Deleting is for good: archiving is offered first */
+                  <div style={{ padding: '12px', borderRadius: 12, background: 'var(--bg-card)', border: '1px solid var(--border-strong)', borderLeft: `3px solid ${s.color}`, display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    <span style={{ fontSize: '.78rem', lineHeight: 1.5, color: 'var(--text-secondary)' }}>{t('subjectArchive.deleteOffer', { name: s.name })}</span>
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      <button onClick={async () => { await onArchive(s.id, true); setConfirmDel(null); }}
+                        style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '6px 12px', borderRadius: 8, border: 'none', background: 'var(--accent-subtle)', color: 'var(--accent)', fontSize: '.74rem', fontWeight: 800, cursor: 'pointer' }}>
+                        <Archive size={13} strokeWidth={2.3} aria-hidden="true" /> {t('subjectArchive.archiveInstead')}
+                      </button>
                       <button onClick={async () => { await onDelete(s.id); setConfirmDel(null); }}
-                        style={{ padding: '4px 10px', borderRadius: 7, border: 'none', background: 'rgba(231,76,60,.7)', color: '#fff', fontSize: '.72rem', cursor: 'pointer', fontWeight: 700 }}>{t('app.yes')}</button>
+                        style={{ padding: '6px 12px', borderRadius: 8, border: '1px solid color-mix(in srgb, var(--danger) 35%, transparent)', background: 'transparent', color: 'var(--danger)', fontSize: '.74rem', fontWeight: 700, cursor: 'pointer' }}>{t('subjectArchive.deleteAnyway')}</button>
+                      <button onClick={() => setConfirmDel(null)} style={{ marginLeft: 'auto', padding: '6px 10px', borderRadius: 8, border: '1px solid var(--border)', background: 'transparent', color: 'var(--text-secondary)', fontSize: '.74rem', cursor: 'pointer' }}>{t('common.cancel')}</button>
                     </div>
                   </div>
                 ) : editId === s.id ? (
@@ -539,6 +553,44 @@ function SubjectModal({ onAdd, onDelete, onEdit, subjects, onClose }) {
                 )}
               </div>
             ))}
+
+            {/* The archived subjects: restored, or deleted for good */}
+            {archived.length > 0 && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 10 }}>
+                <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '.68rem', fontWeight: 800, letterSpacing: '.06em', textTransform: 'uppercase', color: 'var(--text-muted)' }}>
+                  <Archive size={12} strokeWidth={2.4} aria-hidden="true" /> {t('subjectArchive.section', { count: archived.length })}
+                </span>
+                {archived.map(s => (
+                  <div key={s.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '7px 10px', borderRadius: 10, background: 'var(--bg-card)', borderLeft: `3px solid ${s.color}`, opacity: .9 }}>
+                    <span style={{ flex: 1, minWidth: 0 }}>
+                      <span style={{ display: 'block', fontSize: '.8rem', color: 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.name}</span>
+                      <span style={{ display: 'block', fontSize: '.64rem', color: 'var(--text-muted)' }}>
+                        {t('subjectArchive.archivedOn', { date: formatDate(new Date(s.archivedAt), { day: 'numeric', month: 'short', year: 'numeric' }) })}
+                      </span>
+                    </span>
+                    {confirmDel === s.id ? (
+                      <>
+                        <span style={{ fontSize: '.7rem', color: 'var(--danger)' }}>{t('app.deleteConfirm', { name: s.name })}</span>
+                        <button onClick={() => setConfirmDel(null)} style={{ padding: '4px 10px', borderRadius: 7, border: '1px solid var(--border)', background: 'transparent', color: 'var(--text-secondary)', fontSize: '.72rem', cursor: 'pointer' }}>{t('app.no')}</button>
+                        <button onClick={async () => { await onDelete(s.id); setConfirmDel(null); }}
+                          style={{ padding: '4px 10px', borderRadius: 7, border: 'none', background: 'var(--danger)', color: 'var(--bg-base)', fontSize: '.72rem', cursor: 'pointer', fontWeight: 700 }}>{t('app.yes')}</button>
+                      </>
+                    ) : (
+                      <>
+                        <button onClick={() => onArchive(s.id, false)} title={t('subjectArchive.restoreName', { name: s.name })}
+                          style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '5px 10px', borderRadius: 999, border: '1px solid var(--border-strong)', background: 'transparent', color: 'var(--text-secondary)', fontSize: '.7rem', fontWeight: 700, cursor: 'pointer' }}>
+                          <ArchiveRestore size={12} strokeWidth={2.3} aria-hidden="true" /> {t('subjectArchive.restore')}
+                        </button>
+                        <button onClick={() => setConfirmDel(s.id)} aria-label={t('common.delete')} title={t('common.delete')}
+                          style={{ width: 28, height: 28, padding: 0, borderRadius: 7, border: '1px solid rgba(231,76,60,.2)', background: 'rgba(231,76,60,.08)', color: '#E74C3C', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
+                          <Trash2 size={13} strokeWidth={2.2} aria-hidden="true" />
+                        </button>
+                      </>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
       </motion.div>
@@ -798,7 +850,7 @@ export default function AppPage({ user, prefs, setPrefs, setUserXp, devUnlocked,
       if (!snap.exists()) return;
       const d = snap.data();
       const srData = d.srData || {};
-      const subjects = d.subjects || [];
+      const subjects = activeSubjects(d.subjects); // archived subjects have no review due
       const now = Date.now();
       let count = 0;
       subjects.forEach(s => {
@@ -1035,6 +1087,12 @@ export default function AppPage({ user, prefs, setPrefs, setUserXp, devUnlocked,
     try {
       await updateDoc(doc(db, 'users', user.uid, 'data', 'main'), { subjects: subjects.filter(s => s.id !== id) });
     } catch (e) { reportSaveError(e, 'AppPage — delete subject'); }
+  }
+
+  /** Archives (on) or restores a subject, its sessions ahead with it (lib/subjectArchive). */
+  async function archiveSubject(id, on) {
+    try { await setSubjectArchived(user.uid, id, on); }
+    catch (e) { reportSaveError(e, on ? 'AppPage — archive subject' : 'AppPage — restore subject'); }
   }
 
   async function editSubject(id, changes) {
@@ -1346,7 +1404,7 @@ export default function AppPage({ user, prefs, setPrefs, setUserXp, devUnlocked,
         </DraggableDock>
       )}
 
-      {showAddSubject && <SubjectModal subjects={subjects} onAdd={addSubject} onDelete={deleteSubject} onEdit={editSubject} onClose={() => setShowAddSubject(false)} />}
+      {showAddSubject && <SubjectModal subjects={subjects} onAdd={addSubject} onDelete={deleteSubject} onEdit={editSubject} onArchive={archiveSubject} onClose={() => setShowAddSubject(false)} />}
 
       <AnimatePresence>
         {showDevCode && (

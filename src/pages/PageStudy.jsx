@@ -66,6 +66,7 @@ import { useTimerPip } from '../focus/useTimerPip';
 import { formatClock } from '../lib/duration';
 import { inkOn } from '../lib/contrast';
 import { plannerDateStr } from '../lib/autoPlan';
+import { activeSubjects } from '../lib/subjectArchive';
 
 /** Maps an ambience's `icon` name to its lucide component. */
 const AMBIENCE_ICONS = { VolumeX, CloudRain, Waves, Flame, Trees, Droplets, Moon, Coffee, Brain };
@@ -133,7 +134,7 @@ function suggestSubject({ subjects, blocks, sessions, subjId, resuming, now }) {
     .sort((a, b) => (a.hour || 0) - (b.hour || 0))[0];
   if (planned) return { id: String(planned.subj), plannedAt: planned.hour || 0, plannedNow: hourNow >= (planned.hour || 0) };
   const last = [...sessions].reverse().find(s => exists(s.subjId));
-  return { id: String(last ? last.subjId : subjId) };
+  return { id: String(last ? last.subjId : exists(subjId) ? subjId : subjects[0]?.id ?? subjId) };
 }
 
 /** Days until a subject's exam, when it is within a week (else null). */
@@ -382,7 +383,8 @@ export default function PageStudy({ user, prefs }) {
         setSubjects(d.subjects || []);
         setBlocks(d.blocks || []);
         setSessions(Array.isArray(d.sessions) ? d.sessions : []);
-        if (!subjId && d.subjects?.length) setSubjId(String(d.subjects[0].id));
+        const firstActive = activeSubjects(d.subjects)[0];
+        if (!subjId && firstActive) setSubjId(String(firstActive.id));
       }
       setLoading(false);
     });
@@ -618,6 +620,9 @@ export default function PageStudy({ user, prefs }) {
 
   // ── Derived values ──
   const subj = subjects.find(s => String(s.id) === subjId);
+  // A session starts on an active subject only; an archived one is kept for
+  // its history (lib/subjectArchive).
+  const pickSubjects = activeSubjects(subjects);
   const sessionBlocks = blocks.filter(b => sessionBlockIds.includes(b.id));
   const pct = totalTime > 0 ? timeLeft / totalTime : 1;
   // A Pomodoro break earns nothing: it is rest, not focus.
@@ -626,13 +631,13 @@ export default function PageStudy({ user, prefs }) {
   const ringSize = isNarrow ? 210 : 260;
   // Stopped with subjects to choose from: starting goes through the subject
   // buttons. A Pomodoro break needs no subject, so it keeps the plain button.
-  const pickOnStart = !running && subjects.length > 0 && !(isPomodoro(mode) && pomoPhase === 'break');
+  const pickOnStart = !running && pickSubjects.length > 0 && !(isPomodoro(mode) && pomoPhase === 'break');
   const resuming = timeLeft > 0 && timeLeft < totalTime;
   const suggestion = pickOnStart
-    ? suggestSubject({ subjects, blocks, sessions, subjId, resuming, now: new Date() })
+    ? suggestSubject({ subjects: pickSubjects, blocks, sessions, subjId, resuming, now: new Date() })
     : null;
   // In full screen, Play starts on the suggested subject, like the big start button.
-  const focusSubject = pickOnStart ? subjects.find(s => String(s.id) === suggestion.id) : subj;
+  const focusSubject = pickOnStart ? pickSubjects.find(s => String(s.id) === suggestion.id) : subj;
   const focusToggle = pickOnStart ? () => startOn(suggestion.id) : toggle;
   const toggleLabel = running ? t('study.pause') : timeLeft === totalTime ? t('study.start') : t('study.resume');
 
@@ -792,11 +797,11 @@ export default function PageStudy({ user, prefs }) {
 
           {/* What to do now: pick a subject to start, or pause / resume. */}
           {pickOnStart ? (
-            <SubjectStartPicker subjects={subjects} suggestion={suggestion} resuming={resuming}
+            <SubjectStartPicker subjects={pickSubjects} suggestion={suggestion} resuming={resuming}
               onStart={startOn} onReset={reset} />
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              {!running && subjects.length === 0 && (
+              {!running && pickSubjects.length === 0 && (
                 <p style={{ margin: 0, fontSize: '.78rem', color: 'var(--text-muted)' }}>{t('study.noSubject')}</p>
               )}
               <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>

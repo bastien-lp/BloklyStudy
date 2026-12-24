@@ -26,6 +26,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { GraduationCap, Plus } from 'lucide-react';
 import { useTranslation } from '../i18n';
 import { formatDuration } from '../lib/duration';
+import { isArchived } from '../lib/subjectArchive';
 import { eventsForDay, formatEventTime, DEFAULT_CALENDAR_COLOR } from '../lib/externalCalendars';
 
 /** How many entries a cell shows before the rest becomes "+N". */
@@ -125,11 +126,11 @@ export default function MonthView({ blocks, subjects, monthOff = 0, onAddBlock, 
     return map;
   }, [blocks]);
 
-  // Examens par date
+  // Exams by date (an archived subject's exam is behind the student: no marker)
   const examsByDate = useMemo(() => {
     const map = {};
     subjects.forEach(s => {
-      if (s.date) map[s.date] = [...(map[s.date]||[]), s];
+      if (s.date && !isArchived(s)) map[s.date] = [...(map[s.date]||[]), s];
     });
     return map;
   }, [subjects]);

@@ -45,6 +45,7 @@
 
 import { nextDueMs } from '../data/repetition';
 import { dayKey } from './dayKeys';
+import { activeSubjects } from './subjectArchive';
 
 const WORKER_URL = (import.meta.env.VITE_CALENDAR_WORKER_URL || '').replace(/\/+$/, '');
 const VAPID_PUBLIC_KEY = import.meta.env.VITE_VAPID_PUBLIC_KEY || '';
@@ -255,7 +256,8 @@ export function computeSchedule(main, prefsIn, t, now = new Date(), timer = null
   if (prefs.timer.on && timer?.endAt) push(timerEndItem(main, timer, t));
   if (!prefs.enabled) return items;
 
-  const subjects = Array.isArray(main?.subjects) ? main.subjects : [];
+  // reviews and exam countdowns: an archived subject sends none (lib/subjectArchive)
+  const subjects = activeSubjects(main?.subjects);
   const blocks = Array.isArray(main?.blocks) ? main.blocks : [];
   const srData = main?.srData || {};
   const today = midnight(now);

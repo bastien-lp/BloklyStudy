@@ -29,6 +29,7 @@
 import { isDue } from '../data/repetition';
 import { dayKey, daysBetween } from './dayKeys';
 import { focusForDay } from './focusDay';
+import { activeSubjects } from './subjectArchive';
 
 /** The present of the day: its first value, what each day in a row adds, and for how long. */
 const GIFT_COINS = 30;
@@ -44,6 +45,8 @@ const EXAM_DAYS = 45;
 export const questDayKey = (now = new Date()) => dayKey(new Date(now));
 
 const asArray = v => (Array.isArray(v) ? v : []);
+/** The subjects a quest can be about: an archived one is done with. */
+const liveSubjects = main => activeSubjects(main?.subjects);
 const num = v => (Number.isFinite(Number(v)) ? Number(v) : 0);
 const sum = list => list.reduce((n, v) => n + v, 0);
 const shift = (now, days) => new Date(now.getFullYear(), now.getMonth(), now.getDate() + days);
@@ -79,7 +82,7 @@ const reviewsDone = (main, now) => sum(Object.values(main?.srData || {})
   .map(sr => asArray(sr?.reviews).filter(at => Number.isFinite(at) && dayKey(new Date(at)) === dayKey(now)).length));
 
 /** Chapter reviews still due. */
-const reviewsDue = (main, now) => asArray(main?.subjects).reduce((n, s) => n
+const reviewsDue = (main, now) => liveSubjects(main).reduce((n, s) => n
   + asArray(s?.chapters).filter((_, i) => {
     const sr = main?.srData?.[`${s.id}_${i}`];
     return sr && isDue(sr, now.getTime());
@@ -88,7 +91,7 @@ const reviewsDue = (main, now) => asArray(main?.subjects).reduce((n, s) => n
 /** The subject of the next exam, when it is near. */
 function nextExam(main, now) {
   const today = dayKey(now);
-  return asArray(main?.subjects)
+  return liveSubjects(main)
     .map(s => ({ id: s?.id, name: s?.name, day: typeof s?.date === 'string' ? s.date.slice(0, 10) : '' }))
     .filter(s => s.name && /^\d{4}-\d{2}-\d{2}$/.test(s.day) && s.day >= today && daysBetween(today, s.day) <= EXAM_DAYS)
     .sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0))[0] || null;
@@ -128,7 +131,7 @@ export const QUESTS = [
     about: (m, now) => ({ subject: nextExam(m, now)?.name || '' }),
     measure: (m, now) => minsBySubject(m, now)[nextExam(m, now)?.id] || 0 },
   { id: 'subjects2', kind: 'study', goal: 2, coins: 30, go: 'study',
-    fits: m => asArray(m?.subjects).length >= 2,
+    fits: m => liveSubjects(m).length >= 2,
     measure: (m, now) => Object.values(minsBySubject(m, now)).filter(n => n >= SUBJECT_MINS).length },
 
   // ── Plan and share ──
@@ -136,7 +139,7 @@ export const QUESTS = [
     fits: (m, now) => blocksOf(m, now).length > 0,
     measure: (m, now) => blocksOf(m, now).filter(b => b.status === 'done').length },
   { id: 'plan2', kind: 'plan', goal: 2, coins: 15, go: 'planning', needs: ['planning'],
-    fits: m => asArray(m?.subjects).length > 0, measure: (m, now) => blocksOf(m, shift(now, 1)).length },
+    fits: m => liveSubjects(m).length > 0, measure: (m, now) => blocksOf(m, shift(now, 1)).length },
   { id: 'todo3', kind: 'plan', goal: 3, coins: 20, go: 'todo', needs: ['planning', 'todo'],
     fits: (m, now) => asArray(m?.todos).filter(task => task && !task.done).length + tasksDone(m, now) >= 3, measure: tasksDone },
   { id: 'together25', kind: 'plan', goal: 25, coins: 35, mins: true, go: 'groups', needs: ['groups', 'groupSessions'], account: true,

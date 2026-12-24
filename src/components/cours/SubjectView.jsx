@@ -5,7 +5,11 @@
  * The header names the subject (its colour as the spine), says when the exam
  * is, how far the chapters are and what the subject holds (cards, documents,
  * reviews due); "Edit" opens the subject dialog (name, colour, exam date,
- * chapters).
+ * chapters). "Archive" puts a finished subject away (lib/subjectArchive),
+ * after a short confirmation that says what leaves and what stays; an
+ * archived subject says so in a banner, with "Restore". Its tools work as
+ * usual. The arrows, the pills and the swipe go round the subjects in the
+ * same state as this one: the active ones, or the archived ones.
  *
  * Below, the chapters stand on a shelf (cours/ChapterShelf); one opens as a
  * notebook (cours/ChapterBook) holding everything about it. There are no
@@ -39,6 +43,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import {
   ArrowLeft, CalendarDays, ChevronLeft, ChevronRight, FolderOpen, Layers, ListChecks, Repeat, Pencil, SearchX,
+  Archive, ArchiveRestore,
 } from 'lucide-react';
 import { useTranslation } from '../../i18n';
 import { useDocs } from '../../hooks/useDocs';
@@ -52,6 +57,8 @@ import { pendingReviews } from '../../lib/reviewDays';
 import { daysToDate } from '../../lib/workStats';
 import { localDayStart } from '../../lib/dayKeys';
 import { chapterStatuses, cardsBySubject, examUrgency } from '../../lib/coursFigures';
+import { activeSubjects, archivedSubjects, blocksAhead, isArchived, setSubjectArchived } from '../../lib/subjectArchive';
+import { reportSaveError } from '../../lib/notify';
 import { Button, EmptyState } from '../ui';
 import styles from './SubjectView.module.css';
 
@@ -87,6 +94,9 @@ export default function SubjectView({
   const reduce = useReducedMotion();
   const [now] = useState(() => Date.now());
   const [bookOpen, setBookOpen] = useState(false);
+  // Archiving: the confirmation is open, a write is on its way.
+  const [archiveAsk, setArchiveAsk] = useState(false);
+  const [archiveBusy, setArchiveBusy] = useState(false);
   const activePillRef = useRef(null);
   // The glide: { dir, targetId } while the track moves to a neighbouring shelf;
   // a pill far away first places its shelf beside this one ({ id, dir }).
@@ -180,9 +190,13 @@ export default function SubjectView({
     if (from != null) setBookRequest(r => ({ index: from, seq: (r?.seq || 0) + 1 }));
   }
 
-  const subjects = main?.subjects || [];
+  // Every subject (lookups, documents); the ring the shelf goes round holds
+  // the subjects in the same state as this one, active or archived.
+  const allSubjects = main?.subjects || [];
+  const subjectById = id => allSubjects.find(s => String(s.id) === String(id)) || null;
+  const shown = subjectById(subjectId);
+  const subjects = isArchived(shown) ? archivedSubjects(allSubjects) : activeSubjects(allSubjects);
   const currentIdx = subjects.findIndex(s => String(s.id) === String(subjectId));
-  const subjectById = id => subjects.find(s => String(s.id) === String(id)) || null;
   // While gliding, the header and the pills already show where the track goes.
   const current = currentIdx >= 0 ? subjects[currentIdx] : null;
   const subject = (glide && subjectById(glide.targetId)) || current;
@@ -370,6 +384,18 @@ export default function SubjectView({
   const countdown = days == null || days < 0 ? null
     : days === 0 ? t('exams.countdownToday') : t('exams.countdown', { count: days });
   const pseudo = main?.profile?.pseudo || user?.displayName || user?.email?.split('@')[0] || '';
+  const archived = isArchived(subject);
+  const sessionsAhead = archiveAsk ? blocksAhead(main?.blocks, subject.id).length : 0;
+
+  /** Archives this subject (on) or restores it; the page stays on it either way. */
+  async function setArchived(on) {
+    setArchiveBusy(true);
+    try {
+      await setSubjectArchived(user.uid, subject.id, on);
+      setArchiveAsk(false);
+    } catch (e) { reportSaveError(e, on ? 'Cours — archive subject' : 'Cours — restore subject'); }
+    setArchiveBusy(false);
+  }
 
   const chapterName = i => subject.chapters?.[i]?.name || t('syntheses.chapterFull', { count: i + 1 });
   const toolMeta = tool && TOOLS[tool.id];
@@ -412,10 +438,43 @@ export default function SubjectView({
             </p>
           )}
         </div>
-        {onManageSubjects && (
-          <Button size="sm" icon={Pencil} onClick={onManageSubjects}>{t('cours.editSubject')}</Button>
-        )}
+        <div className={styles.headActions}>
+          {onManageSubjects && !archived && (
+            <Button size="sm" icon={Pencil} onClick={onManageSubjects}>{t('cours.editSubject')}</Button>
+          )}
+          {!archived && (
+            <Button size="sm" variant="ghost" icon={Archive} onClick={() => setArchiveAsk(v => !v)} aria-expanded={archiveAsk}>
+              {t('subjectArchive.archive')}
+            </Button>
+          )}
+        </div>
       </header>
+
+      {/* Archive: what leaves, what stays, then the choice */}
+      {archiveAsk && !archived && (
+        <motion.div className={styles.archiveAsk} role="group" aria-labelledby="subject-archive-title"
+          initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }}>
+          <Archive size={18} strokeWidth={2.3} aria-hidden="true" className={styles.archiveIcon} />
+          <div className={styles.archiveBody}>
+            <strong id="subject-archive-title">{t('subjectArchive.confirmTitle', { name: subject.name })}</strong>
+            <p>{t('subjectArchive.confirmText')}</p>
+            {sessionsAhead > 0 && <p>{t('subjectArchive.confirmSessions', { count: sessionsAhead })}</p>}
+            <div className={styles.archiveButtons}>
+              <Button size="sm" variant="ghost" onClick={() => setArchiveAsk(false)} disabled={archiveBusy}>{t('common.cancel')}</Button>
+              <Button size="sm" icon={Archive} onClick={() => setArchived(true)} disabled={archiveBusy}>{t('subjectArchive.archive')}</Button>
+            </div>
+          </div>
+        </motion.div>
+      )}
+
+      {/* An archived subject says so, and can come back */}
+      {archived && (
+        <div className={styles.archivedBanner} role="status">
+          <Archive size={16} strokeWidth={2.3} aria-hidden="true" />
+          <span>{t('subjectArchive.banner', { date: formatDate(new Date(subject.archivedAt), { day: 'numeric', month: 'long', year: 'numeric' }) })}</span>
+          <Button size="sm" icon={ArchiveRestore} onClick={() => setArchived(false)} disabled={archiveBusy}>{t('subjectArchive.restore')}</Button>
+        </div>
+      )}
 
       {tool ? (
         <section className={styles.tool} aria-labelledby="subject-tool-title">
@@ -433,7 +492,7 @@ export default function SubjectView({
           </div>
           <Suspense fallback={<p className={styles.loading}>{t('common.loading')}</p>}>
             {tool.id === 'docs' && (
-              <DocLibrary user={user} subjects={subjects} pseudo={pseudo} profile={main?.profile || null} lib={lib}
+              <DocLibrary user={user} subjects={allSubjects} pseudo={pseudo} profile={main?.profile || null} lib={lib}
                 focus={docFocus} onFocusChange={setDocFocus} scopeSubjectId={subject.id} />
             )}
             {(tool.id === 'flashcards' || tool.id === 'mcq') && (

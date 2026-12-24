@@ -8,6 +8,7 @@ import BadgeIcon from './BadgeIcon';
 import { doc, getDoc, deleteDoc, onSnapshot } from '../firebase/firestore';
 import { db } from '../firebase/config';
 import { reportRequestError, sendFriendRequest } from '../lib/friends';
+import { activeSubjects } from '../lib/subjectArchive';
 import { badgeById, knownBadges } from '../data/badges';
 import { useTranslation } from '../i18n';
 import { reportSaveError } from '../lib/notify';
@@ -315,15 +316,16 @@ export default function UserProfileModal({ targetUid, targetPseudo, user, online
               })()}
 
               {/* Matières */}
-              {data?.subjects?.length > 0 && (
+              {/* the active subjects only (lib/subjectArchive) */}
+              {activeSubjects(data?.subjects).length > 0 && (
                 <div>
                   <div style={{ fontSize:'.7rem',fontWeight:700,color:'var(--text-muted)',
                     marginBottom:8,textTransform:'uppercase',letterSpacing:'.06em',
                     display:'flex',alignItems:'center',gap:6 }}>
-                    <Library size={13} strokeWidth={2.4} aria-hidden="true" /> {t('userCard.subjects', { count: data.subjects.length })}
+                    <Library size={13} strokeWidth={2.4} aria-hidden="true" /> {t('userCard.subjects', { count: activeSubjects(data.subjects).length })}
                   </div>
                   <div style={{ display:'flex',gap:6,flexWrap:'wrap',alignItems:'center' }}>
-                    {data.subjects.map((s,i)=>(
+                    {activeSubjects(data.subjects).map((s,i)=>(
                       <span key={i} style={{ display:'inline-flex',alignItems:'center',gap:5,
                         padding:'5px 12px',borderRadius:10,fontSize:'.72rem',
                         fontWeight:600,background:`${s.color}14`,color:s.color,

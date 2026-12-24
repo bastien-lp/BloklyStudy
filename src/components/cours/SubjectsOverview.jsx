@@ -3,8 +3,8 @@
  * what is due today.
  * --------------------------------------------------------------------------
  * Reads `subjects`, `srData` and `flashcards` from `users/{uid}/data/main`
- * (handed down by PageCours, which holds the one subscription); writes
- * nothing.
+ * (handed down by PageCours, which holds the one subscription); writes only
+ * when a subject is restored from the archives.
  *
  *   - "To review today": the chapters whose spaced review is due (lib/
  *     reviewDays, the same reading as the planner's markers) and, for the
@@ -18,6 +18,11 @@
  *     subject (lib/unfiled) — documents, and notebooks for the accounts that
  *     have them — with how many of each; it opens onOpenAll('unfiled').
  *   - "Add a subject" opens the subject dialog (onManageSubjects).
+ *   - "Archives": the subjects put away once done (lib/subjectArchive),
+ *     folded under the grid; one opens like any subject, "Restore" brings it
+ *     back (with its sessions ahead). The grid, the reviews due and their
+ *     counts read the active subjects only; "Sans matière" reads them all, so
+ *     what is filed under an archived subject is never taken for unfiled.
  *   - Two quiet links open what spans every subject: all the spaced reviews
  *     (the former Rév. J page) and all the documents, unfiled ones included.
  *
@@ -30,6 +35,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { motion } from 'motion/react';
 import {
   Plus, Repeat, ListChecks, Layers, ArrowRight, FolderOpen, GraduationCap, NotebookPen, CalendarDays, Inbox,
+  Archive, ChevronDown, ArchiveRestore,
 } from 'lucide-react';
 import { useTranslation } from '../../i18n';
 import { pendingReviews } from '../../lib/reviewDays';
@@ -40,6 +46,8 @@ import { duePages } from '../../lib/notebookReview';
 import { chapterStatuses, cardsBySubject, examUrgency } from '../../lib/coursFigures';
 import { unfiledDocs, unfiledNotebooks } from '../../lib/unfiled';
 import { useDocs } from '../../hooks/useDocs';
+import { activeSubjects, archivedSubjects, setSubjectArchived } from '../../lib/subjectArchive';
+import { reportSaveError } from '../../lib/notify';
 import { Button, EmptyState } from '../ui';
 import styles from './SubjectsOverview.module.css';
 
@@ -137,6 +145,65 @@ function UnfiledCard({ counts, onOpen, index }) {
   );
 }
 
+/**
+ * The archived subjects, folded under the grid: a quiet heading that opens a
+ * list of closed covers (the subject's colour as the spine, when it was put
+ * away, its chapters done). A row opens the subject; "Restore" brings it back.
+ */
+function ArchivesSection({ user, subjects, onOpenSubject }) {
+  const { t, formatDate } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(null);
+  if (subjects.length === 0) return null;
+
+  async function restore(id) {
+    setBusy(id);
+    try { await setSubjectArchived(user.uid, id, false); }
+    catch (e) { reportSaveError(e, 'Cours — restore subject'); }
+    setBusy(null);
+  }
+
+  return (
+    <section className={styles.archives} aria-labelledby="cours-archives-title">
+      <button type="button" className={styles.archivesHead} onClick={() => setOpen(v => !v)}
+        aria-expanded={open} aria-controls="cours-archives-list">
+        <Archive size={16} strokeWidth={2.3} aria-hidden="true" />
+        <span id="cours-archives-title">{t('subjectArchive.title')}</span>
+        <span className={styles.archivesCount}>{subjects.length}</span>
+        <ChevronDown size={16} strokeWidth={2.4} aria-hidden="true" className={styles.archivesChevron} data-open={open ? '' : undefined} />
+      </button>
+      {open && (
+        <>
+          <p className={styles.archivesHint}>{t('subjectArchive.hint')}</p>
+          <ul id="cours-archives-list" className={styles.archiveList}>
+            {subjects.map(s => {
+              const statuses = chapterStatuses(s);
+              const done = statuses.filter(x => x === 'done').length;
+              return (
+                <li key={s.id} className={styles.archiveItem} style={{ '--c': s.color || 'var(--text-muted)' }}>
+                  <button type="button" className={styles.archiveOpen} onClick={() => onOpenSubject(s.id)}
+                    aria-label={t('subjectArchive.openName', { name: s.name })}>
+                    <span className={styles.archiveName}>{s.name}</span>
+                    <span className={styles.archiveMeta}>
+                      {t('subjectArchive.archivedOn', { date: formatDate(new Date(s.archivedAt), { day: 'numeric', month: 'short', year: 'numeric' }) })}
+                      {statuses.length > 0 && <> · {t('cours.chaptersDone', { done, count: statuses.length })}</>}
+                    </span>
+                  </button>
+                  <button type="button" className={styles.restore} onClick={() => restore(s.id)} disabled={busy === s.id}
+                    aria-label={t('subjectArchive.restoreName', { name: s.name })} title={t('subjectArchive.restoreName', { name: s.name })}>
+                    <ArchiveRestore size={14} strokeWidth={2.3} aria-hidden="true" />
+                    <span>{t('subjectArchive.restore')}</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
+    </section>
+  );
+}
+
 export default function SubjectsOverview({
   user, subjects, srData, flashcards, can, onOpenSubject, onOpenAll, onManageSubjects, onNavigate,
 }) {
@@ -168,9 +235,12 @@ export default function SubjectsOverview({
   };
   const openUnfiled = () => onOpenAll('unfiled');
 
+  // Archived subjects leave the grid and the reviews; "Sans matière" above reads them all.
+  const active = useMemo(() => activeSubjects(subjects), [subjects]);
+  const archived = useMemo(() => archivedSubjects(subjects), [subjects]);
   const dueItems = useMemo(() => (can.reviews
-    ? pendingReviews(subjects, srData, i => t('repetition.chapterFull', { count: i + 1 }), now).items.filter(i => i.due)
-    : []), [can.reviews, subjects, srData, t, now]);
+    ? pendingReviews(active, srData, i => t('repetition.chapterFull', { count: i + 1 }), now).items.filter(i => i.due)
+    : []), [can.reviews, active, srData, t, now]);
   const dueBySubject = useMemo(() => {
     const out = {};
     for (const item of dueItems) out[item.s.id] = (out[item.s.id] || 0) + 1;
@@ -184,14 +254,15 @@ export default function SubjectsOverview({
     onNavigate('notebooks');
   }
 
-  if (subjects.length === 0) {
-    // No subject yet; what was filed under deleted ones stays reachable.
+  if (active.length === 0) {
+    // No subject in use; what was filed under deleted ones, and the archives, stay reachable.
     const anyUnfiled = Object.values(unfiledCounts).some(n => n > 0);
     return (
       <div className={styles.root}>
         <EmptyState icon={GraduationCap} title={t('cours.emptyTitle')} description={t('cours.emptyText')}
           action={<Button icon={Plus} onClick={onManageSubjects}>{t('cours.addSubject')}</Button>} />
         {anyUnfiled && <ul className={styles.grid}><UnfiledCard counts={unfiledCounts} index={0} onOpen={openUnfiled} /></ul>}
+        <ArchivesSection user={user} subjects={archived} onOpenSubject={onOpenSubject} />
       </div>
     );
   }
@@ -239,12 +310,12 @@ export default function SubjectsOverview({
       <section aria-labelledby="cours-subjects-title">
         <h2 id="cours-subjects-title" className={styles.lead}>{t('cours.subjectsLead')}</h2>
         <ul className={styles.grid}>
-          {subjects.map((s, i) => (
+          {active.map((s, i) => (
             <SubjectCard key={s.id} subject={s} index={i}
               cards={cards[String(s.id)] || 0} due={dueBySubject[s.id] || 0} days={daysToDate(s.date, now)}
               onOpen={() => onOpenSubject(s.id)} />
           ))}
-          {showUnfiled && <UnfiledCard counts={unfiledCounts} index={subjects.length} onOpen={openUnfiled} />}
+          {showUnfiled && <UnfiledCard counts={unfiledCounts} index={active.length} onOpen={openUnfiled} />}
           <li className={styles.cardItem}>
             <button type="button" className={styles.addCard} onClick={onManageSubjects}>
               <span className={styles.addIcon}><Plus size={20} strokeWidth={2.4} aria-hidden="true" /></span>
@@ -253,6 +324,8 @@ export default function SubjectsOverview({
           </li>
         </ul>
       </section>
+
+      <ArchivesSection user={user} subjects={archived} onOpenSubject={onOpenSubject} />
 
       {(can.reviews || can.docs) && (
         <nav className={styles.tools} aria-label={t('cours.toolsLabel')}>

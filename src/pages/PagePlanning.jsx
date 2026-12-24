@@ -15,7 +15,8 @@
  *
  * Toolbar: two rows with one job each — where you are (arrows, period title,
  * Today, Week/Month) then what you can do (import a calendar, auto plan,
- * undo/redo, and a "more" menu for templates, time range and print). The same
+ * print, undo/redo, and a "more" menu for templates and time range). Printing
+ * renders the week sheet on demand, outside the app (printWeekSheet). The same
  * arrows drive the week and the month view. While the user has no calendar, a
  * dismissible invitation to import one sits above the grid (dismissal is kept
  * in localStorage under PROMO_KEY, device-local, never in Firestore).
@@ -45,6 +46,8 @@
  */
 
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import { flushSync } from 'react-dom';
+import { createRoot } from 'react-dom/client';
 import { motion, AnimatePresence } from 'motion/react';
 import { doc, onSnapshot, updateDoc, getDoc, setDoc } from '../firebase/firestore';
 import { db } from '../firebase/config';
@@ -64,6 +67,7 @@ import { formatDuration } from '../lib/duration';
 import { inkOn } from '../lib/contrast';
 import { shortDayName, fullDayName } from '../lib/dayNames';
 import { pendingAutoBlocks } from '../lib/autoPlan';
+import { activeSubjects } from '../lib/subjectArchive';
 import { weekDateStrings } from '../lib/weeklyRecap';
 import AutoPlanModal from '../components/AutoPlanModal';
 import ReviewDayMarker from '../components/ReviewDayMarker';
@@ -145,6 +149,124 @@ function fmtH(h, lang) {
   const mm = String(Math.round((h % 1) * 60)).padStart(2, '0');
   if (lang === 'fr') return mm === '00' ? `${hh}h` : `${hh}h${mm}`;
   return `${hh}:${mm}`;
+}
+
+/**
+ * The printed week: a landscape time grid, hours down the left, days across
+ * the top, the blocks in their slots with the subjects' colours. Rendered
+ * only when printing (printWeekSheet), never with the page.
+ * Props: { title, days: [{ name, date }], blocks (the week's), subjects (all,
+ *   for names and colours), startH, totalH, lang }
+ */
+function PrintSheet({ title, days, blocks, subjects, startH, totalH, lang }) {
+  // Height per hour (mm) chosen so the whole window roughly fills a
+  // landscape page, whatever the user's start/end hour window.
+  const printHourMm = Math.max(6, Math.min(24, 176 / Math.max(1, totalH)));
+  const bodyH = `${totalH * printHourMm}mm`;
+  const dayCol = dayIdx => blocks.filter(b => b.day === dayIdx).sort((a, b) => a.hour - b.hour);
+  return (
+    <div className="blokly-planning-print">
+      <div style={{ fontSize: 13, fontWeight: 700, color: '#000', marginBottom: '2mm' }}>{title}</div>
+      <div style={{ display: 'grid', gridTemplateColumns: '11mm repeat(7, 1fr)', width: '100%', border: '1px solid #999' }}>
+        {/* Header row: corner + 7 day headers */}
+        <div style={{ borderRight: '1px solid #999', borderBottom: '1px solid #999', height: '9mm' }} />
+        {days.map((d, i) => (
+          <div key={'h' + i} style={{ borderRight: i < 6 ? '1px solid #999' : 'none', borderBottom: '1px solid #999',
+            height: '9mm', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
+            background: '#eee', color: '#000', printColorAdjust: 'exact', WebkitPrintColorAdjust: 'exact' }}>
+            <span style={{ fontSize: '9pt', fontWeight: 700 }}>{d.name}</span>
+            <span style={{ fontSize: '7pt', color: '#555' }}>{d.date}</span>
+          </div>
+        ))}
+
+        {/* Hour column */}
+        <div style={{ position: 'relative', height: bodyH, borderRight: '1px solid #999' }}>
+          {Array.from({ length: totalH }, (_, i) => (
+            <div key={i} style={{ position: 'absolute', top: `${i * printHourMm}mm`, right: '1mm', fontSize: '7pt', color: '#444', lineHeight: 1 }}>
+              {startH + i}h
+            </div>
+          ))}
+        </div>
+
+        {/* 7 day columns with hour ruling + blocks */}
+        {days.map((_, dayIdx) => (
+          <div key={'d' + dayIdx} style={{ position: 'relative', height: bodyH, borderRight: dayIdx < 6 ? '1px solid #ccc' : 'none' }}>
+            {/* Hour lines (solid) + half-hours (dotted) */}
+            {Array.from({ length: totalH }, (_, i) => (
+              <div key={i}>
+                <div style={{ position: 'absolute', top: `${i * printHourMm}mm`, left: 0, right: 0, borderTop: '1px solid #ccc' }} />
+                <div style={{ position: 'absolute', top: `${(i + 0.5) * printHourMm}mm`, left: 0, right: 0, borderTop: '1px dotted #e5e5e5' }} />
+              </div>
+            ))}
+            {/* Blocks */}
+            {dayCol(dayIdx).map(b => {
+              const subj = subjects.find(s => s.id === b.subj);
+              const name = b.type === 'custom' ? (b.label || '—') : (subj?.name || '?');
+              const col = b.type === 'custom' ? (b.color || '#9B59B6') : (subj?.color || '#4A90D9');
+              const h = b.dur * printHourMm;
+              return (
+                <div key={b.id} style={{ position: 'absolute', top: `${(b.hour - startH) * printHourMm}mm`, height: `${Math.max(h, 4)}mm`,
+                  left: '0.5mm', right: '0.5mm', overflow: 'hidden', borderRadius: '2px', padding: '0.5mm 1mm',
+                  background: b.status === 'done' ? '#f3f3f3' : printTint(col), borderLeft: `3px solid ${col}`,
+                  printColorAdjust: 'exact', WebkitPrintColorAdjust: 'exact' }}>
+                  <div style={{ fontSize: '7.5pt', fontWeight: 700, color: '#000', lineHeight: 1.1,
+                    textDecoration: b.status === 'done' ? 'line-through' : 'none' }}>{name}{b.status === 'done' ? ' ✓' : ''}</div>
+                  {h > 8 && <div style={{ fontSize: '6.5pt', color: '#555' }}>{fmtH(b.hour, lang)}–{fmtH(b.hour + b.dur, lang)}</div>}
+                </div>
+              );
+            })}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** Id of the node that holds the sheet while it prints. */
+const PRINT_HOST_ID = 'blokly-print-host';
+
+/**
+ * Prints the week sheet. The sheet is rendered once, into a node added to
+ * <body> outside the app, with its own print rules: the app (#root, open
+ * dialogs) is display:none on paper, so the browser lays out one page instead
+ * of the whole app. That was the slow part, along with blank pages from
+ * visibility:hidden. The node does not depend on the page that asked for it:
+ * changing tab while the print dialog is open (asynchronous on iPad and
+ * Safari) still prints the planning. The node goes on `afterprint`, or at the
+ * next print if a browser never sends that event.
+ */
+function printWeekSheet(sheetProps) {
+  document.getElementById(PRINT_HOST_ID)?.dispatchEvent(new Event('blokly-print-done'));
+
+  const host = document.createElement('div');
+  host.id = PRINT_HOST_ID;
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  flushSync(() => root.render(
+    <>
+      <style>{`
+        @media screen { #${PRINT_HOST_ID} { display: none; } }
+        @media print {
+          @page { size: landscape; margin: 8mm; }
+          body > :not(#${PRINT_HOST_ID}) { display: none !important; }
+          #${PRINT_HOST_ID} { display: block; background: #fff; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+        }
+      `}</style>
+      <PrintSheet {...sheetProps} />
+    </>,
+  ));
+
+  let done = false;
+  const cleanup = () => {
+    if (done) return;
+    done = true;
+    window.removeEventListener('afterprint', cleanup);
+    host.remove(); // at once: a new sheet may be about to print
+    setTimeout(() => root.unmount(), 0); // outside the event that ended the print
+  };
+  window.addEventListener('afterprint', cleanup);
+  host.addEventListener('blokly-print-done', cleanup);
+  window.print();
 }
 
 /**
@@ -838,7 +960,10 @@ function MoreMenu({ items }) {
 export default function PagePlanning({ user, onNavigate, onManageSubjects }) {
   const { t, lang, formatDate } = useTranslation();
   const { daysShort, daysFull } = useDayNames();
+  // Every subject (a block finds its name and colour here, archived or not);
+  // what is planned from reads the active ones only (lib/subjectArchive).
   const [subjects, setSubjects] = useState([]);
+  const planSubjects = useMemo(() => activeSubjects(subjects), [subjects]);
   const [blocks, setBlocks]     = useState([]);
   const [srData, setSrData]     = useState({}); // spaced reviews, read for the day markers only
   const [revCounts, setRevCounts] = useState({}); // revision counters and pass targets, read by the automatic plan
@@ -903,8 +1028,8 @@ export default function PagePlanning({ user, onNavigate, onManageSubjects }) {
   // clock is read once per open of the page: a marker is a day-level hint.
   const [openedAt] = useState(() => Date.now());
   const reviewDays = useMemo(() => reviewsByDay(
-    pendingReviews(subjects, srData, i => t('repetition.chapterFull', { count: i + 1 }), openedAt).items, openedAt,
-  ), [subjects, srData, t, openedAt]);
+    pendingReviews(planSubjects, srData, i => t('repetition.chapterFull', { count: i + 1 }), openedAt).items, openedAt,
+  ), [planSubjects, srData, t, openedAt]);
   const openReviews = onNavigate ? () => onNavigate('repetition') : null;
   const reviewMarker = (date, compact = false) => (
     <ReviewDayMarker items={reviewDays.get(dayKey(date))} date={date} onReview={openReviews} compact={compact} />
@@ -1155,7 +1280,17 @@ export default function PagePlanning({ user, onNavigate, onManageSubjects }) {
     document.addEventListener('mouseup', onUp);
   }
 
-  function printPlanning() { window.print(); }
+  /** Prints the week shown (or, from the month view, the current week offset). */
+  function printPlanning() {
+    printWeekSheet({
+      title: `Blokly Study — ${t('app.tabPlanning')} · ${fmtRange(weekStart)} – ${fmtRange(weekEnd)}`,
+      days: daysFull.map((name, i) => {
+        const date = new Date(weekStart); date.setDate(weekStart.getDate() + i);
+        return { name, date: fmtRange(date) };
+      }),
+      blocks: currentWeekBlocks, subjects, startH, totalH: TOTAL_H, lang,
+    });
+  }
 
   if (loading) return (
     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '60vh' }}>
@@ -1185,7 +1320,6 @@ export default function PagePlanning({ user, onNavigate, onManageSubjects }) {
   const moreItems = [
     { Icon: ClipboardList, label: t('planning.templatesTitle'), onSelect: () => setShowTemplates(true) },
     { Icon: Clock, label: t('planning.settingsTitle'), onSelect: () => setShowSettings(s => !s), active: showSettings },
-    { Icon: Printer, label: t('planning.printTitle'), onSelect: printPlanning },
   ];
 
   // The week's day headers grow when one of them carries a review chip.
@@ -1194,8 +1328,8 @@ export default function PagePlanning({ user, onNavigate, onManageSubjects }) {
   ).some(Boolean);
   const headH = weekHasReviews ? HEAD_H_REVIEWS : HEAD_H;
 
-  const datedExams = subjects.filter(s => s.date);
-  const undatedExams = subjects.filter(s => !s.date);
+  const datedExams = planSubjects.filter(s => s.date);
+  const undatedExams = planSubjects.filter(s => !s.date);
 
   return (
     <div data-todo-anchor="" style={{ position: 'relative', display: 'flex', flexDirection: 'column', gap: 12, fontFamily: 'var(--font-family)', color: 'var(--text-primary)' }}>
@@ -1279,6 +1413,12 @@ export default function PagePlanning({ user, onNavigate, onManageSubjects }) {
                 {!isMobile && t('autoPlan.button')}
               </Button>
             )}
+            {/* Printing sits in plain sight (it was hidden in the More menu) */}
+            <Button icon={Printer} onClick={printPlanning}
+              title={t('planning.printHint', { range: `${fmtRange(weekStart)} – ${fmtRange(weekEnd)}` })}
+              aria-label={isMobile ? t('planning.printButton') : undefined} style={isMobile ? ICON_BTN : TEXT_BTN}>
+              {!isMobile && t('planning.printButton')}
+            </Button>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             <Button icon={Undo2} onClick={undo} disabled={!history.canUndo} style={ICON_BTN}
@@ -1382,7 +1522,7 @@ export default function PagePlanning({ user, onNavigate, onManageSubjects }) {
                   room, and a block is still added with the button under the
                   day (its dialog picks the subject, or a custom block). */}
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', paddingBottom: 2, justifyContent: portrait ? 'flex-end' : 'flex-start' }}>
-                {!portrait && subjects.map(s => (
+                {!portrait && planSubjects.map(s => (
                   <button key={s.id}
                     onClick={() => addBlock({ type: 'rev', subj: s.id, dur: 1, task: '', notes: '', status: 'todo', day: mobileDay, hour: 9, chapters: [] })}
                     style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '6px 12px',
@@ -1488,7 +1628,7 @@ export default function PagePlanning({ user, onNavigate, onManageSubjects }) {
             }}>
               {!sidebarInline && <div style={{ width: '100%', fontSize: '.65rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '.06em', marginBottom: 2 }}>{t('planning.dragDown')}</div>}
               {sidebarInline && <div style={{ fontSize: '.62rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '.06em', marginBottom: 4 }}>{t('planning.subjects')}</div>}
-              {subjects.map(s => (
+              {planSubjects.map(s => (
                 <div key={s.id}
                   onPointerDown={e => startDrag(e, { type: 'pre', id: s.id }, { label: s.name, color: s.color })}
                   style={{ display: 'flex', alignItems: 'center', gap: 7,
@@ -1544,7 +1684,7 @@ export default function PagePlanning({ user, onNavigate, onManageSubjects }) {
                 {daysShort.map((d, i) => {
                   const date = new Date(weekStart); date.setDate(weekStart.getDate() + i);
                   const isToday = date.toDateString() === todayStr;
-                  const examSubj = subjects.find(s => {
+                  const examSubj = planSubjects.find(s => {
                     if (!s.date) return false;
                     const sd = new Date(s.date); sd.setHours(0, 0, 0, 0);
                     return sd.toDateString() === date.toDateString();
@@ -1626,7 +1766,7 @@ export default function PagePlanning({ user, onNavigate, onManageSubjects }) {
                 {daysShort.map((_, dayIdx) => {
                   const date = new Date(weekStart); date.setDate(weekStart.getDate() + dayIdx);
                   const isToday = date.toDateString() === todayStr;
-                  const examSubj = subjects.find(s => {
+                  const examSubj = planSubjects.find(s => {
                     if (!s.date) return false;
                     const sd = new Date(s.date); sd.setHours(0, 0, 0, 0);
                     return sd.toDateString() === date.toDateString();
@@ -1727,7 +1867,7 @@ export default function PagePlanning({ user, onNavigate, onManageSubjects }) {
       )}
 
       {/* ── Exam timeline, under the planning ── */}
-      {examsOpen && subjects.length > 0 && (
+      {examsOpen && planSubjects.length > 0 && (
         <section data-tour="tour-planning-exams" aria-labelledby="planning-exams-title"
           style={{ marginTop: 28, display: 'flex', flexDirection: 'column', gap: 16,
             padding: 'clamp(14px, 2.5vw, 24px)', borderRadius: 20, background: 'var(--bg-card)' }}>
@@ -1746,16 +1886,18 @@ export default function PagePlanning({ user, onNavigate, onManageSubjects }) {
 
       {/* Modals */}
       <AnimatePresence>
-        {addModal && subjects.length > 0 && (
+        {addModal && planSubjects.length > 0 && (
           <BlockModal mode="add"
             block={{ day: addModal.day, hour: addModal.hour, type: addModal.isCustom ? 'custom' : 'rev',
-              subj: subjects[0]?.id, dur: 2, task: '', notes: '', status: 'todo', chapters: [] }}
-            weekStart={weekStart} subjects={subjects}
+              subj: planSubjects[0]?.id, dur: 2, task: '', notes: '', status: 'todo', chapters: [] }}
+            weekStart={weekStart} subjects={planSubjects}
             onSave={addBlock} onClose={() => setAddModal(null)} />
         )}
         {editBlock && (
           <BlockModal mode="edit" block={editBlock}
-            weekStart={weekStart} subjects={subjects}
+            // a past block of an archived subject keeps its own subject in the list
+            weekStart={weekStart} subjects={planSubjects.some(s => s.id === editBlock.subj) ? planSubjects
+              : [...planSubjects, ...subjects.filter(s => s.id === editBlock.subj)]}
             onSave={updateBlock} onClose={() => setEditBlock(null)} />
         )}
         {showTemplates && (
@@ -1764,7 +1906,7 @@ export default function PagePlanning({ user, onNavigate, onManageSubjects }) {
             onApply={applyTemplate} onClose={() => setShowTemplates(false)} />
         )}
         {showAutoPlan && (
-          <AutoPlanModal subjects={subjects} blocks={blocks} events={visibleExternalEvents}
+          <AutoPlanModal subjects={planSubjects} blocks={blocks} events={visibleExternalEvents}
             calendars={calendars} revCounts={revCounts} visibleHours={{ from: startH, to: endH }}
             onApply={applyAutoPlan} onRemove={removeAutoPlan} onClose={() => setShowAutoPlan(false)} />
         )}
@@ -1793,88 +1935,8 @@ export default function PagePlanning({ user, onNavigate, onManageSubjects }) {
         </div>
       )}
 
-      {/* Print-only view — full-page weekly time grid (hidden on screen).
-          Hours down the left, days across the top, hour/half-hour ruling kept,
-          blocks positioned in their slots with the user's subject colours. */}
-      {(() => {
-        // Height per hour (mm) chosen so the whole window roughly fills a
-        // landscape page, whatever the user's start/end hour window.
-        const printHourMm = Math.max(6, Math.min(24, 176 / Math.max(1, TOTAL_H)));
-        const bodyH = `${TOTAL_H * printHourMm}mm`;
-        const dayCol = (dayIdx) => currentWeekBlocks.filter(b => b.day === dayIdx).sort((a, b) => a.hour - b.hour);
-        return (
-          <div className="blokly-planning-print">
-            <div style={{ fontSize: 13, fontWeight: 700, color: '#000', marginBottom: '2mm' }}>
-              Blokly Study — {t('app.tabPlanning')} · {fmtRange(weekStart)} – {fmtRange(weekEnd)}
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: '11mm repeat(7, 1fr)', width: '100%', border: '1px solid #999' }}>
-              {/* Header row: corner + 7 day headers */}
-              <div style={{ borderRight: '1px solid #999', borderBottom: '1px solid #999', height: '9mm' }} />
-              {daysFull.map((d, i) => {
-                const date = new Date(weekStart); date.setDate(weekStart.getDate() + i);
-                return (
-                  <div key={'h' + i} style={{ borderRight: i < 6 ? '1px solid #999' : 'none', borderBottom: '1px solid #999',
-                    height: '9mm', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
-                    background: '#eee', color: '#000', printColorAdjust: 'exact', WebkitPrintColorAdjust: 'exact' }}>
-                    <span style={{ fontSize: '9pt', fontWeight: 700 }}>{d}</span>
-                    <span style={{ fontSize: '7pt', color: '#555' }}>{fmtRange(date)}</span>
-                  </div>
-                );
-              })}
-
-              {/* Hour column */}
-              <div style={{ position: 'relative', height: bodyH, borderRight: '1px solid #999' }}>
-                {Array.from({ length: TOTAL_H }, (_, i) => (
-                  <div key={i} style={{ position: 'absolute', top: `${i * printHourMm}mm`, right: '1mm', fontSize: '7pt', color: '#444', lineHeight: 1 }}>
-                    {startH + i}h
-                  </div>
-                ))}
-              </div>
-
-              {/* 7 day columns with hour ruling + blocks */}
-              {daysFull.map((_, dayIdx) => (
-                <div key={'d' + dayIdx} style={{ position: 'relative', height: bodyH, borderRight: dayIdx < 6 ? '1px solid #ccc' : 'none' }}>
-                  {/* Hour lines (solid) + half-hours (dashed) */}
-                  {Array.from({ length: TOTAL_H }, (_, i) => (
-                    <div key={i}>
-                      <div style={{ position: 'absolute', top: `${i * printHourMm}mm`, left: 0, right: 0, borderTop: '1px solid #ccc' }} />
-                      <div style={{ position: 'absolute', top: `${(i + 0.5) * printHourMm}mm`, left: 0, right: 0, borderTop: '1px dotted #e5e5e5' }} />
-                    </div>
-                  ))}
-                  {/* Blocks */}
-                  {dayCol(dayIdx).map(b => {
-                    const subj = subjects.find(s => s.id === b.subj);
-                    const name = b.type === 'custom' ? (b.label || '—') : (subj?.name || '?');
-                    const col = b.type === 'custom' ? (b.color || '#9B59B6') : (subj?.color || '#4A90D9');
-                    const h = b.dur * printHourMm;
-                    return (
-                      <div key={b.id} style={{ position: 'absolute', top: `${(b.hour - startH) * printHourMm}mm`, height: `${Math.max(h, 4)}mm`,
-                        left: '0.5mm', right: '0.5mm', overflow: 'hidden', borderRadius: '2px', padding: '0.5mm 1mm',
-                        background: b.status === 'done' ? '#f3f3f3' : printTint(col), borderLeft: `3px solid ${col}`,
-                        printColorAdjust: 'exact', WebkitPrintColorAdjust: 'exact' }}>
-                        <div style={{ fontSize: '7.5pt', fontWeight: 700, color: '#000', lineHeight: 1.1,
-                          textDecoration: b.status === 'done' ? 'line-through' : 'none' }}>{name}{b.status === 'done' ? ' ✓' : ''}</div>
-                        {h > 8 && <div style={{ fontSize: '6.5pt', color: '#555' }}>{fmtH(b.hour, lang)}–{fmtH(b.hour + b.dur, lang)}</div>}
-                      </div>
-                    );
-                  })}
-                </div>
-              ))}
-            </div>
-          </div>
-        );
-      })()}
-
-      {/* Print + hover CSS */}
+      {/* Hover CSS (the print rules travel with the sheet, printWeekSheet) */}
       <style>{`
-        .blokly-planning-print { display: none; }
-        @media print {
-          @page { size: landscape; margin: 8mm; }
-          body * { visibility: hidden; }
-          .blokly-planning-print, .blokly-planning-print * { visibility: visible; }
-          .blokly-planning-print { display: block !important; position: absolute; left: 0; top: 0; width: 100%; background: #fff;
-            -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-        }
         div[style*="add-btn-hover"]:hover { opacity:1 !important; }
         .plan-menu-item { background: transparent; transition: background .15s; }
         .plan-menu-item:hover, .plan-menu-item:focus-visible { background: var(--bg-card-hover); outline: none; }

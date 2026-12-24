@@ -57,6 +57,7 @@ import { listNotebooks } from '../lib/notebookStore';
 import { duePages } from '../lib/notebookReview';
 import { reportSaveError } from '../lib/notify';
 import { RHYTHMS, nearestRhythm, rhythmKey, newReviewEntry } from '../lib/srRhythm';
+import { activeSubjects } from '../lib/subjectArchive';
 import { PAGE_MAX_W } from '../components/ui/scale';
 import styles from './PageRepetition.module.css';
 
@@ -505,8 +506,10 @@ export default function PageRepetition({ user, onNavigate, subjectId = null }) {
 
   // The chapters in their cycle (lib/reviewDays, the reading the planner's day
   // markers use too). Entries whose subject or chapter was deleted are skipped.
-  // One subject, or all of them (saving always writes the whole srData).
-  const shown = scoped ? subjects.filter(s => String(s.id) === String(subjectId)) : subjects;
+  // One subject (archived or not, opened from its page), or all the active
+  // ones: an archived subject has no review due (saving always writes the
+  // whole srData).
+  const shown = scoped ? subjects.filter(s => String(s.id) === String(subjectId)) : activeSubjects(subjects);
   const { items } = pendingReviews(shown, srData, i => t('repetition.chapterFull', { count: i + 1 }), now);
   const bySubject = list => [...list].sort((a, b) => a.s.name.localeCompare(b.s.name) || a.dueMs - b.dueMs);
   const order = list => (sortBy === 'subject' ? bySubject(list) : list);

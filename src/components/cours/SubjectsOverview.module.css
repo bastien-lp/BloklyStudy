@@ -266,6 +266,104 @@
 .tool small { font-size: .7rem; color: var(--text-muted); }
 .toolGo { color: var(--text-muted); flex-shrink: 0; }
 
+/* Archives: closed covers, quieter than the grid, folded until asked for */
+.archives { display: flex; flex-direction: column; gap: 10px; }
+.archivesHead {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px 8px 12px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--bg-card-hover);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: .82rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition: background .15s, color .15s;
+}
+.archivesHead:hover { color: var(--text-primary); }
+.archivesHead:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.archivesCount {
+  min-width: 20px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--bg-modal);
+  color: var(--text-secondary);
+  font-size: .7rem;
+  text-align: center;
+}
+.archivesChevron { transition: transform .2s ease; }
+.archivesChevron[data-open] { transform: rotate(180deg); }
+.archivesHint { margin: 0; font-size: .74rem; line-height: 1.5; color: var(--text-muted); max-width: 62ch; }
+.archiveList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 10px;
+}
+.archiveItem {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px 8px 8px 20px;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--bg-modal) 60%, transparent);
+  overflow: hidden;
+}
+/* the spine, faded like a cover left on the shelf */
+.archiveItem::before {
+  content: '';
+  position: absolute;
+  left: 0; top: 0; bottom: 0;
+  width: 7px;
+  background: var(--c);
+  opacity: .55;
+}
+.archiveOpen {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 2px;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.archiveOpen:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 8px; }
+.archiveName { font-size: .86rem; font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.archiveOpen:hover .archiveName { text-decoration: underline; text-decoration-color: var(--c); text-underline-offset: 3px; }
+.archiveMeta { font-size: .7rem; line-height: 1.4; color: var(--text-muted); }
+.restore {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 11px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: .72rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: color .15s, border-color .15s;
+}
+.restore:hover { color: var(--accent); border-color: var(--accent); }
+.restore:disabled { opacity: .5; cursor: default; }
+.restore:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
 @media (max-width: 599px) {
   .grid { grid-template-columns: 1fr; gap: 12px; }
   .card { padding: 15px 15px 14px 24px; gap: 11px; }

@@ -59,6 +59,7 @@ import {
 import { EmptyState } from './ui';
 import { isDocsAvailable } from '../lib/docs';
 import { useFeature } from '../lib/appConfig';
+import { activeSubjects } from '../lib/subjectArchive';
 import styles from './ChapterProgress.module.css';
 
 const hasFiles = e => [...(e.dataTransfer?.types || [])].includes('Files');
@@ -281,10 +282,11 @@ export default function ChapterProgress({ user, subjectId = null, onChapterFiles
 
   if (loading) return <p className={styles.loading}>{t('common.loading')}</p>;
 
-  // One subject, or all of them. Figures and cards use this list; saving
-  // (handleUpdate) keeps working on the whole array.
+  // One subject, or all the active ones (an archived subject shows on its own
+  // page only). Figures and cards use this list; saving (handleUpdate) keeps
+  // working on the whole array.
   const scoped = subjectId != null;
-  const list = scoped ? subjects.filter(s => String(s.id) === String(subjectId)) : subjects;
+  const list = scoped ? subjects.filter(s => String(s.id) === String(subjectId)) : activeSubjects(subjects);
 
   // Overall figures; legacy subjects count from chaps / chapsDone.
   const totalChaps = list.reduce((a, s) => a + (s.chapters?.length || s.chaps || 0), 0);
