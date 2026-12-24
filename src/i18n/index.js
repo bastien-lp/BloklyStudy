@@ -2701,6 +2701,8 @@ const fr = {
     google: 'Continuer avec Google',
   },
   app: {
+    donateShort: "Don",
+    donate: "Soutenir Blokly sur Ko-fi (nouvel onglet)",
     tabStudy: "Études",
     navLabel: "Navigation principale",
     tabCours: "Cours",
@@ -7922,6 +7924,8 @@ const en = {
     google: 'Continue with Google',
   },
   app: {
+    donateShort: "Donate",
+    donate: "Support Blokly on Ko-fi (new tab)",
     tabStudy: "Study",
     navLabel: "Main navigation",
     tabCours: "Courses",
@@ -12347,6 +12351,8 @@ const es = {
     google: 'Continuar con Google',
   },
   app: {
+    donateShort: "Donar",
+    donate: "Apoyar Blokly en Ko-fi (nueva pestaña)",
     tabStudy: "Estudio",
     navLabel: "Navegación principal",
     tabCours: "Cursos",
@@ -16722,6 +16728,8 @@ const de = {
     google: 'Mit Google fortfahren',
   },
   app: {
+    donateShort: "Spenden",
+    donate: "Blokly auf Ko-fi unterstützen (neuer Tab)",
     tabStudy: "Lernen",
     navLabel: "Hauptnavigation",
     tabCours: "Kurse",

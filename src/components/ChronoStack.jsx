@@ -8,6 +8,8 @@
  *
  * Both pills live here rather than in AppPage so that ticking once a second
  * re-renders this small component only, not the whole authenticated shell.
+ * The wrapper carries `data-chrono-stack` so the top bar can make room on
+ * phones while a timer shows (AppPage hides its donate pill then).
  */
 
 import { useEffect, useState } from 'react';
@@ -110,7 +112,7 @@ export function ChronoStack({ user, activeTab, subjects = [], onOpenStudy, onOpe
   const compact = showSolo && showGroup;
 
   return (
-    <div style={{
+    <div data-chrono-stack="" style={{
       display: 'flex',
       flexDirection: compact ? 'column' : 'row',
       alignItems: compact ? 'stretch' : 'center',

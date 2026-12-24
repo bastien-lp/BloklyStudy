@@ -61,7 +61,7 @@ import { TutoModal } from '../components/TutoModal';
 import AccountActions from '../components/AccountActions';
 import {
   CalendarDays, GraduationCap, Users,
-  Zap, Play, Home, Gift,
+  Zap, Play, Home, Gift, Coffee,
   LibraryBig, Wrench, NotebookPen, ChevronRight, Settings, Pencil, Trash2,
 } from 'lucide-react';
 import { useTranslation } from '../i18n';
@@ -232,6 +232,9 @@ function askedTab() {
 function tabFromUrl() {
   return openableTab(askedTab());
 }
+
+// Donations go to the project's Ko-fi page, the same link as the About and landing pages.
+const DONATE_URL = 'https://ko-fi.com/bloklystudy';
 
 const COLORS = ['#E74C3C', '#E67E22', '#F1C40F', '#27AE60', '#4A90D9', '#9B59B6', '#1ABC9C', '#E91E63', '#FF5722', '#607D8B'];
 
@@ -1156,6 +1159,19 @@ export default function AppPage({ user, prefs, setPrefs, setUserXp, devUnlocked,
             </motion.button>
           )}
 
+          {/* Donate: a quiet pill beside the invite, opening the Ko-fi page in a new tab.
+              On phones it gives way when the bar is full: below 390 px, or while a timer
+              pill shows (About keeps the link). */}
+          <motion.a className="topbar-donate" href={DONATE_URL} target="_blank" rel="noopener noreferrer"
+            whileHover={{ scale: 1.04 }} whileTap={{ scale: .95 }}
+            aria-label={t('app.donate')} title={t('app.donate')}
+            style={{ display: 'flex', alignItems: 'center', gap: 4, padding: '4px 9px', borderRadius: 20,
+              background: 'var(--bg-card)', boxShadow: 'inset 0 0 0 1px var(--border)', color: 'var(--text-secondary)',
+              fontSize: '.65rem', fontWeight: 800, fontFamily: 'inherit', textDecoration: 'none', flexShrink: 0 }}>
+            <Coffee size={13} strokeWidth={2.3} />
+            <span className="hide-mobile">{t('app.donateShort')}</span>
+          </motion.a>
+
           {/* XP progress pill */}
           <div style={{ display: 'flex', alignItems: 'center', gap: 5, padding: '4px 8px', borderRadius: 20,
             background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
@@ -1413,6 +1429,10 @@ export default function AppPage({ user, prefs, setPrefs, setUserXp, devUnlocked,
         /* Mobile optimizations */
         @media (max-width: 480px) {
           .hide-mobile { display: none !important; }
+          [data-chrono-stack] ~ .topbar-donate { display: none !important; }
+        }
+        @media (max-width: 389px) {
+          .topbar-donate { display: none !important; }
         }
       `}</style>
     </div>
