@@ -722,6 +722,29 @@ Outdoors: at most `GARDEN_MAX_ITEMS` (80) objects. The per-kind limits of
 the garden objects were dropped when they moved to the shop (2026-12-11):
 each extra copy costs 25 % more, like furniture.
 
+### 6.4 Resale: "Panda buys back" (`src/lib/resale.js`, 2026-12-24)
+
+The shop's "Sell" mode (`components/shop/ResaleCounter.jsx`) buys back
+stored copies. No new field: a sale moves only `coins` and the copies
+(`purchasedCounts.<id>`, or `house.garden.stock.<id>` for shed kinds), in
+one Firestore transaction.
+
+- Price: 50 % of the catalogue's base price, rounded down; 75 % for the
+  day's wish. Never the price that grows with copies, and always strictly
+  below the lowest possible buy price (`dynamicPrice(item, 0)`; the shop has
+  no promotions).
+- Today's wish: one aisle a day, picked from the date in Europe/Brussels
+  (no server, no read), the same for everyone, never the same two days in a
+  row, only among aisles that hold sellable items.
+- Only owned copies that are not placed. Not sellable: the animals
+  (`pet`), anything priced 0 or flagged `resale: false`, retired furniture
+  (already refunded), the auto-harvest service.
+- Undo for 6 s (`UNDO_MS`): gives the copy back and takes back exactly the
+  coins received; refused if they were spent; closed by any other purchase
+  or sale.
+- Resale coins give no XP and count nowhere else: nothing reads the coin
+  balance for XP, quests, rankings or badges.
+
 ---
 
 ## 7. Extension points (not built)

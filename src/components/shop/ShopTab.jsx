@@ -33,17 +33,23 @@
  *     colour, buy (the copy goes to the student's stash of items; a garden
  *     object or tree to the garden's shed: aisle 'garden');
  *   - once the storefront has scrolled out of sight, a round button above
- *     the app's dock goes back to the top.
+ *     the app's dock goes back to the top;
+ *   - two signs on the counter switch between buying and selling: in the
+ *     sell mode ("Panda rachète", ResaleCounter, lib/resale) the keeper says
+ *     which aisle she wants today, and everything under the storefront is
+ *     the student's own things, for sale. After a sale, a bar above the dock
+ *     offers to undo it for a few seconds (in either mode).
  *
- * Data stays in the page: `onBuy` (PageReserve) writes the account; this
- * component holds only view state (filters, sheet, keeper line).
+ * Data stays in the page: `onBuy` and `resale.onSell` (PageReserve) write
+ * the account; this component holds only view state (mode, filters, sheet,
+ * keeper line).
  */
 
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion, useReducedMotion } from 'motion/react';
 import {
   Search, X, ArrowUpDown, Sparkles, Wallet, Home, Check,
-  Store, PackageOpen, RotateCcw, SlidersHorizontal, PawPrint, ArrowUp, Gift,
+  Store, PackageOpen, RotateCcw, SlidersHorizontal, PawPrint, ArrowUp, Gift, HandCoins, ShoppingBag,
 } from 'lucide-react';
 import { HARVESTER_ATLAS, PET_ATLASES } from '../../lib/house/pets';
 import PetSprite from '../home/PetSprite';
@@ -55,8 +61,11 @@ import {
 } from '../../lib/houseCatalog';
 import { placedCounts, ownedCopies } from '../../lib/house/houseModel';
 import { useSeason } from '../../lib/useSeason';
+import { resaleStock, UNDO_MS } from '../../lib/resale';
+import { useResaleWish } from '../../lib/useResaleWish';
 import { CoinIcon } from '../GardenScene';
 import { Button, EmptyState } from '../ui';
+import ResaleCounter from './ResaleCounter';
 import SeasonShelf from './SeasonShelf';
 import ShelfItem from './ShelfItem';
 import ShopItemSheet from './ShopItemSheet';
@@ -89,9 +98,15 @@ function scrollParent(el) {
  *   the auto-harvest, sold at the top of the shop
  * @param {{amount: number, busy: boolean, onClaim: () => Promise<boolean>}} [props.gift]
  *   the developer's gift, while it waits to be claimed (null once claimed)
+ * @param {{onSell: (item: object, el: Element) => Promise<{outcome: string, price?: number, wished?: boolean}>,
+ *   sale: {key: number, itemId: string, price: number}|null, onUndo: () => Promise<string>}} [props.resale]
+ *   "Panda rachète": sells one copy, the last sale while it can be undone, and its undo
  */
-export default function ShopTab({ coins = 0, purchasedCounts = {}, house, onBuy, harvester = null, gift = null }) {
-  const { t, lang } = useTranslation();
+export default function ShopTab({ coins = 0, purchasedCounts = {}, house, onBuy, harvester = null, gift = null, resale = null }) {
+  const { t, lang, formatNumber } = useTranslation();
+  const [mode, setMode] = useState('buy');        // buy | sell
+  const [busyId, setBusyId] = useState(null);     // the item whose sale is on its way
+  const wish = useResaleWish();
   const [query, setQuery] = useState('');
   const [aisle, setAisle] = useState('all');
   const [onlyNew, setOnlyNew] = useState(false);
@@ -145,6 +160,9 @@ export default function ShopTab({ coins = 0, purchasedCounts = {}, house, onBuy,
 
   // Copies placed per item, every room together.
   const placedById = useMemo(() => placedCounts(house), [house]);
+  // What Panda could buy back (lib/resale), and whether an animal lives at home.
+  const stock = useMemo(() => resaleStock(house, purchasedCounts), [house, purchasedCounts]);
+  const petsOwned = PETS.some(item => (purchasedCounts[item.id] || 0) > 0);
 
   // copies owned: a garden object counts its shed and the garden (ownedCopies)
   const ownedOf = id => ownedCopies(house, purchasedCounts, id);
@@ -175,6 +193,31 @@ export default function ShopTab({ coins = 0, purchasedCounts = {}, house, onBuy,
       : t('garden.shopSayDone');
     setPendingPop({ id: item.id, line });
     return true;
+  }
+
+  /** Switches between buying and selling; the keeper's last line goes with the old mode. */
+  function switchMode(next) {
+    if (next === mode) return;
+    setMode(next);
+    setKeeperLine(null);
+  }
+
+  /** Sells one copy through the page; the keeper says how it went. */
+  async function handleSell(item, el) {
+    if (busyId || !resale) return;
+    setBusyId(item.id);
+    const { outcome, price, wished } = await resale.onSell(item, el);
+    setBusyId(null);
+    if (outcome === 'busy') return;
+    if (outcome === 'sold') say(t(wished ? 'resale.sayWished' : 'resale.saySold', { count: price }));
+    else say(t({ placed: 'resale.sayPlaced', none: 'resale.sayNone', unsellable: 'resale.sayUnsellable' }[outcome] || 'resale.sayFailed'));
+  }
+
+  async function handleUndo() {
+    if (!resale) return;
+    const outcome = await resale.onUndo();
+    if (outcome === 'gone') return;
+    say(t({ undone: 'resale.sayUndone', spent: 'resale.saySpent' }[outcome] || 'resale.sayFailed'));
   }
 
   function closeSheet() {
@@ -238,7 +281,11 @@ export default function ShopTab({ coins = 0, purchasedCounts = {}, house, onBuy,
   const idleLine = matches.length === 0 ? t('shop.sayEmpty')
     : season ? t(`shopSeason.${season}Say`)
     : hasNew ? t('shop.welcomeNew') : t('shop.welcome');
-  const line = keeperLine || idleLine;
+  const sellLine = stock.length === 0 ? t('resale.sayEmpty')
+    : stock.every(entry => entry.sellable === 0) ? t('resale.sayAllPlaced')
+    : t(`resale.wish.${wish}`);
+  const line = keeperLine || (mode === 'sell' ? sellLine : idleLine);
+  const soldItem = resale?.sale ? SHOP_CATALOG.find(i => i.id === resale.sale.itemId) : null;
 
   /** The room the sheet previews: one of the filtered kind, else of the item's kinds, else the first room. */
   function firstRoomFor(item) {
@@ -282,8 +329,23 @@ export default function ShopTab({ coins = 0, purchasedCounts = {}, house, onBuy,
                 <span>{line}</span>
               </motion.p>
             </AnimatePresence>
+            {resale && (
+              <div className="bshop-modes" role="group" aria-label={t('resale.modeLabel')}>
+                <button type="button" className="bshop-mode" aria-pressed={mode === 'buy'} onClick={() => switchMode('buy')}>
+                  <ShoppingBag size={15} strokeWidth={2.3} aria-hidden="true" />{t('resale.modeBuy')}
+                </button>
+                <button type="button" className="bshop-mode" aria-pressed={mode === 'sell'} onClick={() => switchMode('sell')}>
+                  <HandCoins size={15} strokeWidth={2.3} aria-hidden="true" />{t('resale.modeSell')}
+                </button>
+              </div>
+            )}
           </div>
         </div>
+
+        {mode === 'sell' ? (
+          <ResaleCounter stock={stock} wish={wish} petsOwned={petsOwned} busyId={busyId}
+            onSell={handleSell} onPlaced={() => say(t('resale.sayPlaced'))} onShop={() => switchMode('buy')} />
+        ) : (<>
 
         {onNow && (
           <SeasonShelf season={onNow.season} left={onNow.left}
@@ -421,8 +483,10 @@ export default function ShopTab({ coins = 0, purchasedCounts = {}, house, onBuy,
           </div>
         )}
 
+        </>)}
+
         <AnimatePresence>
-          {openItem && (
+          {openItem && mode === 'buy' && (
             <ShopItemSheet key={openItem.group || openItem.id} item={openItem} coins={coins}
               owned={ownedOf(openItem.id)} placed={placedById[openItem.id] || 0}
               house={house} previewRoom={firstRoomFor(openItem)}
@@ -433,13 +497,36 @@ export default function ShopTab({ coins = 0, purchasedCounts = {}, house, onBuy,
         </AnimatePresence>
 
         <AnimatePresence>
-          {farDown && !openItem && (
+          {farDown && !openItem && !soldItem && (
             <motion.button key="top" type="button" className="bshop-top" onClick={backToTop}
               aria-label={t('shop.backToTop')} title={t('shop.backToTop')}
               initial={{ opacity: 0, scale: .8 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: .8 }}
               transition={{ duration: .16 }}>
               <ArrowUp size={20} strokeWidth={2.4} aria-hidden="true" />
             </motion.button>
+          )}
+        </AnimatePresence>
+
+        {/* The last sale, while it can be taken back */}
+        <AnimatePresence>
+          {soldItem && (
+            <motion.div key={resale.sale.key} className="bshop-undo" role="status"
+              initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 12 }}
+              transition={{ duration: .18 }} style={{ '--undo-ms': `${UNDO_MS}ms` }}>
+              <img className="bshop-undo-img" src={soldItem.image} alt="" aria-hidden="true" />
+              <span className="bshop-undo-text">
+                <span className="bshop-undo-name">{t('resale.sold', { name: t(`shopItems.${soldItem.id}`) })}</span>
+                <span className="bshop-undo-coins">
+                  <span aria-hidden="true">+{formatNumber(resale.sale.price)}</span>
+                  <CoinIcon size={13} />
+                  <span className="bshop-sr">{t('shop.coins', { count: resale.sale.price })}</span>
+                </span>
+              </span>
+              <button type="button" className="bshop-undo-btn" onClick={handleUndo}>
+                <RotateCcw size={15} strokeWidth={2.4} aria-hidden="true" />{t('resale.undo')}
+              </button>
+              <span className="bshop-undo-time" aria-hidden="true" />
+            </motion.div>
           )}
         </AnimatePresence>
       </div>

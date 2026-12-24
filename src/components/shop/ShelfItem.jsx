@@ -9,16 +9,7 @@ import { Check, Package, Sparkles, TrendingUp } from 'lucide-react';
 import { useTranslation } from '../../i18n';
 import { isNewItem } from '../../lib/houseCatalog';
 import { CoinIcon } from '../GardenScene';
-
-/**
- * How tall an item stands on its shelf (share of the shelf's height), from its
- * real height: a mug half the shelf, a fridge almost all of it (log scale, so
- * a small thing is still seen).
- */
-const standHeight = item => {
-  const t = Math.log((item.h || 80) / 10) / Math.log(20);
-  return .5 + .42 * Math.min(1, Math.max(0, t));
-};
+import { standHeight } from './aisles';
 
 /**
  * One item standing on its shelf, with its price tag. The whole spot is the

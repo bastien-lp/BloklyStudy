@@ -50,6 +50,14 @@
  * The shop sells the garden's objects and trees too: a copy bought goes to
  * the garden's shed (`house.garden.stock`, as before), every other item to
  * `purchasedCounts`. The auto-harvest is sold at the top of the shop.
+ *
+ * "Panda rachète" (lib/resale): the shop also buys back a copy that is not
+ * placed. One transaction lowers the copies and pays the coins, judged on the
+ * document as it stands on the server, so a double click or a second device
+ * can never sell a copy twice nor make a count negative. For UNDO_MS the
+ * sale can be taken back (`sale`, this visit only): the copy returns and
+ * exactly the coins paid leave, unless they were spent. Any other purchase or
+ * sale closes that chance. No new field: only `coins` and the copies move.
  */
 
 import { useState, useEffect, useRef } from 'react';
@@ -85,6 +93,7 @@ import { useAppConfig } from '../lib/appConfig';
 import { isEnabled } from '../lib/features';
 import { PAGE_MAX_W } from '../components/ui/scale';
 import { syncMyBamboo, useMyBamboo } from '../lib/bamboo';
+import { planSale, planUndo, resalePrice, wishAisle, UNDO_MS } from '../lib/resale';
 // the scene's chrome and this page's header share one stylesheet
 import '../components/home/home.css';
 
@@ -96,6 +105,16 @@ function topFraction(state) {
 
 /** How long a harvest may wait for the scene before it is let go (the tab was left, say). */
 const HARVEST_MAX_MS = 15000;
+
+/** A second tap on "sell" this soon after the first is a double click, not a second sale. */
+const SALE_GAP_MS = 700;
+
+/** The reserve as it stands once a sale or its undo is written (see lib/resale planSale). */
+function withResale(r, itemId, plan) {
+  if (!plan.shed) return { ...r, coins: plan.coins, purchasedCounts: { ...r.purchasedCounts, [itemId]: plan.copies } };
+  const garden = { ...r.house.garden, stock: { ...r.house.garden.stock, [itemId]: plan.copies } };
+  return { ...r, coins: plan.coins, house: { ...r.house, garden } };
+}
 
 /** The refund of retired furniture this document still has to receive, or null (see the header). */
 function pendingRefund(d) {
@@ -159,6 +178,15 @@ export default function PageReserve({ user, prefs, onNavigate }) {
   const [welcomeShut, setWelcomeShut] = useState(false);
   // The developer's gift: being claimed, or claimed during this visit.
   const [gift, setGift] = useState('idle');   // idle | busy | taken
+  // The last sale to Panda, while it can be taken back: { key, itemId, price, shed }.
+  const [sale, setSale] = useState(null);
+  const saleBusy = useRef(false);
+  const lastSaleAt = useRef(-Infinity);
+  useEffect(() => {
+    if (!sale) return undefined;
+    const timer = setTimeout(() => setSale(s => (s?.key === sale.key ? null : s)), UNDO_MS);
+    return () => clearTimeout(timer);
+  }, [sale]);
   // The red panda's harvest being played: { id, fx, coins, view, struck }.
   const [harvest, setHarvest] = useState(null);
   const harvestRef = useRef(null);
@@ -344,6 +372,7 @@ export default function PageReserve({ user, prefs, onNavigate }) {
     const price = rules.harvesterPrice;
     if (hasHarvester(reserve.purchasedCounts)) return 'bought';
     if ((reserve.coins || 0) < price) return 'poor';
+    setSale(null);
     const newCoins = reserve.coins - price;
     const newCounts = { ...reserve.purchasedCounts, [HARVESTER_ID]: 1 };
 
@@ -459,7 +488,7 @@ export default function PageReserve({ user, prefs, onNavigate }) {
     const coins = reserve.coins || 0;
     if (!next || price > coins) return false;
     const patch = { house: writeHouse(next) };
-    if (price > 0) patch.coins = coins - price;
+    if (price > 0) { patch.coins = coins - price; setSale(null); }
     setReserve(r => ({ ...r, ...patch }));
     setDoc(reserveRef(), patch, { merge: true }).catch(e => reportSaveError(e));
     return true;
@@ -477,6 +506,7 @@ export default function PageReserve({ user, prefs, onNavigate }) {
     const owned = ownedCopies(reserve.house, reserve.purchasedCounts, item.id);
     const price = dynamicPrice(item, owned);
     if ((reserve.coins || 0) < price) return 'poor';
+    setSale(null);
     // a garden object or tree: one more copy in the shed
     if (item.outdoor) return saveHouse(addToShed(reserve.house, item.id), price) ? 'bought' : 'poor';
     const newCoins = reserve.coins - price;
@@ -485,6 +515,76 @@ export default function PageReserve({ user, prefs, onNavigate }) {
     setDoc(reserveRef(), { coins: newCoins, purchasedCounts: newCounts }, { merge: true })
       .catch(e => reportSaveError(e));
     return 'bought';
+  }
+
+  /* ── Panda rachète ────────────────────────────────────────────────────── */
+
+  /**
+   * Sells one copy of `item` to Panda (see the header). `from`: the element
+   * the coins fly from. Resolves to { outcome, price, wished }: outcome is
+   * 'sold', 'placed' (every copy is placed), 'none' (no copy left),
+   * 'unsellable', 'busy' (a sale is already on its way) or 'failed'.
+   */
+  async function sell(item, from) {
+    const now = performance.now();
+    if (saleBusy.current || now - lastSaleAt.current < SALE_GAP_MS) return { outcome: 'busy' };
+    saleBusy.current = true;
+    lastSaleAt.current = now;
+    setSale(null);
+    const wished = item.cat === wishAisle();
+    const price = resalePrice(item, wished);
+    const start = from?.getBoundingClientRect();
+    try {
+      const plan = await runTransaction(db, async tx => {
+        const snap = await tx.get(reserveRef());
+        const next = planSale(snap.exists() ? snap.data() : {}, item, price);
+        if (!next.error) tx.update(reserveRef(), next.patch);
+        return next;
+      });
+      if (plan.error) return { outcome: plan.error, price, wished };
+      setReserve(r => withResale(r, item.id, plan));
+      setSale({ key: Date.now(), itemId: item.id, price, shed: plan.shed });
+      const to = coinRef.current?.getBoundingClientRect();
+      if (price > 0 && !reduced && start && to) {
+        setPendingCoins(p => p + price);
+        setFlight({
+          id: Date.now(), amount: price,
+          from: { x: start.left + start.width / 2, y: start.top + start.height / 2 },
+          to: { x: to.left + 16, y: to.top + to.height / 2 },
+        });
+      }
+      return { outcome: 'sold', price, wished };
+    } catch (e) {
+      reportSaveError(e);
+      return { outcome: 'failed', price, wished };
+    } finally {
+      saleBusy.current = false;
+    }
+  }
+
+  /** Takes the last sale back. Resolves to 'undone', 'spent', 'gone' or 'failed'. */
+  async function undoSale() {
+    const last = sale;
+    if (!last || saleBusy.current) return 'gone';
+    saleBusy.current = true;
+    setSale(null);
+    try {
+      const plan = await runTransaction(db, async tx => {
+        const snap = await tx.get(reserveRef());
+        const next = planUndo(snap.exists() ? snap.data() : {}, last);
+        if (!next.error) tx.update(reserveRef(), next.patch);
+        return next;
+      });
+      if (plan.error) return plan.error;
+      setPendingCoins(0);
+      setReserve(r => withResale(r, last.itemId, plan));
+      return 'undone';
+    } catch (e) {
+      reportSaveError(e);
+      return 'failed';
+    } finally {
+      saleBusy.current = false;
+    }
   }
 
   if (loading) return (
@@ -585,6 +685,7 @@ export default function PageReserve({ user, prefs, onNavigate }) {
             <motion.div key="shop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
               <ShopTab coins={reserve.coins || 0} purchasedCounts={reserve.purchasedCounts}
                 house={reserve.house} onBuy={buy}
+                resale={{ onSell: sell, sale, onUndo: undoSale }}
                 harvester={{ owned: hasHarvester(reserve.purchasedCounts), price: rules.harvesterPrice,
                   minutes: rules.minutesPerBamboo, onBuy: buyHarvester }}
                 gift={giftOpen ? { amount: RELAUNCH_GIFT, busy: gift === 'busy', onClaim: claimGift } : null} />

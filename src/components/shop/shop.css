@@ -1389,3 +1389,236 @@
 @media (max-width: 520px) {
   .bshop-gift-art { width: 46px; height: 46px; }
 }
+
+/* ── Panda rachète: the sell mode (ResaleCounter) ───────────────────────────
+ * The same shop: two signs on the counter switch modes, then the student's
+ * own things stand on the same wooden bookcases. Today's wish gets its own
+ * bookcase, lit by the lantern's warm light and signed in leaf green; what is
+ * all placed in the house stands dimmed on the last one. */
+
+/* Buy / sell: two small wooden signs hung over the counter. */
+.bshop-modes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.bshop-mode {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 13px;
+  border: none;
+  border-radius: 8px;
+  background: linear-gradient(180deg, #A97C52, #7E5A39);
+  color: var(--bshop-paper);
+  font: inherit;
+  font-size: .76rem;
+  font-weight: 800;
+  letter-spacing: .05em;
+  text-transform: uppercase;
+  cursor: pointer;
+  box-shadow:
+    inset 0 -2px 0 rgba(0, 0, 0, .2),
+    inset 0 1px 0 rgba(255, 255, 255, .18),
+    0 4px 8px -4px rgba(40, 25, 10, .6);
+  transition: transform .15s ease, background .15s;
+}
+
+/* The mode in use: the sign turned to its paper side. */
+.bshop-mode[aria-pressed='true'] {
+  background: var(--bshop-paper);
+  color: var(--bshop-ink);
+  box-shadow:
+    inset 0 0 0 2px var(--bshop-wood),
+    0 4px 8px -4px rgba(40, 25, 10, .6);
+}
+
+.bshop-mode:active { transform: translateY(1px); }
+
+.bshop-mode:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (pointer: coarse) {
+  .bshop-mode { min-height: 44px; }
+}
+
+/* Phones: a little tighter, so longer words (German) keep both signs on one row. */
+@media (max-width: 420px) {
+  .bshop-mode { gap: 5px; padding: 0 10px; letter-spacing: .03em; }
+}
+
+.bshop-resale {
+  display: flex;
+  flex-direction: column;
+  gap: 26px;
+}
+
+.bshop-resale-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0 4px;
+}
+
+.bshop-resale-head .bshop-service-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--bshop-amber-ink);
+}
+
+/* The share Panda pays, on the aisle's sign. */
+.bshop-sign-share {
+  margin-left: 2px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--bshop-paper);
+  color: var(--bshop-ink);
+  font-size: .66rem;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+
+/* Today's wish: the lantern's light on the case, a leaf-green sign. */
+.bshop-case.is-wish {
+  background:
+    radial-gradient(70% 90% at 50% 0%, rgba(255, 196, 104, .30), transparent 75%),
+    color-mix(in srgb, var(--bshop-wood) 9%, transparent);
+}
+
+.bshop-sign.is-wish {
+  background: linear-gradient(180deg, #5E8C44, var(--bshop-leaf));
+}
+
+.bshop-case.is-wish .bshop-tag-price.is-sale { color: var(--bshop-leaf); }
+
+.bshop-case-empty,
+.bshop-case-note {
+  margin: 0 0 12px;
+  padding: 4px 6px 0;
+  font-size: .78rem;
+  line-height: 1.45;
+  color: var(--text-secondary, var(--text-muted));
+}
+
+.bshop-case-empty { padding: 10px 6px 8px; text-align: center; }
+
+/* What is all placed: dimmed, only a note to put one away. */
+.bshop-case.is-placed .bshop-img {
+  opacity: .55;
+  filter: grayscale(.5);
+}
+
+.bshop-case.is-placed .bshop-tag-price { color: var(--bshop-ink-soft); }
+
+.bshop-tag-price.is-sale { color: var(--bshop-amber-ink); }
+
+/* A sale on its way: the item waits, faded, until the transaction answers. */
+.bshop-sale.is-busy { cursor: progress; }
+.bshop-sale.is-busy .bshop-img { opacity: .45; transform: translateY(-6px); }
+
+.bshop-resale-note {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: -8px 4px 0;
+  font-size: .76rem;
+  color: var(--text-muted);
+}
+
+/* The last sale, above the dock, while it can be undone. The theme's modal
+   surface; a thin line runs out with the time left. */
+.bshop-undo {
+  position: fixed;
+  left: 16px;
+  right: 16px;
+  bottom: calc(var(--dock-h, 92px) + 16px);
+  z-index: 900;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 440px;
+  margin: 0 auto;
+  padding: 8px 8px 8px 10px;
+  overflow: hidden;
+  border: 1px solid var(--border-strong, var(--border));
+  border-radius: 16px;
+  background: var(--bg-modal);
+  color: var(--text-primary);
+  box-shadow: 0 14px 30px -14px rgba(0, 0, 0, .6);
+}
+
+.bshop-undo-img {
+  flex-shrink: 0;
+  width: 38px;
+  height: 38px;
+  object-fit: contain;
+}
+
+.bshop-undo-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.bshop-undo-name {
+  overflow: hidden;
+  font-size: .8rem;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bshop-undo-coins {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: .76rem;
+  font-weight: 800;
+  color: var(--text-secondary, var(--text-muted));
+}
+
+.bshop-undo-btn {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: none;
+  border-radius: 12px;
+  background: var(--accent);
+  color: var(--bg-base);
+  font: inherit;
+  font-size: .82rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.bshop-undo-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.bshop-undo-time {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: var(--accent);
+  opacity: .5;
+  transform-origin: 0 50%;
+  animation: bshop-undo-time var(--undo-ms, 6s) linear forwards;
+}
+
+@keyframes bshop-undo-time {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
